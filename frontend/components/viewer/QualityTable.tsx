@@ -1,19 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { LAYER_LABELS, type Meta, type SeriesMeta } from "@/lib/types";
+import { seriesFlags } from "@/lib/facets";
+import { LAYER_LABELS, type Meta } from "@/lib/types";
 
-const STALE_DAYS = { D: 10, M: 95, Y: 800 } as const;
 type Key = "code" | "layer" | "source" | "n_obs" | "first_date" | "last_date" | "max_gap_days" | "non_positive";
 const COLS: [Key, string, boolean][] = [
   ["code", "Series", false], ["layer", "Layer", false], ["source", "Source", false], ["n_obs", "Obs", true],
   ["first_date", "First", false], ["last_date", "Last", false], ["max_gap_days", "Max gap (days)", true],
   ["non_positive", "Non-positive", true],
 ];
-
-function staleDays(s: SeriesMeta): number | null {
-  return s.last_date ? Math.round((Date.now() - Date.parse(s.last_date)) / 86_400_000) : null;
-}
 
 /** Every stored series with its source, licence and the checks run at fetch time. */
 export default function QualityTable({ meta, country }: { meta: Meta; country: string | null }) {
@@ -24,15 +20,7 @@ export default function QualityTable({ meta, country }: { meta: Meta; country: s
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return meta.series
-      .map((s) => {
-        const stale = staleDays(s);
-        const flags = [
-          s.non_positive > 0 && `${s.non_positive} non-positive values`,
-          stale != null && stale > STALE_DAYS[s.freq] && `stale ${stale} days`,
-          (s.max_gap_days ?? 0) > (s.freq === "D" ? 30 : s.freq === "M" ? 70 : 800) && `gap of ${s.max_gap_days} days`,
-        ].filter(Boolean) as string[];
-        return { s, flags };
-      })
+      .map((s) => ({ s, flags: seriesFlags(s) }))
       .filter(({ s, flags }) => (!country || s.country_iso3 === country) && (!onlyFlags || flags.length)
         && (!needle || `${s.code} ${s.name} ${s.source} ${s.licence}`.toLowerCase().includes(needle)))
       .sort((a, b) => {

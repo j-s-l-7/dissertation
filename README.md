@@ -27,6 +27,10 @@ Other commands:
 ../venv/bin/python -m country_data fetch --stage 1         # one stage; or --layer fx_official; --country USA GBR
 ../venv/bin/python -m country_data text wikipedia          # politics/geography text (serial: Wikipedia returns 429 to parallel clients)
 ../venv/bin/python -m country_data status                  # what is stored
+../venv/bin/python -m country_data equity universe         # company list per market (Yahoo screener)
+../venv/bin/python -m country_data equity prices           # full daily price history per company (hours; resumable)
+../venv/bin/python -m country_data equity sectors          # sector and industry per company
+../venv/bin/python -m country_data equity classify         # security type, listing type, size (offline, seconds)
 ../venv/bin/python -m unittest discover -s tests -t .      # offline tests
 ```
 
@@ -56,7 +60,7 @@ Access (System Settings → Privacy & Security) or move the project out of Deskt
 
 | Stage | What | Sources |
 |---|---|---|
-| 1 | Broad indices; FX vs USD; official FX vs EUR; US-listed country ETFs (what NSE IX sells) | Yahoo, ECB |
+| 1 | Broad indices; FX vs USD; official FX vs EUR; BIS official FX vs USD (daily from 1953-94, monthly from 1957; GBP from 1791); US-listed country ETFs (what NSE IX sells) | Yahoo, ECB, BIS |
 | 2 | Sectors (ETFs where no free index history exists) | Yahoo |
 | 3 | Commodities: daily futures; monthly Pink Sheet from 1960 | Yahoo, World Bank |
 | 4 | Policy and 3-month rates; Brazil Selic daily | BIS, OECD, BCB |
@@ -64,6 +68,7 @@ Access (System Settings → Privacy & Security) or move the project out of Deskt
 | 6 | Governance (WGI); policy uncertainty (EPU); leader timelines; politics text as of each date | World Bank, EPU, Wikidata, Wikipedia |
 | 7 | Geography indicators; capital and distance to New Delhi; geography text | World Bank, Wikidata, Wikipedia |
 | 8 | Economy and demographics: population, age structure, GDP per capita, inflation, CA; government debt and balances (central from 1950, long-run public debt from 1800) | World Bank, IMF |
+| 9 | Company data: 37,644 listed equities in 25 markets (31,381 primary common stocks); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; rules in `classify.py` |
 
 ## Ranking
 
@@ -85,11 +90,44 @@ data/curated/text/*.parquet               politics_<ISO> (dated Wikipedia snapsh
 data/curated/events/leaders*.parquet      dated heads of government/state, plus a vintage per fetch
 data/manifests/<run>.json                 per-run record: rows, dates, gaps, revisions, failures
 data/logs/<run>/<scraper>.log             one log per scraper from run-all
+data/curated/equity/company.parquet       company universe (one row per Yahoo symbol); universe/<date>.parquet keeps every build
+data/curated/equity/prices/<ISO3>/<symbol>.parquet    symbol, date, OHLC, adj_close, volume, available_from
+data/curated/equity/actions/<ISO3>/<symbol>.parquet   dividends and splits
+data/curated/equity/sectors.parquet       sector and industry (Yahoo screener)
+data/curated/equity/classification.parquet  security type, listing type (+ rule), sector, industry, size
 ```
 
 Dates are reference-period ends. A monthly value is dated on the last day of its month, and an annual
 value on 31 Dec. They are not publication dates: OECD monthly data lags by weeks, and WGI for year Y
 appears around September of Y+1. Add an `available_from` lag before any backtest.
+
+## Classification
+
+Every series carries a taxonomy from `country_data/taxonomy.py`. The levels are domain › category ›
+subcategory (for example Macroeconomy › Public finance › Government debt), plus these facets:
+- instrument, licence class and source
+- region and sub-region (UN M49, `config/regions.toml`)
+- sector (the same 11 sectors as companies; each sector series keeps its own scheme: GICS, ICB, TOPIX-17 or
+  Hang Seng)
+- government level (central, general, long-run public) and tenor
+
+A test fails if any catalogue row is unmapped. There is no developed/emerging label, because MSCI's
+classification page could not be fetched and that label should come from a dated source.
+
+Companies get:
+- **security type:** common, preferred, unit, B share, depositary receipt, fund or trust, REIT, shell/SPAC
+- **listing type:** primary, or secondary with the primary symbol and the rule that decided it
+- **sector and industry:** Yahoo's 11 sectors and about 145 industries
+- **size:** USD market cap, converted at the stored FX close: mega ≥ 200bn, large ≥ 10bn, mid ≥ 2bn,
+  small ≥ 300m, micro ≥ 50m, nano below
+
+How listing type is decided:
+- Listings are grouped by normalised name across markets.
+- The home market comes from the legal form (AG, plc, Inc., S.A.B. de C.V., ...), then the reporting
+  currency. Xetra loses ties.
+- Three foreign boards are marked secondary by rule: LSE `0XXX.L` lines, Brazilian BDRs and the Mexican SIC.
+
+These are heuristics. ISIN country prefixes from official exchange lists would settle domicile properly.
 
 ## Viewer
 
@@ -101,10 +139,27 @@ appears around September of Y+1. Add an `available_from` lag before any backtest
   - Access routes; capital and distance to New Delhi.
   - Latest values with a one-year change (click a row to plot it).
   - Leader timeline, Wikipedia politics text as of each date, and geography text.
+- **Filters (all stages and layers):**
+  - stage and layer; domain › category › subcategory; sector; government level
+  - region and sub-region, frequency, source, instrument, licence
+  - history start ("starts by 1950"), quality flags
+  - Each option shows its count under the other active filters. Stage 9 opens the Companies tab.
+- **Companies:**
+  - Filters for market, exchange, sector › industry, security type, listing type and size, plus search.
+    Defaults to primary common stock.
+  - Sort by market cap, name or first trade.
+  - Click a company for its price chart (adjusted or price, local or INR, log) with CAGR, volatility and
+    drawdown.
 - **Data quality:** every series with its source, licence and checks (non-positive values, staleness, gaps).
 
-INR conversion uses Yahoo USD/INR, which starts in Dec 2003, and FX known on or before each date. Rates,
-yields and indicators are never converted.
+INR conversion goes back well before Yahoo's Dec 2003 start. It splices three FX sources:
+- **BIS official rates:** used wherever they exist. USD/INR is daily from 1973 and monthly averages from
+  1957; other currencies start daily between 1953 and 1994.
+- **Yahoo:** only for the days after BIS's last published date (BIS lags about a week).
+- **BIS monthly averages:** only before BIS daily begins.
+
+Only FX known on or before each date is used, within 40 days, so monthly segments still apply. Dates before
+a currency's FX history drop out. Rates, yields and indicators are never converted.
 
 ## Licences and caveats
 
@@ -129,6 +184,16 @@ yields and indicators are never converted.
   - ACLED: bars ML use.
   - Stooq: blocks scripts.
   - US Treasury CSV: the URL returned 404.
+- **Company data (Yahoo):**
+  - Survivorship: the universe is today's listed companies. Delisted firms are missing until sources that
+    keep them are added (India lake, TWSE, KRX, Brazil CVM). Each universe build is kept, so delistings show
+    from 2026-12-02 on.
+  - Most non-US price histories start around 2000.
+  - `Close` and `Adj Close` are rewritten after every split or dividend, so each file is replaced whole.
+  - GBp, ZAc and ILA are converted to GBP, ZAR and ILS.
+  - Sector is missing for about 1,150 LSE rows, mostly `0XXX.L` cross-listings.
+  - Not on Yahoo: Abu Dhabi (ADX), Hanoi (HNX).
+  - India is not loaded yet; it comes from the Scraper lake.
 - **Gaps:**
   - No free policy rate or yields for Taiwan or Singapore.
   - Central government debt (IMF GDD): none for NLD, CHN or ARE (use `GGDEBT`); VNM ends 2021.
@@ -136,3 +201,4 @@ yields and indicators are never converted.
   - Long-run public debt (`PUBDEBT_LR`): definitions mix general and central government by country and era
     (Mauro et al.); none for SGP.
   - No EPU for NLD, CHE, EMU, TWN or HKG.
+  - No BIS daily FX for VND (monthly from 1983 only).

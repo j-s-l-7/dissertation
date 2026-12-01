@@ -1,0 +1,180 @@
+"""Series taxonomy: domain > category > subcategory, plus facets, for every series in config/series.toml.
+
+Explicit maps keyed on the code suffix (the part after the country, e.g. MAC.DEBT). A series the maps do not
+cover raises KeyError, and a test checks every catalogue row, so a new row cannot slip in unclassified.
+
+Sector series use the same 11 sectors as the company data (Yahoo / Morningstar), so one Sector filter means
+the same thing for indices and companies. Each keeps its own scheme (GICS, ICB, TOPIX-17, Hang Seng) in
+`native_scheme`.
+
+Regions are UN M49 (config/regions.toml, fetched 2026-12-02). No developed/emerging label: MSCI's
+classification page could not be fetched, and that label should come from a dated source, not memory.
+"""
+from __future__ import annotations
+
+import tomllib
+from functools import lru_cache
+from pathlib import Path
+
+from .catalogue import CONFIG, STAGES
+from .store import Series
+
+D_EQ, D_FX, D_CMD, D_RATES, D_MACRO, D_POL, D_GEO = (
+    "Equity markets", "Currencies", "Commodities", "Interest rates and credit", "Macroeconomy",
+    "Politics and governance", "Geography")
+
+BROAD = {  # suffix -> subcategory (index coverage)
+    **dict.fromkeys(["IDX.SPX", "IDX.DJI", "IDX.NDX", "IDX.UKX", "IDX.CAC", "IDX.DAX", "IDX.SMI", "IDX.AEX",
+                     "IDX.FTSEMIB", "IDX.NKY", "IDX.HSI", "IDX.HSCEI", "IDX.AS51", "IDX.MEXBOL", "IDX.STI",
+                     "IDX.NIFTY", "IDX.SENSEX", "IDX.OMXS30", "IDX.TA125", "IDX.IBOV"], "Large cap"),
+    **dict.fromkeys(["IDX.RUT", "IDX.MCX"], "Mid and small cap"),
+    **dict.fromkeys(["IDX.IXIC", "IDX.ISEQ", "IDX.SHCOMP", "IDX.TWSE", "IDX.KOSPI", "IDX.TSX", "IDX.JCI"],
+                    "All-share or composite"),
+    **dict.fromkeys(["IDX.SX5E", "IDX.SXXP"], "Regional (multi-country)"),
+}
+SECTOR = {  # suffix -> (Yahoo sector, industry detail)
+    "SEC.ENERGY": ("Energy", "Energy"), "SEC.OILGAS": ("Energy", "Oil and gas"),
+    "SEC.MATER": ("Basic Materials", "Materials"), "SEC.BASICRES": ("Basic Materials", "Basic resources"),
+    "SEC.CHEM": ("Basic Materials", "Chemicals"), "SEC.STEEL": ("Basic Materials", "Steel and non-ferrous metals"),
+    "SEC.GOLD": ("Basic Materials", "Gold"),
+    "SEC.INDU": ("Industrials", "Industrial goods and services"), "SEC.CONSTR": ("Industrials", "Construction and materials"),
+    "SEC.MACH": ("Industrials", "Machinery"), "SEC.TRANSP": ("Industrials", "Transportation and logistics"),
+    "SEC.WHOLE": ("Industrials", "Commercial and wholesale trade"),
+    "SEC.COMIND": ("Industrials", "Commerce and industry (mixed)"),
+    "SEC.CONDISC": ("Consumer Cyclical", "Consumer discretionary"), "SEC.AUTOS": ("Consumer Cyclical", "Automobiles and parts"),
+    "SEC.RETAIL": ("Consumer Cyclical", "Retail trade"),
+    "SEC.CONSTAP": ("Consumer Defensive", "Consumer staples"), "SEC.FOODBEV": ("Consumer Defensive", "Food and beverage"),
+    "SEC.FOODS": ("Consumer Defensive", "Foods"),
+    "SEC.HEALTH": ("Healthcare", "Health care"), "SEC.PHARMA": ("Healthcare", "Pharmaceuticals"),
+    "SEC.FIN": ("Financial Services", "Financials"), "SEC.BANKS": ("Financial Services", "Banks"),
+    "SEC.FINSVC": ("Financial Services", "Financial services"), "SEC.INSUR": ("Financial Services", "Insurance"),
+    "SEC.FINEXB": ("Financial Services", "Financials ex banks"),
+    "SEC.IT": ("Technology", "Information technology"), "SEC.TECH": ("Technology", "Technology"),
+    "SEC.ELEC": ("Technology", "Electric appliances and precision"), "SEC.ITSVC": ("Technology", "IT and services"),
+    "SEC.COMM": ("Communication Services", "Communication services"),
+    "SEC.TELECOM": ("Communication Services", "Telecommunications"),
+    "SEC.UTIL": ("Utilities", "Utilities"), "SEC.POWER": ("Utilities", "Electric power and gas"),
+    "SEC.REALEST": ("Real Estate", "Real estate"), "SEC.PROP": ("Real Estate", "Properties"),
+}
+SECTOR_SCHEME = {"USA": "GICS (Select Sector SPDR ETFs)", "EMU": "ICB (STOXX Europe 600 ETFs)",
+                 "JPN": "TOPIX-17 (ETFs)", "HKG": "Hang Seng sub-indices", "CAN": "GICS (S&P/TSX capped ETFs)"}
+COMMODITY = {  # suffix after CMD./CMDM. -> (category, subcategory)
+    "WTI": ("Energy", "Crude oil"), "BRENT": ("Energy", "Crude oil"), "NATGAS": ("Energy", "Natural gas and LNG"),
+    "GASEU": ("Energy", "Natural gas and LNG"), "LNGJP": ("Energy", "Natural gas and LNG"), "COAL": ("Energy", "Coal"),
+    "GOLD": ("Precious metals", "Gold"), "SILVER": ("Precious metals", "Silver"),
+    "COPPER": ("Industrial metals", "Base metals"), "ALUM": ("Industrial metals", "Base metals"),
+    "NICKEL": ("Industrial metals", "Base metals"), "ZINC": ("Industrial metals", "Base metals"),
+    "IRONORE": ("Industrial metals", "Iron ore"),
+    "WHEAT": ("Agriculture", "Grains"), "CORN": ("Agriculture", "Grains"), "MAIZE": ("Agriculture", "Grains"),
+    "RICE": ("Agriculture", "Grains"), "SOY": ("Agriculture", "Oilseeds and vegetable oils"),
+    "PALMOIL": ("Agriculture", "Oilseeds and vegetable oils"), "SUGAR": ("Agriculture", "Softs"),
+    "COTTON": ("Agriculture", "Softs"), "COFFEE": ("Agriculture", "Softs"),
+    "GSCI": ("Broad commodity index", "Broad index"),
+}
+G10 = {"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "SEK", "NOK", "NZD"}
+USD_PEGS = {"HKD", "SAR", "AED"}  # HKD linked rate (7.75-7.85), SAR 3.75, AED 3.6725
+FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
+    "RATE.POLICY": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
+    "RATE.SELIC_D": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
+    "RATE.3M": (D_RATES, "Short-term rates", "3-month interbank rate", {}),
+    "YLD.10Y": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
+    "YLD.10Y_D": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
+    "YLD.10Y_AAA": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
+    "YLD.2Y_D": (D_RATES, "Government bond yields", "2-year", {"tenor": "2Y"}),
+    "SPR.10Y_UST": (D_RATES, "Sovereign spreads", "10-year spread over US Treasury", {"tenor": "10Y"}),
+    "ETF.COUNTRY": (D_EQ, "Country ETF (US-listed, USD)", "Single-country ETF", {}),
+    "POL.WGI_VA": (D_POL, "Governance (World Bank WGI)", "Voice and accountability", {}),
+    "POL.WGI_PV": (D_POL, "Governance (World Bank WGI)", "Political stability", {}),
+    "POL.WGI_GE": (D_POL, "Governance (World Bank WGI)", "Government effectiveness", {}),
+    "POL.WGI_RQ": (D_POL, "Governance (World Bank WGI)", "Regulatory quality", {}),
+    "POL.WGI_RL": (D_POL, "Governance (World Bank WGI)", "Rule of law", {}),
+    "POL.WGI_CC": (D_POL, "Governance (World Bank WGI)", "Control of corruption", {}),
+    "POL.EPU": (D_POL, "Policy uncertainty", "Economic Policy Uncertainty (news-based)", {}),
+    "GEO.LAND": (D_GEO, "Land", "Land area", {}),
+    "GEO.ARABLE": (D_GEO, "Land use", "Arable land", {}),
+    "GEO.FOREST": (D_GEO, "Land use", "Forest area", {}),
+    "GEO.RESRENT": (D_GEO, "Natural resources", "Resource rents", {}),
+    "GEO.WATER": (D_GEO, "Natural resources", "Freshwater", {}),
+    "GEO.DENSITY": (D_GEO, "Population geography", "Population density", {}),
+    "MAC.POP": (D_MACRO, "Demographics", "Population size", {}),
+    "MAC.AGE65": (D_MACRO, "Demographics", "Age structure", {}),
+    "MAC.AGE0014": (D_MACRO, "Demographics", "Age structure", {}),
+    "MAC.OLDDEP": (D_MACRO, "Demographics", "Dependency ratio", {}),
+    "MAC.GDPPC": (D_MACRO, "Output and income", "Income level", {}),
+    "MAC.GDPGR": (D_MACRO, "Output and income", "Real growth", {}),
+    "MAC.CPI": (D_MACRO, "Prices", "Consumer inflation", {}),
+    "MAC.UNEMP": (D_MACRO, "Labour", "Unemployment", {}),
+    "MAC.CA": (D_MACRO, "External sector", "Current account", {}),
+    "MAC.TRADE": (D_MACRO, "External sector", "Trade openness", {}),
+    "MAC.DEBT": (D_MACRO, "Public finance", "Government debt", {"gov_level": "Central government"}),
+    "MAC.GGDEBT": (D_MACRO, "Public finance", "Government debt", {"gov_level": "General government"}),
+    "MAC.PUBDEBT_LR": (D_MACRO, "Public finance", "Government debt", {"gov_level": "Public sector, long run (mixed)"}),
+    "MAC.FISCAL": (D_MACRO, "Public finance", "Fiscal balance", {"gov_level": "Central government"}),
+    "MAC.GGBAL": (D_MACRO, "Public finance", "Fiscal balance", {"gov_level": "General government"}),
+    "MAC.PRIMBAL_LR": (D_MACRO, "Public finance", "Primary balance", {"gov_level": "Public sector, long run (mixed)"}),
+}
+INSTRUMENT = {  # kind -> instrument facet
+    "price_index": "Index (price)", "total_return_index": "Index (total return)",
+    "etf_total_return": "ETF (total return)", "etf_price": "ETF (price)", "fx_rate": "Exchange rate",
+    "commodity_price": "Commodity price", "rate_pct": "Interest rate", "yield_pct": "Bond yield",
+    "spread_pp": "Spread (derived)", "governance_score": "Composite indicator", "uncertainty_index": "Text-based index",
+    "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
+}
+OPEN_LICENCE = {"bis", "bisxru", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
+
+
+@lru_cache(maxsize=None)
+def regions() -> dict[str, dict]:
+    return tomllib.loads((CONFIG / "regions.toml").read_text())
+
+
+def stage_of(layer: str) -> int:
+    return next(k for k, (_, layers) in STAGES.items() if layer in layers)
+
+
+def _currency_group(ccy: str) -> str:
+    if ccy in USD_PEGS:
+        return "Pegged to USD"
+    return "G10" if ccy in G10 else "Non-G10, floating or managed"
+
+
+def classify_series(s: Series) -> dict:
+    suffix = s.code.split(".", 1)[1]
+    extra: dict = {}
+    if s.layer == "indices_broad" or suffix == "IDX.HSCEI":
+        dom, cat, sub = D_EQ, "Broad market index", BROAD[suffix]
+    elif s.layer == "indices_sector":
+        sector, detail = SECTOR[suffix]
+        dom, cat, sub = D_EQ, "Sector", sector
+        extra = {"sector": sector, "industry_detail": detail, "native_scheme": SECTOR_SCHEME[s.country_iso3]}
+    elif s.layer in ("fx", "fx_official", "fx_bis", "fx_bis_monthly"):
+        pair = suffix.split(".", 1)[1]
+        others = [c for c in (pair[:3], pair[3:6]) if c not in ("USD", "EUR")]
+        ccy = others[0] if others else pair[:3]  # USDEUR (ECB) and EURUSD (Yahoo) have no third currency
+        dom = D_FX
+        cat = {"fx": "Market spot rate vs USD (Yahoo)", "fx_official": "Official reference rate vs EUR (ECB)",
+               "fx_bis": "Official rate vs USD, daily (BIS)",
+               "fx_bis_monthly": "Official rate vs USD, monthly average (BIS)"}[s.layer]
+        sub = _currency_group(ccy)
+        extra = {"currency_code": ccy}
+    elif s.layer in ("commodities", "commodities_monthly"):
+        dom = D_CMD
+        cat, sub = COMMODITY[suffix.split(".", 1)[1]]
+        extra = {"pricing": "Front-month future, daily" if s.layer == "commodities"
+                 else "Benchmark price, monthly (World Bank Pink Sheet)"}
+    else:
+        dom, cat, sub, extra = FIXED[suffix]
+        extra = dict(extra)
+    reg = regions().get(s.country_iso3, {})
+    return {
+        "stage": stage_of(s.layer), "domain": dom, "category": cat, "subcategory": sub,
+        "instrument": INSTRUMENT[s.kind],
+        "region": reg.get("region", "Unassigned"), "sub_region": reg.get("sub_region", "Unassigned"),
+        "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
+        else ("Derived" if s.source == "derived" else "Personal use only (Yahoo)"),
+        **extra,
+    }
+
+
+def table(series: list[Series]) -> dict[str, dict]:
+    return {s.code: classify_series(s) for s in series}

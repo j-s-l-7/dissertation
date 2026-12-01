@@ -6,6 +6,7 @@ source_code formats:
   oecd       "USA:IRLT"                   OECD DF_FINMARK monthly measure (IRLT 10Y yield, IR3TIB 3M interbank)
   ecb        "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"   any ECB Data Portal series key
   worldbank  "GBR:GOV_WGI_PV.EST"         World Bank indicator, annual (dated 31 Dec)
+  bisxru     "D:IN" / "M:IN"              BIS WS_XRU national currency per USD: daily (D) or monthly average (M)
   imf        "FRA:CG_DEBT_GDP"            IMF DataMapper indicator, annual: Global Debt Database (CG_/GG_DEBT_GDP),
                                           WEO (GGXWDG_NGDP, GGXCNL_NGDP), Public Finances in Modern History (d, pb)
 """
@@ -26,6 +27,7 @@ LICENCES = {
     "oecd": "OECD data: use subject to OECD terms (licence page returned 403; confirm before publishing)",
     "ecb": "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)",
     "worldbank": "World Bank: CC BY 4.0 unless the dataset states otherwise",
+    "bisxru": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
     "imf": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
             "(imf.org/en/About/copyright-and-terms, read 2026-12-02)"),
 }
@@ -49,6 +51,20 @@ def _to_dates(periods: pd.Series, freq: str) -> pd.DatetimeIndex:
 def _bis_all() -> pd.DataFrame:
     r = _get("https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.?format=csv&detail=dataonly")
     return pd.read_csv(io.StringIO(r.text))
+
+
+# BIS area codes for the currencies the INR conversion needs (XM = euro area; synthetic euro before 1999).
+BIS_XRU_AREAS = ["IN", "GB", "XM", "CH", "JP", "HK", "CN", "TW", "AU", "KR", "CA", "BR", "MX", "ID", "SG", "SE",
+                 "IL", "ZA", "SA", "AE", "VN"]
+
+
+@lru_cache(maxsize=None)
+def _bis_xru(freq: str) -> pd.DataFrame:
+    # Collection A = average of the period (the daily rate for D). Monthly A reaches back furthest
+    # (GBP from 1791, ZAR from 1900; probed 2026-12-02).
+    url = (f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_XRU/1.0/{freq}.{'+'.join(BIS_XRU_AREAS)}..A"
+           "?format=csv&detail=dataonly")
+    return pd.read_csv(io.StringIO(_get(url).text))
 
 
 @lru_cache(maxsize=None)
@@ -86,6 +102,12 @@ def _series(df: pd.DataFrame, period_col: str, value_col: str, freq: str, what: 
 def fetch_bis(source_code: str, kind: str = "") -> pd.Series:
     df = _bis_all()
     return _series(df[df["REF_AREA"] == source_code], "TIME_PERIOD", "OBS_VALUE", "M", f"BIS {source_code}")
+
+
+def fetch_bisxru(source_code: str, kind: str = "") -> pd.Series:
+    freq, area = source_code.split(":")
+    df = _bis_xru(freq)
+    return _series(df[df["REF_AREA"] == area], "TIME_PERIOD", "OBS_VALUE", freq, f"BIS XRU {source_code}")
 
 
 def fetch_oecd(source_code: str, kind: str = "") -> pd.Series:

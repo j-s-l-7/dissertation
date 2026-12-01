@@ -12,7 +12,7 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 
 # Fetch order the user specified. FX rides with stage 1 because INR returns need it.
 STAGES: dict[int, tuple[str, list[str]]] = {
-    1: ("Broad indices + FX", ["indices_broad", "fx", "fx_official", "etf_country"]),
+    1: ("Broad indices + FX", ["indices_broad", "fx", "fx_official", "fx_bis", "fx_bis_monthly", "etf_country"]),
     2: ("Sectoral indices", ["indices_sector"]),
     3: ("Commodities (global)", ["commodities", "commodities_monthly"]),
     4: ("Interest rates", ["rates", "rates_daily"]),

@@ -157,3 +157,76 @@ class EquityTest(unittest.TestCase):
             run2 = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=download, log=lambda m: None)
             self.assertEqual(calls, [["C.L"], ["C.L"]])  # A.L and B.L were fetched today: skipped
             self.assertEqual(run2["skipped_fresh"], 2)
+
+
+class ClassifyTest(unittest.TestCase):
+    def _u(self, rows):
+        return pd.DataFrame(rows, columns=["symbol", "iso3", "name", "financial_currency", "market_cap"])
+
+    def test_swiss_pilot_listing_types(self):
+        from country_data.classify import listing_types
+        u = self._u([
+            ["UBSG.SW", "CHE", "UBS Group AG", "USD", 1.1e11], ["UBS", "USA", "UBS Group AG", "USD", 1.1e11],
+            ["NOVN.SW", "CHE", "Novartis AG", "USD", 2.4e11], ["NVS", "USA", "Novartis AG", "USD", 2.4e11],
+            ["ABBN.SW", "CHE", "ABB Ltd", "USD", 1.2e11], ["ABB.ST", "SWE", "ABB Ltd", "USD", 1.2e11],
+            ["ZURN.SW", "CHE", "Zurich Insurance Group AG", "USD", 9.8e10],
+            ["ZFIN.DE", "DEU", "Zurich Insurance Group AG", "USD", 9.8e10],
+            ["AAPL", "USA", "Apple Inc.", "USD", 4e12], ["AAPL.SW", "CHE", "Apple Inc.", "USD", 4e12],
+            ["APC.DE", "DEU", "Apple Inc.", "USD", 4e12],
+            ["XOM", "USA", "Exxon Mobil Corporation", "USD", 5e11],
+            ["XOM.SW", "CHE", "ExxonMobil Holdings Corporation", "USD", 5e11],
+            ["UNH", "USA", "UnitedHealth Group Incorporated", "USD", 3e11],
+            ["UNH.SW", "CHE", "UnitedHealth Group Incorporated", "USD", 3e11],
+            ["0R0O.L", "GBR", "UnitedHealth Group Incorporated", "USD", 3e11],
+            ["WALMEX.MX", "MEX", "Wal-Mart de México, S.A.B. de C.V.", "MXN", 1e12],
+            ["TSMN.MX", "MEX", "Taiwan Semiconductor Manufacturing", "USD", 1e13],
+            ["AAPL34.SA", "BRA", "Apple Inc.", "USD", 4e12],
+        ])
+        lt = listing_types(u).assign(symbol=u["symbol"]).set_index("symbol")
+        for s in ["UBSG.SW", "NOVN.SW", "ABBN.SW", "ZURN.SW", "AAPL", "XOM", "UNH", "WALMEX.MX"]:
+            self.assertEqual(lt.at[s, "listing_type"], "primary", s)
+        for s, prim in [("AAPL.SW", "AAPL"), ("XOM.SW", "XOM"), ("UNH.SW", "UNH"), ("APC.DE", "AAPL"),
+                        ("NVS", "NOVN.SW"), ("UBS", "UBSG.SW"), ("ZFIN.DE", "ZURN.SW"), ("0R0O.L", "UNH"),
+                        ("AAPL34.SA", "AAPL")]:
+            self.assertEqual(lt.at[s, "listing_type"], "secondary", s)
+            self.assertEqual(lt.at[s, "primary_symbol"], prim, s)
+        self.assertEqual(lt.at["TSMN.MX", "listing_type"], "secondary")
+
+    def test_security_types(self):
+        from country_data.classify import security_type
+        row = lambda sym, iso3, name, industry="": {"symbol": sym, "iso3": iso3, "name": name, "industry": industry}
+        self.assertEqual(security_type(row("PETR4.SA", "BRA", "Petrobras")), "Preferred")
+        self.assertEqual(security_type(row("TAEE11.SA", "BRA", "Taesa")), "Unit")
+        self.assertEqual(security_type(row("HGLG11.SA", "BRA", "CSHG Logistica Fundo de Invest")), "Fund or trust")
+        self.assertEqual(security_type(row("005935.KS", "KOR", "Samsung Electronics Pref")), "Preferred")
+        self.assertEqual(security_type(row("005930.KS", "KOR", "Samsung Electronics")), "Common")
+        self.assertEqual(security_type(row("900948.SS", "CHN", "Inner Mongolia Yitai Coal")), "B share")
+        self.assertEqual(security_type(row("SCIN.L", "GBR", "Scottish Investment Trust")), "Fund or trust")
+        self.assertEqual(security_type(row("O", "USA", "Realty Income", "REIT - Retail")), "REIT")
+
+    def test_size_buckets(self):
+        from country_data.classify import size_bucket
+        self.assertEqual([size_bucket(x) for x in [3e11, 5e10, 3e9, 5e8, 1e8, 1e6, None]],
+                         ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nano cap", "Unknown size"])
+
+
+class TaxonomyTest(unittest.TestCase):
+    def test_every_catalogue_series_is_classified(self):
+        from country_data import taxonomy
+        t = taxonomy.table(load_series())  # raises KeyError on any unmapped suffix
+        for code, row in t.items():
+            for f in ("domain", "category", "subcategory", "instrument", "region", "licence_class"):
+                self.assertTrue(row[f] and row[f] != "Unassigned", f"{code}: {f}")
+
+    def test_spot_checks(self):
+        from country_data import taxonomy
+        t = taxonomy.table(load_series())
+        self.assertEqual(t["JPN.SEC.ELEC"]["sector"], "Technology")
+        self.assertEqual(t["JPN.SEC.ELEC"]["native_scheme"], "TOPIX-17 (ETFs)")
+        self.assertEqual(t["HKG.IDX.HSCEI"]["category"], "Broad market index")
+        self.assertEqual(t["IND.FX.USDINR"]["subcategory"], "Non-G10, floating or managed")
+        self.assertEqual(t["SAU.FX.USDSAR"]["subcategory"], "Pegged to USD")
+        self.assertEqual(t["FRA.MAC.GGDEBT"]["gov_level"], "General government")
+        self.assertEqual(t["WLD.CMD.GOLD"]["category"], "Precious metals")
+        self.assertEqual(t["USA.IDX.SPX"]["licence_class"], "Personal use only (Yahoo)")
+        self.assertEqual(t["BRA.MAC.DEBT"]["sub_region"], "Latin America and the Caribbean")

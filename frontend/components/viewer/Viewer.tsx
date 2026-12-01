@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getMeta } from "@/lib/api";
 import type { Meta } from "@/lib/types";
 import { Logo } from "@/components/Logo";
+import Companies from "./Companies";
 import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
 import QualityTable from "./QualityTable";
 import { AccessTag } from "./AccessTag";
 
-type Tab = "explore" | "profile" | "quality";
+type Tab = "explore" | "companies" | "profile" | "quality";
 const DEFAULT_PICKS: Pick[] = [
   { code: "USA.IDX.SPX", slot: 0 },
   { code: "IND.IDX.NIFTY", slot: 1 },
@@ -105,14 +106,15 @@ export default function Viewer() {
 
       <main className="min-w-0 px-5 pb-10 pt-3">
         <nav className="mb-4 flex gap-1 border-b border-line" role="tablist">
-          {(["explore", "profile", "quality"] as Tab[]).map((t) => (
+          {(["explore", "companies", "profile", "quality"] as Tab[]).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={`-mb-px border-b-2 px-3 py-2 text-[13.5px] ${tab === t ? "border-brand font-semibold text-ink" : "border-transparent text-muted hover:text-ink"}`}>
-              {t === "explore" ? "Explore series" : t === "profile" ? `Country profile${selected ? ` · ${selected.name}` : ""}` : "Data quality"}
+              {t === "explore" ? "Explore series" : t === "companies" ? `Companies${selected ? ` · ${selected.name}` : ""}` : t === "profile" ? `Country profile${selected ? ` · ${selected.name}` : ""}` : "Data quality"}
             </button>
           ))}
         </nav>
-        {tab === "explore" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} />}
+        {tab === "explore" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("companies")} />}
+        {tab === "companies" && <Companies key={country ?? "all"} meta={meta} country={country} />}
         {tab === "profile" && (
           <CountryProfile key={country ?? "none"} meta={meta} country={country}
             onPlot={(code) => { if (!picks.some((p) => p.code === code)) toggle(code); setTab("explore"); }} />

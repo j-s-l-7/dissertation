@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,6 +11,16 @@ import pandas as pd
 from .catalogue import load_series
 from .store import Store
 
+# Monthly FX segments (before BIS daily starts) are dated at month end, so a price can sit up to a month after
+# its FX point. Backward only: FX known on or before each date, never after.
+FX_TOLERANCE = pd.Timedelta(days=40)
+
+
+def ns(s: pd.Series) -> pd.Series:
+    """Same datetime unit on both sides of merge_asof (pandas 3 parses dates at ms or us depending on source)."""
+    out = s.copy()
+    out.index = pd.DatetimeIndex(out.index).as_unit("ns")
+    return out
 CONVERTIBLE = {"price_index", "total_return_index", "etf_total_return", "etf_price", "commodity_price"}
 
 
@@ -24,24 +35,53 @@ class Data:
     def series(self, code: str) -> pd.Series:
         return self.store.read(self.catalogue[code])
 
+    # Which FX layers to splice, highest priority first: BIS daily wherever it exists, Yahoo only after BIS's
+    # last published day (BIS lags about a week), BIS monthly averages only before BIS daily begins.
+    FX_PRIORITY = ("fx_bis", "fx", "fx_bis_monthly")
+
+    @lru_cache(maxsize=64)
+    def per_usd(self, currency: str) -> pd.Series | None:
+        """Units of `currency` per 1 USD over the longest history the stored FX layers allow."""
+        parts: dict[str, pd.Series] = {}
+        for s in self.catalogue.values():
+            if s.layer not in self.FX_PRIORITY or s.code not in self.codes:
+                continue
+            m = re.match(r"([A-Z]{3}) per ([A-Z]{3})", s.unit)
+            if not m:
+                continue
+            num, den = m.groups()
+            if (num, den) == (currency, "USD"):
+                parts[s.layer] = self.series(s.code)
+            elif (num, den) == ("USD", currency):
+                parts[s.layer] = 1 / self.series(s.code)
+        out = None
+        for layer in self.FX_PRIORITY:
+            p = parts.get(layer)
+            if p is None or p.empty:
+                continue
+            if out is None:
+                out = p
+            else:
+                lo, hi = out.index.min(), out.index.max()
+                out = pd.concat([p[p.index < lo], out, p[p.index > hi]])
+        return None if out is None else ns(out).sort_index()
+
+    @lru_cache(maxsize=64)
     def inr_per_unit(self, currency: str) -> pd.Series | None:
-        """INR per 1 unit of `currency`, daily, from Yahoo FX (USD/INR from 2003-12)."""
-        usdinr = self.series("IND.FX.USDINR") if "IND.FX.USDINR" in self.codes else None
-        if usdinr is None or usdinr.empty:
+        """INR per 1 unit of `currency`: BIS USD/INR daily from 1973 (monthly from 1957), then Yahoo."""
+        inr = self.per_usd("INR")
+        if inr is None or inr.empty:
             return None
         if currency == "INR":
-            return pd.Series(1.0, index=usdinr.index)
+            return pd.Series(1.0, index=inr.index)
         if currency == "USD":
-            return usdinr
-        for s in self.catalogue.values():
-            if s.layer == "fx" and s.code in self.codes and currency in s.unit:
-                fx = self.series(s.code)
-                both = pd.concat([usdinr, fx], axis=1, join="inner").dropna()
-                if s.unit.startswith(f"{currency} per USD"):
-                    return both.iloc[:, 0] / both.iloc[:, 1]
-                if s.unit.startswith(f"USD per {currency}"):
-                    return both.iloc[:, 0] * both.iloc[:, 1]
-        return None
+            return inr
+        other = self.per_usd(currency)
+        if other is None or other.empty:
+            return None
+        m = pd.merge_asof(inr.rename("inr").to_frame(), other.rename("c").to_frame(), left_index=True,
+                          right_index=True, direction="backward", tolerance=FX_TOLERANCE)
+        return (m["inr"] / m["c"]).dropna()
 
     def values(self, code: str, inr: bool) -> tuple[pd.Series, str]:
         s, spec = self.series(code), self.catalogue[code]
@@ -51,10 +91,10 @@ class Data:
         fx = self.inr_per_unit(spec.currency)
         if fx is None:
             return s, f"{spec.currency} (no INR conversion available)"
-        # FX known on or before each date (no look-ahead), within 7 days
-        fx = fx.sort_index()
+        # FX known on or before each date (no look-ahead)
+        fx, s = ns(fx).sort_index(), ns(s)
         aligned = pd.merge_asof(s.rename("v").to_frame(), fx.rename("fx").to_frame(), left_index=True,
-                                right_index=True, direction="backward", tolerance=pd.Timedelta(days=7))
+                                right_index=True, direction="backward", tolerance=FX_TOLERANCE)
         out = (aligned["v"] * aligned["fx"]).dropna()
         return out, "INR"
 

@@ -1,0 +1,120 @@
+# UN M49 standard country or area codes for statistical use: region and sub-region per country.
+# Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table).
+# TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates.
+
+[USA]
+region = "Americas"
+sub_region = "Northern America"
+
+[GBR]
+region = "Europe"
+sub_region = "Northern Europe"
+
+[FRA]
+region = "Europe"
+sub_region = "Western Europe"
+
+[DEU]
+region = "Europe"
+sub_region = "Western Europe"
+
+[NLD]
+region = "Europe"
+sub_region = "Western Europe"
+
+[ITA]
+region = "Europe"
+sub_region = "Southern Europe"
+
+[IRL]
+region = "Europe"
+sub_region = "Northern Europe"
+
+[JPN]
+region = "Asia"
+sub_region = "Eastern Asia"
+
+[CHE]
+region = "Europe"
+sub_region = "Western Europe"
+
+[HKG]
+region = "Asia"
+sub_region = "Eastern Asia"
+
+[CHN]
+region = "Asia"
+sub_region = "Eastern Asia"
+
+[CAN]
+region = "Americas"
+sub_region = "Northern America"
+
+[TWN]
+region = "Asia"
+sub_region = "Eastern Asia"
+note = "not in M49; placed by geography"
+
+[BRA]
+region = "Americas"
+sub_region = "Latin America and the Caribbean"
+intermediate_region = "South America"
+
+[AUS]
+region = "Oceania"
+sub_region = "Australia and New Zealand"
+
+[KOR]
+region = "Asia"
+sub_region = "Eastern Asia"
+
+[MEX]
+region = "Americas"
+sub_region = "Latin America and the Caribbean"
+intermediate_region = "Central America"
+
+[IDN]
+region = "Asia"
+sub_region = "South-eastern Asia"
+
+[SGP]
+region = "Asia"
+sub_region = "South-eastern Asia"
+
+[IND]
+region = "Asia"
+sub_region = "Southern Asia"
+
+[SWE]
+region = "Europe"
+sub_region = "Northern Europe"
+
+[ISR]
+region = "Asia"
+sub_region = "Western Asia"
+
+[ZAF]
+region = "Africa"
+sub_region = "Sub-Saharan Africa"
+intermediate_region = "Southern Africa"
+
+[SAU]
+region = "Asia"
+sub_region = "Western Asia"
+
+[ARE]
+region = "Asia"
+sub_region = "Western Asia"
+
+[VNM]
+region = "Asia"
+sub_region = "South-eastern Asia"
+
+[EMU]
+region = "Europe"
+sub_region = "Euro area (aggregate)"
+
+[WLD]
+region = "World"
+sub_region = "World (aggregate)"
+

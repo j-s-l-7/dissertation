@@ -9,6 +9,8 @@
   python -m country_data equity universe [--country JPN]   company list per market (Yahoo screener)
   python -m country_data equity prices [--country JPN]     full daily price history per company (resumable)
   python -m country_data equity status                     companies and price files per market
+  python -m country_data equity sectors                    sector and industry per company (Yahoo screener)
+  python -m country_data equity classify                   security type, listing type, size (offline rules)
 """
 from __future__ import annotations
 
@@ -205,6 +207,16 @@ def cmd_equity(args) -> int:
         if run["stopped"]:
             print(f"STOPPED: {run['stopped']}. Re-run later; fetched symbols are skipped.")
             return 1
+    elif args.action == "sectors":
+        from . import classify
+        df = classify.fetch_sectors(args.data_dir, log=lambda m: print(m, flush=True))
+        print(f"\n{len(df)} companies with a sector and industry")
+    elif args.action == "classify":
+        from . import classify
+        c = classify.classify(args.data_dir)
+        print(classify.summary(c).to_string(index=False))
+        print(f"\ntotal {len(c)}; primary common stock "
+              f"{int(((c.listing_type == 'primary') & (c.security_type == 'Common')).sum())}")
     else:
         print(equity.status(args.data_dir).to_string(index=False))
     return 0
@@ -231,7 +243,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
     e = sub.add_parser("equity")
-    e.add_argument("action", choices=["universe", "prices", "status"])
+    e.add_argument("action", choices=["universe", "prices", "status", "sectors", "classify"])
     e.add_argument("--country", nargs="+")
     e.add_argument("--batch", type=int, default=50)
     e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")

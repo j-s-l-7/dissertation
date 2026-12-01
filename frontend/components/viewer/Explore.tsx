@@ -3,31 +3,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { exportUrl, getObs } from "@/lib/api";
 import { clip, correlation, fmt, monthEnd, pct, PRICE_KINDS, rebase, stats, toPoints } from "@/lib/stats";
-import { LAYER_LABELS, type Meta, type ObsSeries, type SeriesMeta } from "@/lib/types";
+import { EMPTY_FILTER, matches, type SeriesFilter } from "@/lib/facets";
+import { type Meta, type ObsSeries, type SeriesMeta } from "@/lib/types";
 import LineChart, { type Line } from "./LineChart";
+import Seg from "./Seg";
+import SeriesFilters from "./SeriesFilters";
 
 export type Pick = { code: string; slot: number };
 type Mode = "rebased" | "level";
 const RANGES: [string, number | null][] = [["1Y", 1], ["3Y", 3], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  return (
-    <div className="inline-flex overflow-hidden rounded-md border border-line bg-surface text-[12.5px]">
-      {options.map(([v, label]) => (
-        <button key={v} aria-pressed={value === v} onClick={() => onChange(v)}
-          className={`border-r border-line px-2.5 py-1 last:border-r-0 ${value === v ? "bg-surface-2 font-semibold text-brand" : "text-muted hover:text-ink"}`}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export default function Explore({ meta, country, picks, toggle }: {
-  meta: Meta; country: string | null; picks: Pick[]; toggle: (code: string) => void;
+export default function Explore({ meta, country, picks, toggle, onOpenCompanies }: {
+  meta: Meta; country: string | null; picks: Pick[]; toggle: (code: string) => void; onOpenCompanies: () => void;
 }) {
-  const [stage, setStage] = useState(0);
-  const [layer, setLayer] = useState("");
+  const [f, setF] = useState<SeriesFilter>(EMPTY_FILTER);
   const [q, setQ] = useState("");
   const [inr, setInr] = useState(true);
   const [mode, setMode] = useState<Mode>("rebased");
@@ -39,22 +28,16 @@ export default function Explore({ meta, country, picks, toggle }: {
 
   const byCode = useMemo(() => new Map(meta.series.map((s) => [s.code, s])), [meta]);
   const rank = useMemo(() => new Map(meta.countries.map((c) => [c.iso3, c.rank])), [meta]);
-  const stageOf = useMemo(() => {
-    const m = new Map<string, number>();
-    meta.stages.forEach((s) => s.layers.forEach((l) => m.set(l, s.stage)));
-    return m;
-  }, [meta]);
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return meta.series
-      .filter((s) => (!country || s.country_iso3 === country)
-        && (!stage || stageOf.get(s.layer) === stage)
-        && (!layer || s.layer === layer)
+      .filter((s) => matches(s, f, country)
         && (!needle || s.code.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)))
-      .sort((a, b) => (stageOf.get(a.layer) ?? 9) - (stageOf.get(b.layer) ?? 9)
+      .sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.domain ?? "").localeCompare(b.domain ?? "")
+        || (a.category ?? "").localeCompare(b.category ?? "") || (a.subcategory ?? "").localeCompare(b.subcategory ?? "")
         || (rank.get(a.country_iso3) ?? 99) - (rank.get(b.country_iso3) ?? 99) || a.code.localeCompare(b.code));
-  }, [meta, country, stage, layer, q, stageOf, rank]);
+  }, [meta, country, f, q, rank]);
 
   // fetch whatever the current selection is missing, in one request
   useEffect(() => {
@@ -102,7 +85,6 @@ export default function Explore({ meta, country, picks, toggle }: {
     return { months, maps };
   }, [showTable, view.shown]);
 
-  const layers = meta.stages.filter((s) => !stage || s.stage === stage).flatMap((s) => s.layers);
   const anyConvertible = view.rows.some((r) => r.isPrice && r.s.layer !== "fx" && r.s.layer !== "fx_official");
 
   return (
@@ -110,18 +92,7 @@ export default function Explore({ meta, country, picks, toggle }: {
       {/* series browser */}
       <section className="rounded-lg border border-line bg-surface p-3">
         <div className="grid gap-2">
-          <select value={stage} onChange={(e) => { setStage(+e.target.value); setLayer(""); }}
-            className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]">
-            <option value={0}>All stages</option>
-            {meta.stages.map((s) => <option key={s.stage} value={s.stage}>{s.stage}. {s.name}</option>)}
-          </select>
-          <select value={layer} onChange={(e) => setLayer(e.target.value)}
-            className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]">
-            <option value="">All layers</option>
-            {layers.map((l) => <option key={l} value={l}>{LAYER_LABELS[l] ?? l}</option>)}
-          </select>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code or name"
-            className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]" />
+          <SeriesFilters meta={meta} country={country} f={f} setF={setF} q={q} setQ={setQ} onOpenCompanies={onOpenCompanies} />
           <p className="text-[12px] text-muted">{list.length} series{country ? ` in ${country}` : ""} · {picks.length}/8 selected</p>
         </div>
         <ul className="mt-2 max-h-[600px] overflow-auto">
@@ -136,7 +107,7 @@ export default function Explore({ meta, country, picks, toggle }: {
                     <span className="block truncate text-[13px]">{s.name}</span>
                     <span className="block font-mono text-[11px] text-muted">{s.code}</span>
                     <span className="block text-[11px] text-muted">
-                      {LAYER_LABELS[s.layer] ?? s.layer} · {s.first_date?.slice(0, 4)}–{s.last_date?.slice(0, 7)} · {s.n_obs.toLocaleString("en-IN")} obs
+                      {s.category ?? s.layer} › {s.subcategory ?? ""} · {s.first_date?.slice(0, 4)}–{s.last_date?.slice(0, 7)} · {s.n_obs.toLocaleString("en-IN")} obs
                       {s.non_positive > 0 && <span className="text-bad"> · {s.non_positive} non-positive</span>}
                     </span>
                   </span>
@@ -177,7 +148,7 @@ export default function Explore({ meta, country, picks, toggle }: {
           </p>
         )}
         {inr && anyConvertible && (
-          <p className="mb-2 text-[12px] text-muted">INR uses Yahoo USD/INR, which starts in Dec 2003; earlier dates drop out.</p>
+          <p className="mb-2 text-[12px] text-muted">INR uses BIS official rates (USD/INR daily from 1973, monthly averages from 1957), then Yahoo for days BIS has not published yet. Dates before a currency&apos;s FX history drop out.</p>
         )}
 
         {picks.length === 0 ? (

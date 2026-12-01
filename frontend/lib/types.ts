@@ -18,6 +18,55 @@ export type SeriesMeta = {
   non_positive: number;
   max_gap_days: number | null;
   retrieved_at: string;
+  // taxonomy (country_data/taxonomy.py)
+  stage: number;
+  domain: string;
+  category: string;
+  subcategory: string;
+  instrument: string;
+  region: string;
+  sub_region: string;
+  licence_class: string;
+  sector?: string;
+  industry_detail?: string;
+  native_scheme?: string;
+  gov_level?: string;
+  tenor?: string;
+  currency_code?: string;
+  pricing?: string;
+};
+
+export type Company = {
+  symbol: string;
+  name: string | null;
+  iso3: string;
+  exchange: string;
+  exchange_name: string | null;
+  currency: string;
+  sector: string;
+  industry: string;
+  security_type: string;
+  listing_type: "primary" | "secondary";
+  primary_symbol: string | null;
+  listing_rule: string | null;
+  size: string;
+  market_cap_usd: number | null;
+  first_trade_date: string | null;
+  reports_in_foreign_ccy: boolean | null;
+  has_prices: boolean;
+};
+
+export type CompanyPage = { total: number; rows: Company[] };
+export type FacetValue = { value: string; count: number; sector?: string };
+export type CompanyFacets = Record<"iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size", FacetValue[]> & { total: number };
+export type CompanyPrices = {
+  symbol: string;
+  name: string | null;
+  unit: string;
+  dates: string[];
+  close: number[];
+  adj_close: number[];
+  volume: (number | null)[];
 };
 
 export type Country = {
@@ -89,6 +138,8 @@ export const LAYER_LABELS: Record<string, string> = {
   indices_broad: "Broad indices",
   fx: "FX vs USD (Yahoo)",
   fx_official: "FX vs EUR (ECB official)",
+  fx_bis: "FX vs USD (BIS official, daily)",
+  fx_bis_monthly: "FX vs USD (BIS official, monthly)",
   etf_country: "Country ETFs (USD, NSE IX investable)",
   indices_sector: "Sectors",
   commodities: "Commodities (daily futures)",

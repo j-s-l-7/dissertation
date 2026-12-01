@@ -1059,3 +1059,57 @@ rows = [
   ["VNM.MAC.PUBDEBT_LR", "VNM", "imf", "VNM:d", "Gross public debt, % of GDP, long run (IMF Public Finances in Modern History)", "pct", "", "macro_indicator"],
   ["VNM.MAC.PRIMBAL_LR", "VNM", "imf", "VNM:pb", "Government primary balance, % of GDP, long run (IMF Public Finances in Modern History)", "pct", "", "macro_indicator"],
 ]
+
+# ---- Added 2026-12-02: BIS official USD exchange rates, so INR conversion reaches back before Yahoo (Dec 2003) ----
+# Daily from 1953-1994 by currency (USD/INR from 1973; none for VND); monthly averages from 1957
+# (GBP from 1791, ZAR from 1900).
+[layers.fx_bis]
+freq = "D"
+rows = [
+  ["IND.FXB.USDINR", "IND", "bisxru", "D:IN", "INR per USD (BIS, daily)", "INR per USD", "INR", "fx_rate"],
+  ["GBR.FXB.USDGBP", "GBR", "bisxru", "D:GB", "GBP per USD (BIS, daily)", "GBP per USD", "GBP", "fx_rate"],
+  ["EMU.FXB.USDEUR", "EMU", "bisxru", "D:XM", "EUR per USD (BIS, daily; synthetic euro before 1999)", "EUR per USD", "EUR", "fx_rate"],
+  ["CHE.FXB.USDCHF", "CHE", "bisxru", "D:CH", "CHF per USD (BIS, daily)", "CHF per USD", "CHF", "fx_rate"],
+  ["JPN.FXB.USDJPY", "JPN", "bisxru", "D:JP", "JPY per USD (BIS, daily)", "JPY per USD", "JPY", "fx_rate"],
+  ["HKG.FXB.USDHKD", "HKG", "bisxru", "D:HK", "HKD per USD (BIS, daily)", "HKD per USD", "HKD", "fx_rate"],
+  ["CHN.FXB.USDCNY", "CHN", "bisxru", "D:CN", "CNY per USD (BIS, daily)", "CNY per USD", "CNY", "fx_rate"],
+  ["TWN.FXB.USDTWD", "TWN", "bisxru", "D:TW", "TWD per USD (BIS, daily)", "TWD per USD", "TWD", "fx_rate"],
+  ["AUS.FXB.USDAUD", "AUS", "bisxru", "D:AU", "AUD per USD (BIS, daily)", "AUD per USD", "AUD", "fx_rate"],
+  ["KOR.FXB.USDKRW", "KOR", "bisxru", "D:KR", "KRW per USD (BIS, daily)", "KRW per USD", "KRW", "fx_rate"],
+  ["CAN.FXB.USDCAD", "CAN", "bisxru", "D:CA", "CAD per USD (BIS, daily)", "CAD per USD", "CAD", "fx_rate"],
+  ["BRA.FXB.USDBRL", "BRA", "bisxru", "D:BR", "BRL per USD (BIS, daily)", "BRL per USD", "BRL", "fx_rate"],
+  ["MEX.FXB.USDMXN", "MEX", "bisxru", "D:MX", "MXN per USD (BIS, daily)", "MXN per USD", "MXN", "fx_rate"],
+  ["IDN.FXB.USDIDR", "IDN", "bisxru", "D:ID", "IDR per USD (BIS, daily)", "IDR per USD", "IDR", "fx_rate"],
+  ["SGP.FXB.USDSGD", "SGP", "bisxru", "D:SG", "SGD per USD (BIS, daily)", "SGD per USD", "SGD", "fx_rate"],
+  ["SWE.FXB.USDSEK", "SWE", "bisxru", "D:SE", "SEK per USD (BIS, daily)", "SEK per USD", "SEK", "fx_rate"],
+  ["ISR.FXB.USDILS", "ISR", "bisxru", "D:IL", "ILS per USD (BIS, daily)", "ILS per USD", "ILS", "fx_rate"],
+  ["ZAF.FXB.USDZAR", "ZAF", "bisxru", "D:ZA", "ZAR per USD (BIS, daily)", "ZAR per USD", "ZAR", "fx_rate"],
+  ["SAU.FXB.USDSAR", "SAU", "bisxru", "D:SA", "SAR per USD (BIS, daily)", "SAR per USD", "SAR", "fx_rate"],
+  ["ARE.FXB.USDAED", "ARE", "bisxru", "D:AE", "AED per USD (BIS, daily)", "AED per USD", "AED", "fx_rate"],
+]
+
+[layers.fx_bis_monthly]
+freq = "M"
+rows = [
+  ["IND.FXBM.USDINR", "IND", "bisxru", "M:IN", "INR per USD (BIS, monthly average)", "INR per USD", "INR", "fx_rate"],
+  ["GBR.FXBM.USDGBP", "GBR", "bisxru", "M:GB", "GBP per USD (BIS, monthly average)", "GBP per USD", "GBP", "fx_rate"],
+  ["EMU.FXBM.USDEUR", "EMU", "bisxru", "M:XM", "EUR per USD (BIS, monthly average; synthetic euro before 1999)", "EUR per USD", "EUR", "fx_rate"],
+  ["CHE.FXBM.USDCHF", "CHE", "bisxru", "M:CH", "CHF per USD (BIS, monthly average)", "CHF per USD", "CHF", "fx_rate"],
+  ["JPN.FXBM.USDJPY", "JPN", "bisxru", "M:JP", "JPY per USD (BIS, monthly average)", "JPY per USD", "JPY", "fx_rate"],
+  ["HKG.FXBM.USDHKD", "HKG", "bisxru", "M:HK", "HKD per USD (BIS, monthly average)", "HKD per USD", "HKD", "fx_rate"],
+  ["CHN.FXBM.USDCNY", "CHN", "bisxru", "M:CN", "CNY per USD (BIS, monthly average)", "CNY per USD", "CNY", "fx_rate"],
+  ["TWN.FXBM.USDTWD", "TWN", "bisxru", "M:TW", "TWD per USD (BIS, monthly average)", "TWD per USD", "TWD", "fx_rate"],
+  ["AUS.FXBM.USDAUD", "AUS", "bisxru", "M:AU", "AUD per USD (BIS, monthly average)", "AUD per USD", "AUD", "fx_rate"],
+  ["KOR.FXBM.USDKRW", "KOR", "bisxru", "M:KR", "KRW per USD (BIS, monthly average)", "KRW per USD", "KRW", "fx_rate"],
+  ["CAN.FXBM.USDCAD", "CAN", "bisxru", "M:CA", "CAD per USD (BIS, monthly average)", "CAD per USD", "CAD", "fx_rate"],
+  ["BRA.FXBM.USDBRL", "BRA", "bisxru", "M:BR", "BRL per USD (BIS, monthly average)", "BRL per USD", "BRL", "fx_rate"],
+  ["MEX.FXBM.USDMXN", "MEX", "bisxru", "M:MX", "MXN per USD (BIS, monthly average)", "MXN per USD", "MXN", "fx_rate"],
+  ["IDN.FXBM.USDIDR", "IDN", "bisxru", "M:ID", "IDR per USD (BIS, monthly average)", "IDR per USD", "IDR", "fx_rate"],
+  ["SGP.FXBM.USDSGD", "SGP", "bisxru", "M:SG", "SGD per USD (BIS, monthly average)", "SGD per USD", "SGD", "fx_rate"],
+  ["SWE.FXBM.USDSEK", "SWE", "bisxru", "M:SE", "SEK per USD (BIS, monthly average)", "SEK per USD", "SEK", "fx_rate"],
+  ["ISR.FXBM.USDILS", "ISR", "bisxru", "M:IL", "ILS per USD (BIS, monthly average)", "ILS per USD", "ILS", "fx_rate"],
+  ["ZAF.FXBM.USDZAR", "ZAF", "bisxru", "M:ZA", "ZAR per USD (BIS, monthly average)", "ZAR per USD", "ZAR", "fx_rate"],
+  ["SAU.FXBM.USDSAR", "SAU", "bisxru", "M:SA", "SAR per USD (BIS, monthly average)", "SAR per USD", "SAR", "fx_rate"],
+  ["ARE.FXBM.USDAED", "ARE", "bisxru", "M:AE", "AED per USD (BIS, monthly average)", "AED per USD", "AED", "fx_rate"],
+  ["VNM.FXBM.USDVND", "VNM", "bisxru", "M:VN", "VND per USD (BIS, monthly average)", "VND per USD", "VND", "fx_rate"],
+]

@@ -5,6 +5,7 @@ from . import national, official, yahoo
 FETCHERS = {
     "yahoo": yahoo.fetch,
     "bis": official.fetch_bis,
+    "bisxru": official.fetch_bisxru,
     "oecd": official.fetch_oecd,
     "ecb": official.fetch_ecb,
     "worldbank": official.fetch_worldbank,
