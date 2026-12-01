@@ -1,6 +1,8 @@
 """Offline tests: python -m unittest discover -s tests (from the country_data folder)."""
 import tempfile
 import unittest
+from datetime import date
+from unittest import mock
 from pathlib import Path
 
 import pandas as pd
@@ -88,3 +90,13 @@ class DerivedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImfTest(unittest.TestCase):
+    def test_imf_drops_projection_years(self):
+        from country_data.sources import official
+        vals = {"FRA": {"2024": 113.1, "2025": 115.0, "2026": 116.2, "2031": 120.0}}
+        with mock.patch.object(official, "_imf_indicator", return_value=vals):
+            s = official.fetch_imf("FRA:GGXWDG_NGDP", today=date(2026, 12, 2))
+        self.assertEqual([d.year for d in s.index], [2024, 2025])
+        self.assertEqual(str(s.index[-1].date()), "2025-12-31")

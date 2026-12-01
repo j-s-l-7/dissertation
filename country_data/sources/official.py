@@ -6,10 +6,13 @@ source_code formats:
   oecd       "USA:IRLT"                   OECD DF_FINMARK monthly measure (IRLT 10Y yield, IR3TIB 3M interbank)
   ecb        "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"   any ECB Data Portal series key
   worldbank  "GBR:GOV_WGI_PV.EST"         World Bank indicator, annual (dated 31 Dec)
+  imf        "FRA:CG_DEBT_GDP"            IMF DataMapper indicator, annual: Global Debt Database (CG_/GG_DEBT_GDP),
+                                          WEO (GGXWDG_NGDP, GGXCNL_NGDP), Public Finances in Modern History (d, pb)
 """
 from __future__ import annotations
 
 import io
+from datetime import date
 from functools import lru_cache
 
 import pandas as pd
@@ -23,6 +26,8 @@ LICENCES = {
     "oecd": "OECD data: use subject to OECD terms (licence page returned 403; confirm before publishing)",
     "ecb": "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)",
     "worldbank": "World Bank: CC BY 4.0 unless the dataset states otherwise",
+    "imf": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
+            "(imf.org/en/About/copyright-and-terms, read 2026-12-02)"),
 }
 
 
@@ -63,6 +68,14 @@ def _worldbank_indicator(indicator: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["iso3", "year", "value"])
 
 
+@lru_cache(maxsize=None)
+def _imf_indicator(indicator: str) -> dict:
+    # The IMF edge answers 403 to our custom User-Agent but serves the default requests client (probed 2026-12-02).
+    r = requests.get(f"https://www.imf.org/external/datamapper/api/v1/{indicator}", timeout=120)
+    r.raise_for_status()
+    return r.json().get("values", {}).get(indicator, {})
+
+
 def _series(df: pd.DataFrame, period_col: str, value_col: str, freq: str, what: str) -> pd.Series:
     if df.empty:
         raise NoData(f"no rows for {what}")
@@ -93,3 +106,13 @@ def fetch_worldbank(source_code: str, kind: str = "") -> pd.Series:
     iso3, indicator = source_code.split(":")
     df = _worldbank_indicator(indicator)
     return _series(df[df["iso3"] == iso3], "year", "value", "Y", f"World Bank {source_code}")
+
+
+def fetch_imf(source_code: str, kind: str = "", today: date | None = None) -> pd.Series:
+    """WEO and Fiscal Monitor carry projections five years ahead, so only years before the current one are kept.
+    The last one or two kept years can still be IMF staff estimates that later vintages revise."""
+    iso3, indicator = source_code.split(":")
+    year = (today or date.today()).year
+    vals = _imf_indicator(indicator).get(iso3, {})
+    df = pd.DataFrame([(y, v) for y, v in vals.items() if int(y) < year], columns=["year", "value"])
+    return _series(df, "year", "value", "Y", f"IMF {source_code}")

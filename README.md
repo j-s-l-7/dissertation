@@ -63,7 +63,7 @@ Access (System Settings → Privacy & Security) or move the project out of Deskt
 | 5 | 10Y yields (monthly; daily for EA, Japan from 1974, Canada); spread vs US 10Y | OECD, ECB, Japan MoF, Bank of Canada |
 | 6 | Governance (WGI); policy uncertainty (EPU); leader timelines; politics text as of each date | World Bank, EPU, Wikidata, Wikipedia |
 | 7 | Geography indicators; capital and distance to New Delhi; geography text | World Bank, Wikidata, Wikipedia |
-| 8 | Economy and demographics: population, age structure, GDP per capita, inflation, debt, deficit, CA | World Bank |
+| 8 | Economy and demographics: population, age structure, GDP per capita, inflation, CA; government debt and balances (central from 1950, long-run public debt from 1800) | World Bank, IMF |
 
 ## Ranking
 
@@ -118,6 +118,9 @@ yields and indicators are never converted.
   - **ECB:** credit the ECB and do not modify the statistics.
   - **World Bank (WGI, WDI, Pink Sheet):** CC BY 4.0. Freeze WGI vintages.
   - **Bank of Canada, BCB and Japan MoF:** official open data with attribution.
+  - **IMF (Global Debt Database, WEO, Public Finances in Modern History):** free reuse with accurate
+    attribution; commercial reuse needs IMF permission. WEO projections are dropped; its latest year can
+    still be a staff estimate.
   - **EPU:** cite Baker, Bloom and Davis.
   - **OECD:** the licence page was unreadable (403); confirm before publishing.
 - **Wikipedia text:** CC BY-SA 4.0. Wikidata: CC0, but crowd-edited; check recent entries.
@@ -128,5 +131,8 @@ yields and indicators are never converted.
   - US Treasury CSV: the URL returned 404.
 - **Gaps:**
   - No free policy rate or yields for Taiwan or Singapore.
-  - Central government debt is missing for several countries in WDI.
+  - Central government debt (IMF GDD): none for NLD, CHN or ARE (use `GGDEBT`); VNM ends 2021.
+  - World Bank central government balance (`FISCAL`): none for JPN, HKG, CHN or VNM (use `GGBAL`).
+  - Long-run public debt (`PUBDEBT_LR`): definitions mix general and central government by country and era
+    (Mauro et al.); none for SGP.
   - No EPU for NLD, CHE, EMU, TWN or HKG.
