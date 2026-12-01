@@ -212,6 +212,35 @@ def _write(path: Path, df: pd.DataFrame) -> None:
     tmp.replace(path)  # atomic: a killed run never leaves a half-written file
 
 
+def fetch_order(data_dir: Path, universe: pd.DataFrame) -> pd.DataFrame:
+    """Primary common stock first within each exchange, then other primary lines, then cross-listings and
+    funds, so the useful universe finishes first. Without a classification, the universe order is kept."""
+    path = equity_dir(data_dir) / "classification.parquet"
+    if not path.exists():
+        return universe
+    c = pd.read_parquet(path, columns=["symbol", "security_type", "listing_type"])
+    u = universe.merge(c, on="symbol", how="left")
+    rank = ((u["listing_type"] != "primary").astype(int) * 2 + (u["security_type"] != "Common").astype(int))
+    return u.assign(_rank=rank).sort_values(["_rank"], kind="stable").drop(columns=["_rank"])
+
+
+def remaining(data_dir: Path, universe: pd.DataFrame, today: date | None = None) -> pd.Series:
+    """Symbols per country not yet fetched today."""
+    today = today or date.today()
+    todo = [i for i, s in zip(universe["iso3"], universe["symbol"])
+            if not is_fresh(price_path(data_dir, i, s), today)]
+    return pd.Series(todo, dtype="object").value_counts()
+
+
+def partition(counts: dict[str, int], n: int) -> list[list[str]]:
+    """Greedy balance: biggest country to the lightest group."""
+    groups: list[tuple[int, list[str]]] = [(0, []) for _ in range(n)]
+    for iso3, k in sorted(counts.items(), key=lambda x: -x[1]):
+        i = min(range(n), key=lambda j: groups[j][0])
+        groups[i] = (groups[i][0] + k, groups[i][1] + [iso3])
+    return [g for _, g in groups if g]
+
+
 def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], batch: int = 50,
                  pause: float = 2.0, force: bool = False, download: Callable = yahoo_download,
                  log: Callable = print, today: date | None = None, max_backoffs: int = 4,

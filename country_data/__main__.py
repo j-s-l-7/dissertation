@@ -188,6 +188,27 @@ def cmd_serve(args) -> None:
     uvicorn.run("country_data.api:app", host="127.0.0.1", port=args.port, log_level="warning")
 
 
+def _equity_workers(args, countries: list[str]) -> int:
+    """Split the remaining countries into balanced groups and start one detached process per group. Each
+    process restarts itself 20 minutes after a throttle stop and exits when its countries are done."""
+    left = equity.remaining(args.data_dir, equity.load_universe(args.data_dir)).to_dict()
+    left = {c: k for c, k in left.items() if c in countries and k}
+    if not left:
+        print("nothing left to fetch today")
+        return 0
+    py, log_dir = sys.executable, Path(args.data_dir) / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    for i, group in enumerate(equity.partition(left, args.workers), 1):
+        cmd = (f"cd {Path(__file__).resolve().parent.parent} && until {py} -m country_data equity prices "
+               f"--country {' '.join(group)} --batch {args.batch} --pause {args.pause}; do sleep 1200; done")
+        log = log_dir / f"equity-prices-w{i}.log"
+        with open(log, "a") as fh:
+            fh.write(f"--- worker {i} start {pd.Timestamp.now():%Y-%m-%d %H:%M}: {group} ---\n")
+            subprocess.Popen(["/bin/zsh", "-c", cmd], stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+        print(f"worker {i}: {sum(left[c] for c in group):6d} symbols  {' '.join(group)}  -> {log}")
+    return 0
+
+
 def cmd_equity(args) -> int:
     countries = args.country or list(equity.EXCHANGES)
     unknown = [c for c in countries if c not in equity.EXCHANGES]
@@ -198,8 +219,11 @@ def cmd_equity(args) -> int:
         u = equity.build_universe(args.data_dir, countries, log=lambda m: print(m, flush=True))
         print(f"\n{len(u)} companies in {u['iso3'].nunique()} markets "
               f"({int(u['reports_in_foreign_ccy'].sum())} report in a foreign currency)")
+    elif args.action == "prices" and args.workers > 1:
+        return _equity_workers(args, countries)
     elif args.action == "prices":
-        run = equity.fetch_prices(args.data_dir, equity.load_universe(args.data_dir), countries,
+        universe = equity.fetch_order(args.data_dir, equity.load_universe(args.data_dir))
+        run = equity.fetch_prices(args.data_dir, universe, countries,
                                   batch=args.batch, pause=args.pause, force=args.force,
                                   log=lambda m: print(m, flush=True))
         print(f"\n{run['stored']} stored ({run['rows']} rows), {run['skipped_fresh']} already fresh today, "
@@ -248,6 +272,7 @@ def main(argv=None) -> int:
     e.add_argument("--batch", type=int, default=50)
     e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")
     e.add_argument("--force", action="store_true", help="refetch symbols already fetched today")
+    e.add_argument("--workers", type=int, default=1, help="prices: detached parallel processes (by country)")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity}

@@ -271,3 +271,13 @@ class ThrottleTest(unittest.TestCase):
                                       log=lambda m: None)
         self.assertEqual(calls, [6, 6])
         self.assertEqual((run["stored"], run["missing"], run["stopped"]), (6, {}, None))
+
+
+class WorkersTest(unittest.TestCase):
+    def test_partition_balances_and_covers_every_country(self):
+        from country_data.equity import partition
+        counts = {"CHN": 5278, "HKG": 2561, "KOR": 2645, "CAN": 2641, "TWN": 2301, "AUS": 1730, "ARE": 59}
+        groups = partition(counts, 3)
+        self.assertEqual(sorted(c for g in groups for c in g), sorted(counts))
+        loads = [sum(counts[c] for c in g) for g in groups]
+        self.assertLess(max(loads) - min(loads), 2700)
