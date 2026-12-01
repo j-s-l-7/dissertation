@@ -1086,6 +1086,11 @@ rows = [
   ["ZAF.FXB.USDZAR", "ZAF", "bisxru", "D:ZA", "ZAR per USD (BIS, daily)", "ZAR per USD", "ZAR", "fx_rate"],
   ["SAU.FXB.USDSAR", "SAU", "bisxru", "D:SA", "SAR per USD (BIS, daily)", "SAR per USD", "SAR", "fx_rate"],
   ["ARE.FXB.USDAED", "ARE", "bisxru", "D:AE", "AED per USD (BIS, daily)", "AED per USD", "AED", "fx_rate"],
+  ["DEU.FXB.USDDEM", "DEU", "bisxru", "D:DE", "EUR per USD, DEU series (Deutsche mark before 1999 at the fixed euro rate; BIS, daily)", "EUR per USD", "EUR", "fx_rate"],
+  ["FRA.FXB.USDFRF", "FRA", "bisxru", "D:FR", "EUR per USD, FRA series (French franc before 1999 at the fixed euro rate; BIS, daily)", "EUR per USD", "EUR", "fx_rate"],
+  ["ITA.FXB.USDITL", "ITA", "bisxru", "D:IT", "EUR per USD, ITA series (Italian lira before 1999 at the fixed euro rate; BIS, daily)", "EUR per USD", "EUR", "fx_rate"],
+  ["NLD.FXB.USDNLG", "NLD", "bisxru", "D:NL", "EUR per USD, NLD series (Dutch guilder before 1999 at the fixed euro rate; BIS, daily)", "EUR per USD", "EUR", "fx_rate"],
+  ["IRL.FXB.USDIEP", "IRL", "bisxru", "D:IE", "EUR per USD, IRL series (Irish pound before 1999 at the fixed euro rate; BIS, daily)", "EUR per USD", "EUR", "fx_rate"],
 ]
 
 [layers.fx_bis_monthly]

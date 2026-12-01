@@ -79,7 +79,7 @@ class Companies:
         p["date"] = pd.to_datetime(p["date"]).astype("datetime64[ns]")
         unit = row["currency"]
         if data is not None and unit != "INR":
-            fx = data.inr_per_unit(unit)
+            fx = data.inr_per_unit(unit, row["iso3"])
             if fx is None:
                 unit = f"{unit} (no INR conversion available)"
             else:  # FX known on or before each date (no look-ahead)

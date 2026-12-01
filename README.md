@@ -158,6 +158,12 @@ INR conversion goes back well before Yahoo's Dec 2003 start. It splices three FX
 - **Yahoo:** only for the days after BIS's last published date (BIS lags about a week).
 - **BIS monthly averages:** only before BIS daily begins.
 
+Before 1999, single-country euro-area series (DAX, CAC, FTSE MIB, AEX, ISEQ and those markets' company prices)
+convert with BIS's country series, which move with the Deutsche mark, French franc, lira, guilder or Irish
+pound at the fixed euro rate. Multi-country euro series (EURO STOXX, STOXX sectors) use BIS's synthetic euro.
+In Aug-Dec 1992 that difference is large: the lira fell 32% against the dollar, the mark 9%, the synthetic
+euro 14%.
+
 Only FX known on or before each date is used, within 40 days, so monthly segments still apply. Dates before
 a currency's FX history drop out. Rates, yields and indicators are never converted.
 

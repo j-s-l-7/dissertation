@@ -132,7 +132,12 @@ def stage_of(layer: str) -> int:
     return next(k for k, (_, layers) in STAGES.items() if layer in layers)
 
 
+LEGACY_EURO = {"DEM", "FRF", "ITL", "NLG", "IEP"}
+
+
 def _currency_group(ccy: str) -> str:
+    if ccy in LEGACY_EURO:
+        return "Legacy euro-area currency (euro from 1999)"
     if ccy in USD_PEGS:
         return "Pegged to USD"
     return "G10" if ccy in G10 else "Non-G10, floating or managed"

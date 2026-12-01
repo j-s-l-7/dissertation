@@ -55,7 +55,10 @@ def _bis_all() -> pd.DataFrame:
 
 # BIS area codes for the currencies the INR conversion needs (XM = euro area; synthetic euro before 1999).
 BIS_XRU_AREAS = ["IN", "GB", "XM", "CH", "JP", "HK", "CN", "TW", "AU", "KR", "CA", "BR", "MX", "ID", "SG", "SE",
-                 "IL", "ZA", "SA", "AE", "VN"]
+                 "IL", "ZA", "SA", "AE", "VN",
+                 # euro members: before 1999 these carry the legacy currency (DEM, FRF, ITL, NLG, IEP) converted
+                 # to euro at the fixed rate, so their moves are the national currency's, not the synthetic euro's
+                 "DE", "FR", "IT", "NL", "IE"]
 
 
 @lru_cache(maxsize=None)

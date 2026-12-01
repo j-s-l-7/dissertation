@@ -39,12 +39,19 @@ class Data:
     # last published day (BIS lags about a week), BIS monthly averages only before BIS daily begins.
     FX_PRIORITY = ("fx_bis", "fx", "fx_bis_monthly")
 
+    # Single-country euro-area series use their own BIS series, which before 1999 moves with the legacy
+    # currency (DEM, FRF, ITL, NLG, IEP). Multi-country euro series (EMU) keep the synthetic euro.
+    LEGACY_EURO = {"DEU", "FRA", "ITA", "NLD", "IRL"}
+
     @lru_cache(maxsize=64)
-    def per_usd(self, currency: str) -> pd.Series | None:
+    def per_usd(self, currency: str, country: str | None = None) -> pd.Series | None:
         """Units of `currency` per 1 USD over the longest history the stored FX layers allow."""
         parts: dict[str, pd.Series] = {}
+        legacy = currency == "EUR" and country in self.LEGACY_EURO
         for s in self.catalogue.values():
             if s.layer not in self.FX_PRIORITY or s.code not in self.codes:
+                continue
+            if s.layer == "fx_bis" and s.unit == "EUR per USD" and s.country_iso3 != (country if legacy else "EMU"):
                 continue
             m = re.match(r"([A-Z]{3}) per ([A-Z]{3})", s.unit)
             if not m:
@@ -67,8 +74,9 @@ class Data:
         return None if out is None else ns(out).sort_index()
 
     @lru_cache(maxsize=64)
-    def inr_per_unit(self, currency: str) -> pd.Series | None:
-        """INR per 1 unit of `currency`: BIS USD/INR daily from 1973 (monthly from 1957), then Yahoo."""
+    def inr_per_unit(self, currency: str, country: str | None = None) -> pd.Series | None:
+        """INR per 1 unit of `currency`: BIS USD/INR daily from 1973 (monthly from 1957), then Yahoo.
+        `country` selects the legacy-currency EUR series for single-country euro-area instruments."""
         inr = self.per_usd("INR")
         if inr is None or inr.empty:
             return None
@@ -76,7 +84,7 @@ class Data:
             return pd.Series(1.0, index=inr.index)
         if currency == "USD":
             return inr
-        other = self.per_usd(currency)
+        other = self.per_usd(currency, country)
         if other is None or other.empty:
             return None
         m = pd.merge_asof(inr.rename("inr").to_frame(), other.rename("c").to_frame(), left_index=True,
@@ -88,7 +96,7 @@ class Data:
         native = spec.currency if spec.kind in CONVERTIBLE and spec.currency else spec.unit
         if not inr or spec.kind not in CONVERTIBLE or not spec.currency or spec.currency == "INR":
             return s, native
-        fx = self.inr_per_unit(spec.currency)
+        fx = self.inr_per_unit(spec.currency, spec.country_iso3)
         if fx is None:
             return s, f"{spec.currency} (no INR conversion available)"
         # FX known on or before each date (no look-ahead)
