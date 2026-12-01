@@ -14,7 +14,8 @@ Everything stays on this machine. Nothing is published, and Yahoo data is person
 
 ```bash
 cd dissertation
-../venv/bin/python -m country_data run-all --parallel 18   # all scrapers at once (about 1-2 min, plus Wikipedia text)
+../venv/bin/python -m country_data run-all --parallel 18   # all scrapers at once (about 1-2 min)
+../venv/bin/python -m country_data text wikipedia          # Wikipedia text, serial (about 20 min)
 ../venv/bin/python -m country_data serve                   # API on http://127.0.0.1:8000/api
 cd frontend && npm run dev                                 # viewer on http://localhost:3000
 ```

@@ -122,9 +122,9 @@ def _jobs(countries_text: list[str]) -> tuple[list[tuple[str, list[str]]], list[
     yahoo = {l for g in yahoo_groups for l in g}
     phase1 = [(f"yahoo-{'+'.join(g)}", ["fetch", "--layer", *g]) for g in yahoo_groups]
     phase1 += [(layer, ["fetch", "--layer", layer]) for layer in LAYERS if layer not in yahoo and layer != "credit"]
-    # Wikipedia answers parallel anonymous clients with 429, so all Wikipedia text is one serial job.
-    phase1 += [("wikipedia-text", ["text", "wikipedia"]), ("geofacts", ["text", "geofacts"]),
-               ("leaders", ["text", "leaders"])]
+    # Wikipedia text is not here: it answers parallel clients with 429 and changes slowly, so it runs on
+    # its own, weekly (scripts/refresh.sh weekly, or: python -m country_data text wikipedia).
+    phase1 += [("geofacts", ["text", "geofacts"]), ("leaders", ["text", "leaders"])]
     return phase1, [("credit", ["fetch", "--layer", "credit"])]
 
 
