@@ -8,7 +8,9 @@ listing type (`listing_rule`), so any call can be audited.
 - listing_type: primary, or secondary with primary_symbol (cross-listing of a company whose home is elsewhere).
   Listings are grouped by normalised company name across markets. The home market comes from the legal form
   (AG -> CHE/DEU, plc -> GBR/IRL, Inc. -> USA/CAN, S.A.B. de C.V. -> MEX, ...), then the reporting currency;
-  Xetra loses ties because it quotes thousands of foreign companies. US ADRs (NVS for Novartis) therefore come
+  Xetra loses ties because it quotes thousands of foreign companies. A name match only counts when the USD
+  market caps are within 3x (a cross-listing carries its company's market cap; a namesake does not), and
+  A+H pairs (Shanghai/Shenzhen + Hong Kong) stay two primary listings. US ADRs (NVS for Novartis) therefore come
   out secondary, and Swiss firms that report in USD (UBS, Novartis) stay primary.
 - sector, industry: Yahoo's 11 sectors and about 145 industries (Morningstar scheme), from its screener.
 - market_cap_usd and size: conventional buckets (mega >= 200bn, large >= 10bn, mid >= 2bn, small >= 300m,
@@ -34,17 +36,21 @@ SIZE_BUCKETS = [(200e9, "Mega cap"), (10e9, "Large cap"), (2e9, "Mid cap"), (300
                 (50e6, "Micro cap"), (0, "Nano cap")]
 
 # Legal form -> possible home markets (checked in order; first match wins).
-FORM_HOME: list[tuple[re.Pattern, set[str]]] = [(re.compile(p, re.I), s) for p, s in [
+# Case-sensitive on purpose: ignoring case lets ordinary words ("se", "ag") read as legal forms.
+FORM_HOME: list[tuple[re.Pattern, set[str]]] = [(re.compile(p), s) for p, s in [
     (r"\bS\.?\s?A\.?\s?B\.?\s?(de|DE)\s?C\.?\s?V\.?|\bS\.?\s?A\.?\s?(de|DE)\s?C\.?\s?V\.?|\bS\.?A\.?P\.?I\.?\b", {"MEX"}),
     (r"\bAG\b|\bKGaA\b|\bGmbH\b", {"DEU", "CHE"}),
     (r"\bN\.?\s?V\.?$|\bN\.V\.", {"NLD"}),
-    (r"\bS\.?p\.?A\.?\b", {"ITA"}),
-    (r"\bplc\b|\bp\.l\.c\.", {"GBR", "IRL"}),
+    (r"\bS\.?[pP]\.?A\.?(?!\w)", {"ITA"}),
+    (r"\b(plc|PLC|Plc)\b|\bp\.l\.c\.", {"GBR", "IRL"}),
     (r"\bAB\b|\(publ\)", {"SWE"}),
     (r"\bTbk\b", {"IDN"}),
     (r"\bS\.?E\.?$|\bSE\b", {"DEU", "FRA", "NLD", "ITA", "IRL", "SWE"}),
     (r"\bInc\.?\b|\bIncorporated\b|\bCorporation\b|\bCorp\.?\b", {"USA", "CAN"}),
 ]]
+# Non-US legal forms. A company with one of these that reports in USD (BHP Group Limited, Teva ... Limited,
+# STMicroelectronics N.V.) is not a US company just because its ADR shares its reporting currency.
+NON_US_FORM = re.compile(r"\b(Limited|Ltd|plc|PLC|Plc|N\.V|S\.A|AG|SE|AB|ASA|Oyj|A/S|Tbk|Bhd|Berhad|S\.p\.A|KGaA|GmbH)(?!\w)")
 # Words dropped when matching names across markets.
 NAME_NOISE = re.compile(
     r"\b(inc|incorporated|corp|corporation|co|company|companies|ltd|limited|plc|ag|se|sa|s a|spa|s p a|nv|n v|bv|"
@@ -115,11 +121,26 @@ def security_type(row) -> str:
     return "Common"
 
 
+def mcap_clusters(rows: list[int], mcap: list) -> list[list[int]]:
+    """Split one name group into companies: largest market cap first, then every row within 3x of it, repeated.
+    Rows without a market cap cannot be verified and stay out (they keep their own primary listing)."""
+    known = sorted((i for i in rows if pd.notna(mcap[i]) and mcap[i] > 0), key=lambda i: -mcap[i])
+    out = []
+    while known:
+        anchor = mcap[known[0]]
+        cl = [i for i in known if anchor / mcap[i] <= 3]
+        out.append(cl)
+        known = [i for i in known if i not in cl]
+    return out
+
+
 def listing_types(u: pd.DataFrame) -> pd.DataFrame:
     """Columns listing_type, primary_symbol, listing_rule for every row of the universe. Plain lists, not
     per-cell .loc writes: pandas 3 Arrow string columns rebuild the whole column on every cell write."""
     sym, iso, names = u["symbol"].tolist(), u["iso3"].tolist(), u["name"].tolist()
-    fin, mcap = u["financial_currency"].tolist(), u["market_cap"].tolist()
+    fin = u["financial_currency"].tolist()
+    # USD market cap: a cross-listing carries the same company market cap as its primary, a namesake does not
+    mcap = (u["market_cap_usd"] if "market_cap_usd" in u else u["market_cap"]).tolist()
     n = len(sym)
     lt, prim, rule = ["primary"] * n, [None] * n, ["single market"] * n
     explicit = [explicit_secondary({"symbol": a, "iso3": b, "name": c}) for a, b, c in zip(sym, iso, names)]
@@ -141,30 +162,48 @@ def listing_types(u: pd.DataFrame) -> pd.DataFrame:
         if len(key) < 4 and len({_s(names[i]).lower() for i in idx}) > 1:
             continue  # short keys (UBS, ABB) group only when the full names are identical
         free = [i for i in idx if explicit[i] is None]
-        if not free:
-            continue
-        free_m = {iso[i] for i in free}
-        home, how = home_from_form([names[i] for i in idx], free_m), "legal form"
-        if len(home) != 1:
-            fins = [fin[i] for i in idx if isinstance(fin[i], str)]
-            ccy = Counter(fins).most_common(1)[0][0] if fins else None
-            by_ccy = {m for m in (home or free_m) if LOCAL_CCY.get(m) == ccy}
-            if len(by_ccy) == 1:
-                home, how = by_ccy, "reporting currency"
-        if len(home) != 1:
-            pool = (home or free_m) - {"DEU"}
-            home, how = (pool, "Xetra loses ties") if len(pool) == 1 else (set(), how)
-        if len(home) != 1:
+        resolved = []  # (cluster market cap, primary row) of each resolved cluster
+        for cl in mcap_clusters(free, mcap):
+            markets = {iso[i] for i in cl}
+            if len(markets) < 2:
+                continue
+            if markets == {"CHN", "HKG"}:  # A+H shares: two primary listings of one company
+                for i in cl:
+                    others = ", ".join(sym[j] for j in cl if iso[j] != iso[i])
+                    rule[i] = f"A+H dual listing (both primary); other line {others}"
+                continue
+            home, how = home_from_form([names[i] for i in cl], markets), "legal form"
+            if len(home) != 1:
+                fins = [fin[i] for i in cl if isinstance(fin[i], str)]
+                ccy = Counter(fins).most_common(1)[0][0] if fins else None
+                by_ccy = {m for m in (home or markets) if LOCAL_CCY.get(m) == ccy}
+                adr_trap = by_ccy == {"USA"} and any(NON_US_FORM.search(_s(names[i])) for i in cl)
+                if len(by_ccy) == 1 and not adr_trap:
+                    home, how = by_ccy, "reporting currency"
+            if len(home) != 1:
+                pool = (home or markets) - {"DEU"}
+                home, how = (pool, "Xetra loses ties") if len(pool) == 1 else (set(), how)
+            if len(home) != 1:
+                for i in cl:
+                    rule[i] = "multi-market, home unresolved"
+                continue
+            (h,) = home
+            home_rows = [i for i in cl if iso[i] == h]
+            top = max(mcap[i] for i in home_rows)
+            # several lines of one company in its home market: the main line has the shortest symbol
+            p = min((i for i in home_rows if mcap[i] >= 0.97 * top), key=lambda i: (len(sym[i]), sym[i]))
+            resolved.append((mcap[p], p))
+            for i in cl:
+                if iso[i] == h:
+                    rule[i] = f"home market by {how}"
+                else:
+                    lt[i], prim[i], rule[i] = "secondary", sym[p], f"home {h} by {how}, market cap within 3x"
+        # explicit foreign-board lines (BDR, SIC, LSE 0XXX) point at the largest resolved company of their name
+        if resolved:
+            p = max(resolved)[1]
             for i in idx:
-                rule[i] = "multi-market, home unresolved"
-            continue
-        (h,) = home
-        p = max((i for i in idx if iso[i] == h), key=lambda i: mcap[i] if pd.notna(mcap[i]) else -1)
-        for i in idx:
-            if iso[i] == h:
-                rule[i] = f"home market by {how}"
-            else:
-                lt[i], prim[i], rule[i] = "secondary", sym[p], f"home {h} by {how}"
+                if explicit[i] is not None:
+                    prim[i] = sym[p]
     for i in range(n):
         if explicit[i]:
             lt[i], rule[i] = "secondary", explicit[i]
@@ -244,11 +283,11 @@ def classify(data_dir: Path) -> pd.DataFrame:
     u["sector"] = u["sector"].fillna("Unclassified")
     u["industry"] = u["industry"].fillna("Unclassified")
     u["security_type"] = u.apply(security_type, axis=1)
-    u = pd.concat([u, listing_types(u)], axis=1)
     as_of = pd.to_datetime(u["universe_as_of"]).max().date()
     rates, fx_dates = usd_per_unit(data_dir, as_of)
     u["market_cap_usd"] = u["market_cap"] * u["currency"].map(rates)  # marketCap is in major units
     u["fx_date"] = u["currency"].map(fx_dates)
+    u = pd.concat([u, listing_types(u)], axis=1)
     u["size"] = u["market_cap_usd"].map(size_bucket)
     cols = ["symbol", "iso3", "exchange", "security_type", "listing_type", "primary_symbol", "listing_rule",
             "sector", "industry", "market_cap_usd", "size", "fx_date"]

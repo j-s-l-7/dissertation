@@ -68,7 +68,7 @@ Access (System Settings → Privacy & Security) or move the project out of Deskt
 | 6 | Governance (WGI); policy uncertainty (EPU); leader timelines; politics text as of each date | World Bank, EPU, Wikidata, Wikipedia |
 | 7 | Geography indicators; capital and distance to New Delhi; geography text | World Bank, Wikidata, Wikipedia |
 | 8 | Economy and demographics: population, age structure, GDP per capita, inflation, CA; government debt and balances (central from 1950, long-run public debt from 1800) | World Bank, IMF |
-| 9 | Company data: 37,644 listed equities in 25 markets (31,381 primary common stocks); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; rules in `classify.py` |
+| 9 | Company data: 37,644 listed equities in 25 markets (31,813 primary common stocks); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; rules in `classify.py` |
 
 ## Ranking
 

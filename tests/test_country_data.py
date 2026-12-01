@@ -192,6 +192,27 @@ class ClassifyTest(unittest.TestCase):
             self.assertEqual(lt.at[s, "primary_symbol"], prim, s)
         self.assertEqual(lt.at["TSMN.MX", "listing_type"], "secondary")
 
+    def test_namesakes_and_a_h_pairs_stay_primary(self):
+        from country_data.classify import listing_types
+        u = self._u([
+            ["RRR", "USA", "Red Rock Resorts, Inc.", "USD", 3e9],
+            ["RRR.L", "GBR", "Red Rock Resources Plc", "GBP", 2e6],
+            ["WAT", "USA", "Waters Corporation", "USD", 2e10], ["WAT.AX", "AUS", "Waterco Limited", "AUD", 4e7],
+            ["601398.SS", "CHN", "Industrial and Commercial Bank of China Limited", "CNY", 3e11],
+            ["1398.HK", "HKG", "Industrial and Commercial Bank of China Limited", "CNY", 2.5e11],
+        ])
+        lt = listing_types(u).assign(symbol=u["symbol"]).set_index("symbol")
+        for s in ["RRR", "RRR.L", "WAT", "WAT.AX", "601398.SS", "1398.HK"]:
+            self.assertEqual(lt.at[s, "listing_type"], "primary", s)
+        self.assertTrue(lt.at["1398.HK", "listing_rule"].startswith("A+H dual listing"))
+
+    def test_usd_reporting_foreign_company_keeps_its_home_line_primary(self):
+        from country_data.classify import listing_types
+        u = self._u([["BHP", "USA", "BHP Group Limited", "USD", 1.5e11],
+                     ["BHP.AX", "AUS", "BHP Group Limited", "USD", 1.5e11]])
+        lt = listing_types(u).assign(symbol=u["symbol"]).set_index("symbol")
+        self.assertEqual(lt.at["BHP.AX", "listing_type"], "primary")
+
     def test_security_types(self):
         from country_data.classify import security_type
         row = lambda sym, iso3, name, industry="": {"symbol": sym, "iso3": iso3, "name": name, "industry": industry}
