@@ -6,6 +6,9 @@
   python -m country_data run-all --parallel 18         every scraper at once, one process per job
   python -m country_data status                        what is stored
   python -m country_data serve                         viewer API on http://127.0.0.1:8000/api
+  python -m country_data equity universe [--country JPN]   company list per market (Yahoo screener)
+  python -m country_data equity prices [--country JPN]     full daily price history per company (resumable)
+  python -m country_data equity status                     companies and price files per market
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import derived, events, text
+from . import derived, equity, events, text
 from .catalogue import LAYERS, STAGES, load_countries, load_series, plan, plan_layers, ranked
 from .sources import FETCHERS
 from .store import Store, now_utc
@@ -183,6 +186,30 @@ def cmd_serve(args) -> None:
     uvicorn.run("country_data.api:app", host="127.0.0.1", port=args.port, log_level="warning")
 
 
+def cmd_equity(args) -> int:
+    countries = args.country or list(equity.EXCHANGES)
+    unknown = [c for c in countries if c not in equity.EXCHANGES]
+    if unknown:
+        print(f"no Yahoo exchanges configured for {unknown} (India comes from the Scraper lake)")
+        return 2
+    if args.action == "universe":
+        u = equity.build_universe(args.data_dir, countries, log=lambda m: print(m, flush=True))
+        print(f"\n{len(u)} companies in {u['iso3'].nunique()} markets "
+              f"({int(u['reports_in_foreign_ccy'].sum())} report in a foreign currency)")
+    elif args.action == "prices":
+        run = equity.fetch_prices(args.data_dir, equity.load_universe(args.data_dir), countries,
+                                  batch=args.batch, pause=args.pause, force=args.force,
+                                  log=lambda m: print(m, flush=True))
+        print(f"\n{run['stored']} stored ({run['rows']} rows), {run['skipped_fresh']} already fresh today, "
+              f"{len(run['missing'])} missing. Manifest: {run['run_id']}")
+        if run["stopped"]:
+            print(f"STOPPED: {run['stopped']}. Re-run later; fetched symbols are skipped.")
+            return 1
+    else:
+        print(equity.status(args.data_dir).to_string(index=False))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="country_data")
     p.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
@@ -203,9 +230,15 @@ def main(argv=None) -> int:
     sub.add_parser("status")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
+    e = sub.add_parser("equity")
+    e.add_argument("action", choices=["universe", "prices", "status"])
+    e.add_argument("--country", nargs="+")
+    e.add_argument("--batch", type=int, default=50)
+    e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")
+    e.add_argument("--force", action="store_true", help="refetch symbols already fetched today")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
-                "status": cmd_status, "serve": cmd_serve}
+                "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity}
     return handlers[args.cmd](args) or 0
 
 

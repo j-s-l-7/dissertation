@@ -1,0 +1,302 @@
+"""Company (equity) data for every market: security master and full daily price history.
+
+Phase A (technical) uses Yahoo Finance.
+- Universe: Yahoo's screener, by listing exchange, keeping equities with a positive market cap. The filter drops
+  warrants, certificates and most funds (Taiwan 17,503 -> 1,107; Milan 31,154 -> 366; probed 2026-12-02).
+- Prices: daily open, high, low, close (split-adjusted), adj_close (split- and dividend-adjusted) and volume,
+  plus dividends and splits, for the longest history Yahoo has (most non-US names start around 2000).
+- Yahoo rewrites past Close and Adj Close after every split or dividend, so each ticker's file is replaced
+  whole on every fetch. Raw prices can be rebuilt from the stored dividends and splits.
+- Minor units (GBp, ZAc, ILA) are converted to major units at storage, and dividends with them.
+
+Survivorship: Yahoo lists only companies that trade today, so this universe is today's survivors. Every
+universe build is kept as a dated vintage, so delistings are visible from now on. Sources that include delisted
+companies (India lake, TWSE, KRX, Brazil CVM) come in the next phase.
+
+Layout under data/curated/equity/:
+  company.parquet                  latest universe, one row per Yahoo symbol
+  universe/<YYYY-MM-DD>.parquet    every universe build, kept
+  prices/<ISO3>/<symbol>.parquet   symbol, date, open, high, low, close, adj_close, volume, available_from
+  actions/<ISO3>/<symbol>.parquet  symbol, date, dividend, split
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+import pandas as pd
+
+# Listing exchanges per market (Yahoo screener codes, probed 2026-12-02). Left out on purpose: US OTC (PNK),
+# NYSE Arca (PCX, mostly ETPs), German regional floors (FRA, DUS, ...), the LSE international order book (IOB),
+# Euronext's cross-venue USD lines (ENX) and Cboe Canada (NEO, mostly CDRs of US stocks).
+# Not on Yahoo: Abu Dhabi (ADX), Hanoi (HNX). India comes from the Scraper lake, not from here.
+EXCHANGES: dict[str, list[str]] = {
+    "USA": ["NYQ", "NMS", "NGM", "NCM", "ASE"],
+    "GBR": ["LSE"], "FRA": ["PAR"], "DEU": ["GER"], "NLD": ["AMS"], "ITA": ["MIL"], "IRL": ["ISE"],
+    "JPN": ["JPX"], "CHE": ["EBS"], "HKG": ["HKG"], "CHN": ["SHH", "SHZ"], "CAN": ["TOR", "VAN", "CNQ"],
+    "TWN": ["TAI", "TWO"], "BRA": ["SAO"], "AUS": ["ASX"], "KOR": ["KSC", "KOE"], "MEX": ["MEX"],
+    "IDN": ["JKT"], "SGP": ["SES"], "SWE": ["STO"], "ISR": ["TLV"], "ZAF": ["JNB"], "SAU": ["SAU"],
+    "ARE": ["DFM"], "VNM": ["VSE"],
+}
+LOCAL_CCY = {"USA": "USD", "GBR": "GBP", "FRA": "EUR", "DEU": "EUR", "NLD": "EUR", "ITA": "EUR", "IRL": "EUR",
+             "JPN": "JPY", "CHE": "CHF", "HKG": "HKD", "CHN": "CNY", "CAN": "CAD", "TWN": "TWD", "BRA": "BRL",
+             "AUS": "AUD", "KOR": "KRW", "MEX": "MXN", "IDN": "IDR", "SGP": "SGD", "SWE": "SEK", "ISR": "ILS",
+             "ZAF": "ZAR", "SAU": "SAR", "ARE": "AED", "VNM": "VND"}
+MINOR_UNITS = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ZAC": ("ZAR", 0.01),
+               "ILA": ("ILS", 0.01)}
+PRICE_COLS = ["open", "high", "low", "close", "adj_close"]
+YAHOO_COLS = {"Open": "open", "High": "high", "Low": "low", "Close": "close", "Adj Close": "adj_close",
+              "Volume": "volume", "Dividends": "dividend", "Stock Splits": "split"}
+
+
+class RateLimited(Exception):
+    pass
+
+
+def equity_dir(data_dir: Path) -> Path:
+    return Path(data_dir) / "curated" / "equity"
+
+
+def _safe(symbol: str) -> str:
+    return symbol.replace("/", "_")
+
+
+def price_path(data_dir: Path, iso3: str, symbol: str) -> Path:
+    return equity_dir(data_dir) / "prices" / iso3 / f"{_safe(symbol)}.parquet"
+
+
+def action_path(data_dir: Path, iso3: str, symbol: str) -> Path:
+    return equity_dir(data_dir) / "actions" / iso3 / f"{_safe(symbol)}.parquet"
+
+
+def currency_of(quote_currency: str | None, iso3: str) -> tuple[str, float]:
+    """(major currency, multiplier from quoted units). Saudi quotes come back without a currency."""
+    if quote_currency in MINOR_UNITS:
+        return MINOR_UNITS[quote_currency]
+    return (quote_currency or LOCAL_CCY.get(iso3, "")), 1.0
+
+
+# ---------------------------------------------------------------- universe
+
+def screen_exchange(exchange: str, page: int = 250, pause: float = 0.4,
+                    screen: Callable | None = None) -> tuple[list[dict], int]:
+    import yfinance as yf
+    eq = yf.EquityQuery
+    screen = screen or yf.screen
+    query = eq("and", [eq("eq", ["exchange", exchange]), eq("gt", ["intradaymarketcap", 0])])
+    quotes, offset, total = [], 0, 0
+    while True:
+        r = screen(query, offset=offset, size=page)
+        got = r.get("quotes") or []
+        total = int(r.get("total") or 0)
+        quotes += got
+        offset += len(got)
+        if not got or offset >= total:
+            return quotes, total
+        time.sleep(pause)
+
+
+def universe_rows(iso3: str, exchange: str, quotes: list[dict], as_of: date) -> pd.DataFrame:
+    rows = []
+    for q in quotes:
+        if q.get("quoteType") != "EQUITY":
+            continue
+        ccy, scale = currency_of(q.get("currency"), iso3)
+        first = q.get("firstTradeDateMilliseconds")
+        fin = q.get("financialCurrency")
+        rows.append({
+            "symbol": q["symbol"], "iso3": iso3, "exchange": exchange,
+            "exchange_name": q.get("fullExchangeName"), "name": q.get("longName") or q.get("shortName"),
+            "quote_currency": q.get("currency"), "currency": ccy, "price_scale": scale,
+            "financial_currency": fin,
+            # Cross-listed foreign companies (US stocks on the Mexican SIC, BDRs in Sao Paulo, Xetra lines)
+            # usually report in their home currency. Flagged, not dropped: some domestic firms report in USD.
+            "reports_in_foreign_ccy": bool(fin and fin != LOCAL_CCY.get(iso3)),
+            "market_cap": q.get("marketCap"), "shares_outstanding": q.get("sharesOutstanding"),
+            "first_trade_date": (pd.Timestamp(first, unit="ms").date() if first else None),
+            "timezone": q.get("exchangeTimezoneName"), "universe_as_of": as_of,
+        })
+    return pd.DataFrame(rows)
+
+
+def build_universe(data_dir: Path, countries: list[str], log: Callable = print,
+                   screen: Callable | None = None, today: date | None = None) -> pd.DataFrame:
+    today = today or date.today()
+    parts, counts = [], []
+    for iso3 in countries:
+        for ex in EXCHANGES[iso3]:
+            quotes, total = screen_exchange(ex, screen=screen)
+            df = universe_rows(iso3, ex, quotes, today)
+            parts.append(df)
+            counts.append((iso3, ex, total, len(df)))
+            log(f"{iso3} {ex:4s} screener total {total:6d}, stored {len(df):6d}")
+    new = pd.concat(parts, ignore_index=True).drop_duplicates("symbol", keep="first")
+    root = equity_dir(data_dir)
+    (root / "universe").mkdir(parents=True, exist_ok=True)
+    for path in (root / "company.parquet", root / "universe" / f"{today.isoformat()}.parquet"):
+        if path.exists():  # a partial rebuild replaces only the countries it covered
+            old = pd.read_parquet(path)
+            new_all = pd.concat([old[~old["iso3"].isin(countries)], new], ignore_index=True)
+        else:
+            new_all = new
+        new_all.to_parquet(path, index=False)
+    return new
+
+
+# ---------------------------------------------------------------- prices
+
+def split_frames(symbol: str, df: pd.DataFrame, scale: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One ticker's Yahoo frame -> (prices, actions) in major currency units."""
+    d = df.rename(columns=YAHOO_COLS)
+    d = d[[c for c in YAHOO_COLS.values() if c in d.columns]]
+    d = d.dropna(subset=[c for c in PRICE_COLS if c in d.columns], how="all")
+    idx = pd.DatetimeIndex(d.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)  # exchange-local wall time, so the date is the trading date
+    d.index = idx.normalize()
+    d = d[~d.index.duplicated(keep="last")].sort_index()
+    for c in PRICE_COLS + ["dividend"]:
+        if c in d.columns:
+            d[c] = d[c].astype("float64") * scale
+    dates = d.index.date
+    prices = pd.DataFrame({"symbol": symbol, "date": dates,
+                           **{c: d[c].to_numpy() for c in PRICE_COLS if c in d.columns},
+                           "volume": d["volume"].to_numpy() if "volume" in d.columns else pd.NA,
+                           "available_from": dates})  # a close is public at the end of its own trading day
+    act = d[[c for c in ("dividend", "split") if c in d.columns]].fillna(0.0)
+    act = act[(act != 0).any(axis=1)] if len(act.columns) else act
+    actions = pd.DataFrame({"symbol": symbol, "date": act.index.date,
+                            "dividend": act.get("dividend", pd.Series(0.0, index=act.index)).to_numpy(),
+                            "split": act.get("split", pd.Series(0.0, index=act.index)).to_numpy()})
+    return prices, actions
+
+
+def yahoo_download(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
+    """Full history for a batch. yf.download drops failed tickers without raising, so callers compare the
+    requested symbols with the ones returned."""
+    import yfinance as yf
+    from yfinance.exceptions import YFRateLimitError
+    try:
+        df = yf.download(symbols, period="max", auto_adjust=False, actions=True, group_by="ticker",
+                         threads=8, progress=False)
+    except YFRateLimitError as e:
+        raise RateLimited(str(e)[:160]) from e
+    errors = {k: str(v)[:160] for k, v in getattr(yf.shared, "_ERRORS", {}).items()}
+    if any("Rate" in v and "limit" in v.lower() for v in errors.values()):
+        raise RateLimited(next(v for v in errors.values() if "Rate" in v))
+    out = {}
+    if df is None or df.empty:
+        return out, errors
+    if isinstance(df.columns, pd.MultiIndex):
+        for sym in df.columns.get_level_values(0).unique():
+            sub = df[sym].dropna(how="all")
+            if len(sub):
+                out[sym] = sub
+    elif len(symbols) == 1:
+        out[symbols[0]] = df.dropna(how="all")
+    return out, errors
+
+
+def is_fresh(path: Path, today: date) -> bool:
+    return path.exists() and datetime.fromtimestamp(path.stat().st_mtime).date() >= today
+
+
+def _write(path: Path, df: pd.DataFrame) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)
+    tmp.replace(path)  # atomic: a killed run never leaves a half-written file
+
+
+def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], batch: int = 50,
+                 pause: float = 2.0, force: bool = False, download: Callable = yahoo_download,
+                 log: Callable = print, today: date | None = None, max_backoffs: int = 4) -> dict:
+    """Fetch every symbol of the given countries, batched by exchange so calendars line up. Symbols already
+    fetched today are skipped, so a killed run resumes where it stopped."""
+    today = today or date.today()
+    run = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S}-equity-prices-{uuid.uuid4().hex[:6]}",
+           "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "countries": countries, "requested": 0, "skipped_fresh": 0, "stored": 0, "rows": 0, "missing": {}}
+    stopped = None
+    for iso3 in countries:
+        u = universe[universe["iso3"] == iso3]
+        for ex, g in u.groupby("exchange", sort=False):
+            scale = dict(zip(g["symbol"], g["price_scale"]))
+            todo = [s for s in g["symbol"] if force or not is_fresh(price_path(data_dir, iso3, s), today)]
+            run["requested"] += len(g)
+            run["skipped_fresh"] += len(g) - len(todo)
+            for i in range(0, len(todo), batch):
+                chunk = todo[i:i + batch]
+                got, errors, backoff, stored_now = {}, {}, 0, set()
+                for attempt in range(2):  # second pass retries only the symbols the first one dropped
+                    ask = [s for s in chunk if s not in got]
+                    if not ask:
+                        break
+                    while True:
+                        try:
+                            g2, e2 = download(ask)
+                            break
+                        except RateLimited as e:
+                            backoff += 1
+                            if backoff > max_backoffs:
+                                stopped = f"rate limited at {iso3} {ex}: {e}"
+                                break
+                            wait = 60 * 2 ** (backoff - 1)
+                            log(f"  rate limited; waiting {wait}s")
+                            time.sleep(wait)
+                    if stopped:
+                        break
+                    got.update(g2)
+                    errors.update(e2)
+                    if attempt == 0 and len(got) < len(chunk):
+                        time.sleep(pause)
+                if stopped:
+                    break
+                for sym, frame in got.items():
+                    if sym not in scale:
+                        continue
+                    prices, actions = split_frames(sym, frame, scale[sym])
+                    if prices.empty:
+                        continue
+                    _write(price_path(data_dir, iso3, sym), prices)
+                    _write(action_path(data_dir, iso3, sym), actions)
+                    run["stored"] += 1
+                    run["rows"] += len(prices)
+                    stored_now.add(sym)
+                for sym in chunk:
+                    if sym not in stored_now:
+                        run["missing"][sym] = errors.get(sym, "no rows returned")
+                done = min(i + batch, len(todo))
+                log(f"{iso3} {ex} {done}/{len(todo)} fetched; stored {run['stored']}, missing {len(run['missing'])}")
+                time.sleep(pause)
+            if stopped:
+                break
+        if stopped:
+            break
+    run["stopped"] = stopped
+    run["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    mdir = Path(data_dir) / "manifests"
+    mdir.mkdir(parents=True, exist_ok=True)
+    (mdir / f"{run['run_id']}.json").write_text(json.dumps(run, indent=1, default=str))
+    return run
+
+
+def load_universe(data_dir: Path) -> pd.DataFrame:
+    path = equity_dir(data_dir) / "company.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: run `python -m country_data equity universe` first")
+    return pd.read_parquet(path)
+
+
+def status(data_dir: Path) -> pd.DataFrame:
+    u = load_universe(data_dir)
+    rows = []
+    for iso3, g in u.groupby("iso3", sort=False):
+        files = list((equity_dir(data_dir) / "prices" / iso3).glob("*.parquet"))
+        rows.append({"iso3": iso3, "companies": len(g), "with_prices": len(files),
+                     "foreign_ccy_flagged": int(g["reports_in_foreign_ccy"].sum())})
+    return pd.DataFrame(rows)

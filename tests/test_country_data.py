@@ -100,3 +100,60 @@ class ImfTest(unittest.TestCase):
             s = official.fetch_imf("FRA:GGXWDG_NGDP", today=date(2026, 12, 2))
         self.assertEqual([d.year for d in s.index], [2024, 2025])
         self.assertEqual(str(s.index[-1].date()), "2025-12-31")
+
+
+def _yahoo_frame(days, close, div=None):
+    idx = pd.DatetimeIndex(pd.to_datetime(days)).tz_localize("Europe/London")
+    n = len(days)
+    return pd.DataFrame({"Open": close, "High": close, "Low": close, "Close": close, "Adj Close": close,
+                         "Volume": [1000] * n, "Dividends": div or [0.0] * n, "Stock Splits": [0.0] * n}, index=idx)
+
+
+class EquityTest(unittest.TestCase):
+    def test_minor_units_scale_prices_and_dividends_not_volume(self):
+        from country_data import equity
+        self.assertEqual(equity.currency_of("GBp", "GBR"), ("GBP", 0.01))
+        self.assertEqual(equity.currency_of(None, "SAU"), ("SAR", 1.0))
+        prices, actions = equity.split_frames("VOD.L", _yahoo_frame(["2026-01-05", "2026-01-06"], [7000.0, 7100.0],
+                                                                     [0.0, 450.0]), 0.01)
+        self.assertEqual(prices["close"].tolist(), [70.0, 71.0])
+        self.assertEqual(prices["volume"].tolist(), [1000, 1000])
+        self.assertEqual(str(prices["date"].iloc[0]), "2026-01-05")  # exchange-local date kept
+        self.assertEqual(actions[["dividend", "split"]].values.tolist(), [[4.5, 0.0]])
+
+    def test_universe_keeps_equities_and_flags_foreign_reporting(self):
+        from country_data import equity
+        quotes = [{"symbol": "AAPL.MX", "quoteType": "EQUITY", "currency": "MXN", "financialCurrency": "USD"},
+                  {"symbol": "WALMEX.MX", "quoteType": "EQUITY", "currency": "MXN", "financialCurrency": "MXN"},
+                  {"symbol": "NAFTRAC.MX", "quoteType": "ETF", "currency": "MXN"}]
+        u = equity.universe_rows("MEX", "MEX", quotes, date(2026, 12, 2))
+        self.assertEqual(u["symbol"].tolist(), ["AAPL.MX", "WALMEX.MX"])
+        self.assertEqual(u["reports_in_foreign_ccy"].tolist(), [True, False])
+
+    def test_screener_pages_until_total(self):
+        from country_data import equity
+        pool = [{"symbol": f"S{i}", "quoteType": "EQUITY"} for i in range(600)]
+        screen = lambda q, offset, size: {"total": 600, "quotes": pool[offset:offset + size]}
+        quotes, total = equity.screen_exchange("JPX", pause=0, screen=screen)
+        self.assertEqual((len(quotes), total), (600, 600))
+
+    def test_dropped_tickers_retried_then_recorded_and_resume_skips_fresh(self):
+        from country_data import equity
+        universe = pd.DataFrame({"symbol": ["A.L", "B.L", "C.L"], "iso3": "GBR", "exchange": "LSE",
+                                 "price_scale": 0.01})
+        calls = []
+
+        def download(symbols):  # first call drops B.L; C.L never comes back
+            calls.append(list(symbols))
+            ok = [s for s in symbols if s == "A.L" or (s == "B.L" and len(calls) > 1)]
+            return {s: _yahoo_frame(["2026-01-05"], [100.0]) for s in ok}, {"C.L": "delisted"}
+
+        with tempfile.TemporaryDirectory() as d:
+            run = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=download, log=lambda m: None)
+            self.assertEqual(calls, [["A.L", "B.L", "C.L"], ["B.L", "C.L"]])
+            self.assertEqual(run["stored"], 2)
+            self.assertEqual(run["missing"], {"C.L": "delisted"})
+            calls.clear()
+            run2 = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=download, log=lambda m: None)
+            self.assertEqual(calls, [["C.L"], ["C.L"]])  # A.L and B.L were fetched today: skipped
+            self.assertEqual(run2["skipped_fresh"], 2)
