@@ -1,0 +1,195 @@
+# Country priority list: markets a resident Indian can reach through GIFT City (GIFT IFSC), now or announced.
+# Ranking: score = relevance * (6 - time_to_data). Higher score fetches first; ties keep file order.
+#   relevance    1-5  how much the market matters to Indians investing abroad via GIFT City
+#   time_to_data 1-5  end-to-end across all 7 stages: 1 = everything free and scripted ... 5 = paid or manual
+#                     (re-scored 2026-12-02 from the stage 4-7 source research; stage 1 alone is 1 everywhere)
+#   access       now | now_press | announced | indirect
+#     now        live route confirmed by regulator documents or exchange launch
+#     now_press  live per press reports; no regulator notice found yet
+#     announced  dated plan by an exchange or fund house, not live
+#     indirect   only through multi-country IFSC funds or the India INX broker route
+# Sources: research_notes/GIFT City country data priority/ (regulatory_routes.md, platforms_and_relevance.md).
+# Regulators: IFSCA runs GIFT IFSC (since 2020) and RBI's LRS governs the remittance (A.P. DIR 15, 2024-07-10,
+# USD 250k/yr). SEBI circulars cover the IFSC-FPI round trip and the onshore MF overseas cap, not these routes.
+# Reference rows (reference = true) are not ranked.
+
+[[country]]
+iso3 = "USA"
+name = "United States"
+relevance = 5
+time_to_data = 1
+access = "now"
+routes = ["NSE IX Global Access: US stocks and ETFs, soft launch 2026-02-12 (IFSCA Global Access circular 2025-08-12)",
+          "India INX Global Access (introducing broker to IBKR / ViewTrade)",
+          "IFSC retail schemes: PPFAS S&P 500 FoF, PPFAS Nasdaq 100 FoF; most global funds are US-heavy"]
+
+[[country]]
+iso3 = "GBR"
+name = "United Kingdom"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "FRA"
+name = "France"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "DEU"
+name = "Germany"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "CHE"
+name = "Switzerland"
+relevance = 3
+time_to_data = 3
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "NLD"
+name = "Netherlands"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "ITA"
+name = "Italy"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion, about 2026-11-13 (press)", "India INX Global Access"]
+
+[[country]]
+iso3 = "EMU"
+name = "Europe / euro area (regional aggregates)"
+relevance = 3
+time_to_data = 2
+access = "now_press"
+routes = ["Euro-area exposure through the NSE IX European markets and UCITS ETFs"]
+
+[[country]]
+iso3 = "IRL"
+name = "Ireland"
+relevance = 1
+time_to_data = 2
+access = "now_press"
+routes = ["NSE IX Global Access Europe expansion (press); Ireland matters mainly as the domicile of UCITS ETFs, not as an equity market"]
+
+[[country]]
+iso3 = "JPN"
+name = "Japan"
+relevance = 2
+time_to_data = 1
+access = "announced"
+routes = ["NSE IX: Japan named among next markets, target by FY27-end (company statement)",
+          "Indirect via MSCI World IFSC funds; India INX Global Access"]
+
+[[country]]
+iso3 = "HKG"
+name = "Hong Kong"
+relevance = 2
+time_to_data = 2
+access = "indirect"
+routes = ["Edelweiss Greater China Equity Fund (IFSC)", "India INX Global Access"]
+
+[[country]]
+iso3 = "CHN"
+name = "China (mainland)"
+relevance = 2
+time_to_data = 3
+access = "indirect"
+routes = ["Edelweiss Greater China Equity Fund (IFSC)", "HDFC International EM fund"]
+
+[[country]]
+iso3 = "TWN"
+name = "Taiwan"
+relevance = 2
+time_to_data = 4
+access = "indirect"
+routes = ["Edelweiss Greater China Equity Fund (IFSC)", "HDFC International EM fund"]
+
+[[country]]
+iso3 = "AUS"
+name = "Australia"
+relevance = 1
+time_to_data = 3
+access = "announced"
+routes = ["NSE IX: Australia named among next markets (company statement)", "India INX Global Access"]
+
+[[country]]
+iso3 = "KOR"
+name = "South Korea"
+relevance = 1
+time_to_data = 3
+access = "indirect"
+routes = ["HDFC International EM fund", "India INX Global Access"]
+
+[[country]]
+iso3 = "CAN"
+name = "Canada"
+relevance = 1
+time_to_data = 1
+access = "indirect"
+routes = ["Minor holding in IFSC global funds", "India INX Global Access"]
+
+[[country]]
+iso3 = "BRA"
+name = "Brazil"
+relevance = 1
+time_to_data = 2
+access = "indirect"
+routes = ["HDFC International EM fund"]
+
+[[country]]
+iso3 = "MEX"
+name = "Mexico"
+relevance = 1
+time_to_data = 3
+access = "indirect"
+routes = ["HDFC International EM fund"]
+
+[[country]]
+iso3 = "IDN"
+name = "Indonesia"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["HDFC International EM fund"]
+
+[[country]]
+iso3 = "SGP"
+name = "Singapore"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["India INX Global Access (claimed multi-exchange reach; not verified per exchange; weakest access evidence in the list)"]
+
+[[country]]
+iso3 = "IND"
+name = "India (reference)"
+reference = true
+relevance = 0
+time_to_data = 1
+access = "home"
+routes = ["Home market; benchmark and INR conversion"]
+
+[[country]]
+iso3 = "WLD"
+name = "Global (commodities and other cross-country series)"
+reference = true
+relevance = 0
+time_to_data = 1
+access = "n/a"
+routes = []

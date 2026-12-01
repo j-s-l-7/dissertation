@@ -1,0 +1,95 @@
+"""Official, keyless statistical APIs. Each batch is fetched once per run and cached, because the OECD API
+allows only about 20-60 calls an hour.
+
+source_code formats:
+  bis        "US"                         BIS WS_CBPOL central bank policy rate, monthly (end of month)
+  oecd       "USA:IRLT"                   OECD DF_FINMARK monthly measure (IRLT 10Y yield, IR3TIB 3M interbank)
+  ecb        "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"   any ECB Data Portal series key
+  worldbank  "GBR:GOV_WGI_PV.EST"         World Bank indicator, annual (dated 31 Dec)
+"""
+from __future__ import annotations
+
+import io
+from functools import lru_cache
+
+import pandas as pd
+import requests
+
+from .yahoo import NoData
+
+HEADERS = {"User-Agent": "country-data-research-pipeline/0.1"}
+LICENCES = {
+    "bis": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
+    "oecd": "OECD data: use subject to OECD terms (licence page returned 403; confirm before publishing)",
+    "ecb": "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)",
+    "worldbank": "World Bank: CC BY 4.0 unless the dataset states otherwise",
+}
+
+
+def _get(url: str) -> requests.Response:
+    r = requests.get(url, headers=HEADERS, timeout=120)
+    r.raise_for_status()
+    return r
+
+
+def _to_dates(periods: pd.Series, freq: str) -> pd.DatetimeIndex:
+    """'2026-10' -> 2026-10-31, '2025' -> 2025-12-31, '2026-11-30' unchanged. Period-end dating means a
+    monthly average is stamped when it is complete, not at the start of the month it averages."""
+    if freq == "D":
+        return pd.DatetimeIndex(pd.to_datetime(periods))
+    return pd.PeriodIndex(periods.astype(str), freq=freq).to_timestamp(how="end").normalize()
+
+
+@lru_cache(maxsize=None)
+def _bis_all() -> pd.DataFrame:
+    r = _get("https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.?format=csv&detail=dataonly")
+    return pd.read_csv(io.StringIO(r.text))
+
+
+@lru_cache(maxsize=None)
+def _oecd_measure(measure: str) -> pd.DataFrame:
+    # Empty REF_AREA = all areas; 6 trailing dots for the remaining dimensions (probed 2026-12-02).
+    url = ("https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_FINMARK,4.0/"
+           f".M.{measure}......?format=csvfilewithlabels")
+    return pd.read_csv(io.StringIO(_get(url).text))
+
+
+@lru_cache(maxsize=None)
+def _worldbank_indicator(indicator: str) -> pd.DataFrame:
+    url = f"https://api.worldbank.org/v2/country/all/indicator/{indicator}?format=json&per_page=20000"
+    j = _get(url).json()
+    rows = [(o["countryiso3code"], o["date"], o["value"]) for o in (j[1] if len(j) > 1 and j[1] else [])
+            if o.get("value") is not None]
+    return pd.DataFrame(rows, columns=["iso3", "year", "value"])
+
+
+def _series(df: pd.DataFrame, period_col: str, value_col: str, freq: str, what: str) -> pd.Series:
+    if df.empty:
+        raise NoData(f"no rows for {what}")
+    s = pd.Series(pd.to_numeric(df[value_col], errors="coerce").to_numpy(), index=_to_dates(df[period_col], freq))
+    return s.dropna()
+
+
+def fetch_bis(source_code: str, kind: str = "") -> pd.Series:
+    df = _bis_all()
+    return _series(df[df["REF_AREA"] == source_code], "TIME_PERIOD", "OBS_VALUE", "M", f"BIS {source_code}")
+
+
+def fetch_oecd(source_code: str, kind: str = "") -> pd.Series:
+    area, measure = source_code.split(":")
+    df = _oecd_measure(measure)
+    return _series(df[df["REF_AREA"] == area], "TIME_PERIOD", "OBS_VALUE", "M", f"OECD {source_code}")
+
+
+def fetch_ecb(source_code: str, kind: str = "") -> pd.Series:
+    flow, key = source_code.split("/", 1)
+    r = _get(f"https://data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata")
+    df = pd.read_csv(io.StringIO(r.text))
+    freq = "D" if key.startswith(("B.", "D.")) else "M"
+    return _series(df, "TIME_PERIOD", "OBS_VALUE", freq, f"ECB {source_code}")
+
+
+def fetch_worldbank(source_code: str, kind: str = "") -> pd.Series:
+    iso3, indicator = source_code.split(":")
+    df = _worldbank_indicator(indicator)
+    return _series(df[df["iso3"] == iso3], "year", "value", "Y", f"World Bank {source_code}")
