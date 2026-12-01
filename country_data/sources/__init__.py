@@ -1,6 +1,6 @@
 """Fetchers by source name. Each takes (source_code, kind) and returns a pandas Series indexed by date.
 Series with source "derived" are computed from stored series in derived.py, not fetched."""
-from . import official, yahoo
+from . import national, official, yahoo
 
 FETCHERS = {
     "yahoo": yahoo.fetch,
@@ -8,6 +8,11 @@ FETCHERS = {
     "oecd": official.fetch_oecd,
     "ecb": official.fetch_ecb,
     "worldbank": official.fetch_worldbank,
+    "mof_jp": national.fetch_mof_jp,
+    "boc": national.fetch_boc,
+    "bcb": national.fetch_bcb,
+    "epu": national.fetch_epu,
+    "pinksheet": national.fetch_pinksheet,
 }
-LICENCES = {"yahoo": yahoo.LICENCE, **official.LICENCES,
+LICENCES = {"yahoo": yahoo.LICENCE, **official.LICENCES, **national.LICENCES,
             "derived": "Derived from the input series; inherits their licences"}

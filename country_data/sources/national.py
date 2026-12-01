@@ -1,0 +1,131 @@
+"""National and research sources, all keyless (probed 2026-12-02).
+
+source_code formats:
+  mof_jp     "10Y"                         Japan MoF JGB benchmark yields, daily from 1974 (columns 1Y..40Y)
+  boc        "BD.CDN.10YR.DQ.YLD"          Bank of Canada Valet series id, daily
+  bcb        "432"                         Banco Central do Brasil SGS series id (432 = Selic target), daily
+  epu        "US"                          Economic Policy Uncertainty index column (All_Country_Data.xlsx), monthly
+  pinksheet  "Crude oil, Brent"            World Bank Pink Sheet monthly price column (prefix match), monthly
+"""
+from __future__ import annotations
+
+import io
+import re
+import time
+from datetime import date
+from functools import lru_cache
+
+import pandas as pd
+import requests
+
+from .yahoo import NoData
+
+HEADERS = {"User-Agent": "Mozilla/5.0 (country-data-research-pipeline/0.1)"}
+LICENCES = {
+    "mof_jp": "Japan Ministry of Finance: government open data, attribution (verify terms before publishing)",
+    "boc": "Bank of Canada: free use with attribution (bankofcanada.ca/terms)",
+    "bcb": "Banco Central do Brasil: open data (dadosabertos.bcb.gov.br)",
+    "epu": "Economic Policy Uncertainty (Baker, Bloom and Davis): free with citation (policyuncertainty.com)",
+    "pinksheet": "World Bank Commodity Price Data (Pink Sheet): CC BY 4.0",
+}
+PINK_PAGE = "https://www.worldbank.org/en/research/commodity-markets"
+PINK_FALLBACK = ("https://thedocs.worldbank.org/en/doc/18675f1d1639c7a34d463f59263ba0a2-0050012025/related/"
+                 "CMO-Historical-Data-Monthly.xlsx")
+
+
+def _get(url: str, **kw) -> requests.Response:
+    r = requests.get(url, headers=HEADERS, timeout=120, **kw)
+    r.raise_for_status()
+    return r
+
+
+def _month_end(periods) -> pd.DatetimeIndex:
+    return pd.PeriodIndex(list(periods), freq="M").to_timestamp(how="end").normalize()
+
+
+@lru_cache(maxsize=None)
+def _mof_table() -> pd.DataFrame:
+    url = "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/historical/jgbcme_all.csv"
+    df = pd.read_csv(io.StringIO(_get(url).text), skiprows=1, na_values=["-"])
+    df.index = pd.to_datetime(df.pop("Date"), format="%Y/%m/%d")
+    return df
+
+
+def fetch_mof_jp(source_code: str, kind: str = "") -> pd.Series:
+    df = _mof_table()
+    if source_code not in df:
+        raise NoData(f"MoF column {source_code} not found")
+    return pd.to_numeric(df[source_code], errors="coerce").dropna()
+
+
+def fetch_boc(source_code: str, kind: str = "") -> pd.Series:
+    j = _get(f"https://www.bankofcanada.ca/valet/observations/{source_code}/json").json()
+    obs = [(o["d"], o.get(source_code, {}).get("v")) for o in j.get("observations", [])]
+    s = pd.Series({pd.Timestamp(d): float(v) for d, v in obs if v not in (None, "")})
+    if s.empty:
+        raise NoData(f"Bank of Canada {source_code}: no observations")
+    return s
+
+
+def fetch_bcb(source_code: str, kind: str = "", start_year: int = 1986) -> pd.Series:
+    """Daily SGS series are served in windows of at most 10 years, so fetch in 10-year chunks."""
+    parts, today = [], date.today()
+    for y in range(start_year, today.year + 1, 10):
+        a, b = date(y, 1, 1), min(date(y + 9, 12, 31), today)
+        url = (f"https://api.bcb.gov.br/dados/serie/bcdata.sgs.{source_code}/dados?formato=json"
+               f"&dataInicial={a:%d/%m/%Y}&dataFinal={b:%d/%m/%Y}")
+        r = requests.get(url, headers=HEADERS, timeout=120)
+        if r.status_code == 404:  # window before the series starts
+            continue
+        r.raise_for_status()
+        parts += r.json()
+        time.sleep(0.5)
+    if not parts:
+        raise NoData(f"BCB SGS {source_code}: no observations")
+    s = pd.Series({pd.to_datetime(o["data"], format="%d/%m/%Y"): float(o["valor"]) for o in parts})
+    return s.sort_index()
+
+
+@lru_cache(maxsize=None)
+def _epu_table() -> pd.DataFrame:
+    raw = pd.read_excel(io.BytesIO(_get("https://www.policyuncertainty.com/media/All_Country_Data.xlsx").content))
+    raw = raw[pd.to_numeric(raw["Year"], errors="coerce").notna() & raw["Month"].notna()]
+    raw.index = _month_end(f"{int(y)}-{int(m):02d}" for y, m in zip(raw["Year"], raw["Month"]))
+    return raw
+
+
+def fetch_epu(source_code: str, kind: str = "") -> pd.Series:
+    df = _epu_table()
+    if source_code not in df:
+        raise NoData(f"EPU column {source_code!r} not found")
+    return pd.to_numeric(df[source_code], errors="coerce").dropna()
+
+
+@lru_cache(maxsize=None)
+def _pink_table() -> pd.DataFrame:
+    url = PINK_FALLBACK
+    try:  # the workbook link changes with each monthly release; take the current one from the page
+        m = re.search(r'href="([^"]+CMO-Historical-Data-Monthly\.xlsx)"', _get(PINK_PAGE).text)
+        if m:
+            url = m.group(1) if m.group(1).startswith("http") else "https://www.worldbank.org" + m.group(1)
+    except requests.RequestException:
+        pass
+    raw = pd.read_excel(io.BytesIO(_get(url).content), sheet_name="Monthly Prices", header=None)
+    names = [str(x).strip() for x in raw.iloc[4]]
+    body = raw.iloc[6:]
+    body = body[body[0].astype(str).str.match(r"^\d{4}M\d{2}$")]
+    df = body.iloc[:, 1:].replace("…", None).apply(pd.to_numeric, errors="coerce")
+    df.columns = names[1:]
+    df.index = _month_end(s.replace("M", "-") for s in body[0])
+    df.attrs["url"] = url
+    return df
+
+
+def fetch_pinksheet(source_code: str, kind: str = "") -> pd.Series:
+    df = _pink_table()
+    cols = [c for c in df.columns if c.lower().startswith(source_code.lower())]
+    if not cols:
+        raise NoData(f"Pink Sheet column starting {source_code!r} not found")
+    out = df[cols[0]].dropna()
+    out.attrs["source_name"] = cols[0]
+    return out

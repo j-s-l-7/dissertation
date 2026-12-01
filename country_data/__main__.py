@@ -1,20 +1,25 @@
 """CLI.
 
-  python -m country_data rank                         country priority list
-  python -m country_data fetch --stage 1 [--top 1]    fetch a stage for the top-N countries (or --country USA GBR)
-  python -m country_data status                       what is stored
+  python -m country_data rank                          country priority list
+  python -m country_data fetch --stage 1 [--top 3]     one stage (or --layer fx_official, or --country USA GBR)
+  python -m country_data text politics --country USA   dated text layers: politics | geography | geofacts | leaders
+  python -m country_data run-all --parallel 18         every scraper at once, one process per job
+  python -m country_data status                        what is stored
+  python -m country_data serve                         viewer API on http://127.0.0.1:8000/api
 """
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
 import pandas as pd
 
-from . import derived, events
-from .catalogue import STAGES, load_countries, load_series, plan, ranked
+from . import derived, events, text
+from .catalogue import LAYERS, STAGES, load_countries, load_series, plan, plan_layers, ranked
 from .sources import FETCHERS
 from .store import Store, now_utc
 
@@ -37,13 +42,13 @@ def cmd_fetch(args) -> int:
         {c.iso3 for c in ranked(countries)[: args.top]} if args.top else None)
     catalogue = load_series()
     by_code = {s.code: s for s in catalogue}
-    todo = plan(args.stage, catalogue, countries, only)
+    todo = (plan_layers(args.layer, catalogue, countries, only) if args.layer
+            else plan(args.stage, catalogue, countries, only))
+    label = ",".join(args.layer) if args.layer else f"stage{args.stage}"
     store = Store(args.data_dir)
-    run = {"run_id": f"{pd.Timestamp.now():%Y%m%d-%H%M%S}-stage{args.stage}-{uuid.uuid4().hex[:6]}",
-           "stage": args.stage, "stage_name": STAGES[args.stage][0], "countries": sorted(only) if only else "all",
-           "started_at": now_utc(), "series": [], "failures": []}
-    if not todo:
-        print(f"stage {args.stage} ({STAGES[args.stage][0]}): nothing catalogued yet for this selection")
+    store.migrate_meta()
+    run = {"run_id": f"{pd.Timestamp.now():%Y%m%d-%H%M%S}-{label}-{uuid.uuid4().hex[:6]}", "selection": label,
+           "countries": sorted(only) if only else "all", "started_at": now_utc(), "series": [], "failures": []}
     for s in todo:
         fetch = FETCHERS.get(s.source)
         if fetch is None and s.source != "derived":
@@ -58,25 +63,101 @@ def cmd_fetch(args) -> int:
             flag = "  <-- CHECK" if (q["non_positive"] or q["n_obs"] < MIN_OBS[s.freq]
                                      or q["stale_days"] > MAX_STALE_DAYS[s.freq]) else ""
             print(f"{s.code:18} {q['n_obs']:>6} rows  {q['first_date']} .. {q['last_date']}  "
-                  f"[{q['source_name'][:40]}]{flag}")
-        except Exception as e:  # one bad ticker must not stop the run
+                  f"[{q['source_name'][:40]}]{flag}", flush=True)
+        except Exception as e:  # one bad series must not stop the run
             run["failures"].append({"code": s.code, "source_code": s.source_code, "error": str(e)[:200]})
-            print(f"{s.code:18} FAILED: {str(e)[:100]}")
-    if args.stage == 6:  # dated leader timelines sit beside the numeric WGI series
-        try:
-            df = events.fetch_leaders(now_utc())
-            path = events.store_leaders(args.data_dir, df)
-            run["events"] = {"leaders_rows": len(df), "countries": int(df["country_iso3"].nunique()),
-                             "missing_start": int(df["start"].isna().sum()), "path": str(path)}
-            print(f"leaders timeline: {len(df)} rows, {df['country_iso3'].nunique()} countries, "
-                  f"{int(df['start'].isna().sum())} without a start date -> {path}")
-        except Exception as e:
-            run["failures"].append({"code": "events.leaders", "error": str(e)[:200]})
-            print(f"leaders timeline FAILED: {str(e)[:100]}")
+            print(f"{s.code:18} FAILED: {str(e)[:100]}", flush=True)
+    if not args.layer and args.stage == 6:
+        _leaders(args.data_dir, run)
     run["finished_at"] = now_utc()
     print(f"\n{len(run['series'])} stored, {len(run['failures'])} failed. "
           f"Manifest: {store.write_manifest(run)}")
     return 1 if run["failures"] and not run["series"] else 0
+
+
+def _leaders(root: Path, run: dict) -> None:
+    try:
+        df = events.fetch_leaders(now_utc())
+        path = events.store_leaders(root, df)
+        run.setdefault("series", []).append({"code": "events.leaders", "n_obs": len(df)})
+        print(f"leaders timeline: {len(df)} rows, {df['country_iso3'].nunique()} countries, "
+              f"{int(df['start'].isna().sum())} without a start date -> {path}")
+    except Exception as e:
+        run.setdefault("failures", []).append({"code": "events.leaders", "error": str(e)[:200]})
+        print(f"leaders timeline FAILED: {str(e)[:100]}")
+
+
+def cmd_text(args) -> int:
+    run, ok, bad = {"series": [], "failures": []}, 0, 0
+    if args.kind == "leaders":
+        _leaders(args.data_dir, run)
+    elif args.kind == "geofacts":
+        df = text.geo_facts()
+        print(f"geo facts: {len(df)} countries -> {text.save(args.data_dir, 'geo_facts', df)}")
+        ok = 1
+    else:
+        kinds = ["geography", "politics"] if args.kind == "wikipedia" else [args.kind]
+        for kind in kinds:
+            fn = text.politics if kind == "politics" else text.geography
+            for iso in args.country or list(text.NAMES):
+                try:
+                    df = fn(iso)
+                    text.save(args.data_dir, f"{kind}_{iso}", df)
+                    print(f"{kind} {iso}: {len(df)} snapshots, {int(df['n_words'].sum()) if len(df) else 0} words",
+                          flush=True)
+                    ok += 1
+                except Exception as e:
+                    print(f"{kind} {iso} FAILED: {str(e)[:100]}", flush=True)
+                    bad += 1
+    ok += len(run["series"])
+    bad += len(run["failures"])
+    print(f"\n{ok} stored, {bad} failed.")
+    return 1 if bad and not ok else 0
+
+
+def _jobs(countries_text: list[str]) -> tuple[list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
+    """Scraper jobs. Yahoo layers are split into three jobs so Yahoo sees about 3 requests/second;
+    every other job talks to a different host. Derived spreads run after their inputs."""
+    yahoo_groups = [["indices_broad", "fx"], ["etf_country", "commodities"], ["indices_sector"]]
+    yahoo = {l for g in yahoo_groups for l in g}
+    phase1 = [(f"yahoo-{'+'.join(g)}", ["fetch", "--layer", *g]) for g in yahoo_groups]
+    phase1 += [(layer, ["fetch", "--layer", layer]) for layer in LAYERS if layer not in yahoo and layer != "credit"]
+    # Wikipedia answers parallel anonymous clients with 429, so all Wikipedia text is one serial job.
+    phase1 += [("wikipedia-text", ["text", "wikipedia"]), ("geofacts", ["text", "geofacts"]),
+               ("leaders", ["text", "leaders"])]
+    return phase1, [("credit", ["fetch", "--layer", "credit"])]
+
+
+def cmd_run_all(args) -> int:
+    store = Store(args.data_dir)
+    store.migrate_meta()
+    log_dir = Path(args.data_dir) / "logs" / f"{pd.Timestamp.now():%Y%m%d-%H%M%S}"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    phase1, phase2 = _jobs(list(text.NAMES))
+    results = []
+    for phase, jobs in (("phase 1", phase1), ("phase 2", phase2)):
+        print(f"{phase}: {len(jobs)} scrapers, up to {args.parallel} at once (logs: {log_dir})", flush=True)
+        pending, running = list(jobs), {}
+        while pending or running:
+            while pending and len(running) < args.parallel:
+                name, cmd = pending.pop(0)
+                fh = open(log_dir / f"{name}.log", "w")
+                proc = subprocess.Popen([sys.executable, "-m", "country_data", "--data-dir", str(args.data_dir), *cmd],
+                                        stdout=fh, stderr=subprocess.STDOUT, cwd=Path(__file__).resolve().parent.parent)
+                running[name] = (proc, fh, time.monotonic())
+            for name, (proc, fh, t0) in list(running.items()):
+                if proc.poll() is not None:
+                    fh.close()
+                    tail = [l for l in (log_dir / f"{name}.log").read_text().splitlines() if "stored," in l]
+                    results.append((name, proc.returncode, round(time.monotonic() - t0), tail[-1] if tail else "?"))
+                    print(f"  done {name:38} exit {proc.returncode}  {results[-1][2]:>4}s  {results[-1][3][:60]}",
+                          flush=True)
+                    del running[name]
+            time.sleep(0.5)
+    store.consolidate()
+    failed = [r for r in results if r[1] != 0]
+    print(f"\n{len(results)} scrapers finished, {len(failed)} exited non-zero. Logs: {log_dir}")
+    return 1 if failed else 0
 
 
 def cmd_status(args) -> None:
@@ -84,8 +165,22 @@ def cmd_status(args) -> None:
     if t.empty:
         print("nothing stored yet")
         return
-    cols = ["layer", "country_iso3", "code", "n_obs", "first_date", "last_date", "non_positive", "max_gap_days"]
-    print(t[cols].to_string(index=False))
+    print(f"{len(t)} series, {int(t.n_obs.sum())} observations\n")
+    print(t.groupby("layer").agg(series=("code", "count"), countries=("country_iso3", "nunique"),
+                                 first=("first_date", "min"), last=("last_date", "max")).to_string())
+    tdir = Path(args.data_dir) / "curated" / "text"
+    if tdir.exists():
+        files = sorted(tdir.glob("*.parquet"))
+        print(f"\ntext/profile files: {len(files)} ({', '.join(sorted({f.stem.split('_')[0] for f in files}))})")
+
+
+def cmd_serve(args) -> None:
+    """Viewer API on 127.0.0.1 (local only). The Next.js frontend in ../frontend talks to it."""
+    import os
+    import uvicorn
+    os.environ["COUNTRY_DATA_DIR"] = str(Path(args.data_dir).resolve())
+    print(f"Viewer API: http://127.0.0.1:{args.port}/api  (frontend: cd frontend && npm run dev)")
+    uvicorn.run("country_data.api:app", host="127.0.0.1", port=args.port, log_level="warning")
 
 
 def main(argv=None) -> int:
@@ -94,13 +189,24 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("rank")
     f = sub.add_parser("fetch")
-    f.add_argument("--stage", type=int, required=True, choices=sorted(STAGES))
+    what = f.add_mutually_exclusive_group(required=True)
+    what.add_argument("--stage", type=int, choices=sorted(STAGES))
+    what.add_argument("--layer", nargs="+", choices=LAYERS)
     g = f.add_mutually_exclusive_group()
     g.add_argument("--top", type=int, help="top-N countries by priority score")
     g.add_argument("--country", nargs="+", help="ISO3 codes, e.g. USA GBR")
+    t = sub.add_parser("text")
+    t.add_argument("kind", choices=["politics", "geography", "wikipedia", "geofacts", "leaders"])
+    t.add_argument("--country", nargs="+")
+    r = sub.add_parser("run-all")
+    r.add_argument("--parallel", type=int, default=18)
     sub.add_parser("status")
+    s = sub.add_parser("serve")
+    s.add_argument("--port", type=int, default=8000)
     args = p.parse_args(argv)
-    return {"rank": cmd_rank, "fetch": cmd_fetch, "status": cmd_status}[args.cmd](args) or 0
+    handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
+                "status": cmd_status, "serve": cmd_serve}
+    return handlers[args.cmd](args) or 0
 
 
 if __name__ == "__main__":

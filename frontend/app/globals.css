@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+/* Base tokens from the Rebirth Assistant frontend; chart series from the validated dataviz palette
+   (light mode, checked against the white surface: CVD and normal-vision pass; four slots are below 3:1
+   contrast, so the viewer always shows a legend and a table view). */
+:root {
+  --bg: #f7f5f1;
+  --surface: #ffffff;
+  --surface-2: #f0ece5;
+  --ink: #1c1a17;
+  --muted: #6b655e;
+  --line: #e4ded5;
+  --brand: #1f4d3f;
+  --brand-ink: #ffffff;
+  --accent: #3ba37a;
+  --bad: #b4443a;
+  --warn: #8a5a00;
+  --grid: #eeeae3;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --div-neg: #ec4647;
+  --div-mid: #efefef;
+  --div-pos: #257de0;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-accent: var(--accent);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --font-sans: var(--font-inter);
+  --font-serif: var(--font-fraunces);
+}
+
+html {
+  background: var(--bg);
+  color-scheme: light;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chart marks: thin 2px lines, recessive grid and axes; text uses ink tokens, never series colours. */
+.chart text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.chart .grid line {
+  stroke: var(--grid);
+}
+.chart .axis {
+  stroke: var(--line);
+}
+.chart .series {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .label {
+  fill: var(--ink);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.chart .crosshair {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+.chart .dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+@keyframes ra-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ra-fade-in {
+  animation: ra-fade-in 0.3s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ra-fade-in {
+    animation: none;
+  }
+}

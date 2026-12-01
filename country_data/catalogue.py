@@ -12,14 +12,16 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 
 # Fetch order the user specified. FX rides with stage 1 because INR returns need it.
 STAGES: dict[int, tuple[str, list[str]]] = {
-    1: ("Broad indices + FX", ["indices_broad", "fx"]),
+    1: ("Broad indices + FX", ["indices_broad", "fx", "fx_official", "etf_country"]),
     2: ("Sectoral indices", ["indices_sector"]),
-    3: ("Commodities (global)", ["commodities"]),
-    4: ("Interest rates", ["rates"]),
+    3: ("Commodities (global)", ["commodities", "commodities_monthly"]),
+    4: ("Interest rates", ["rates", "rates_daily"]),
     5: ("Bond yields and credit spreads", ["yields", "yields_daily", "credit"]),
-    6: ("Political environment", ["political"]),
+    6: ("Political environment", ["political", "political_monthly"]),
     7: ("Geography", ["geographic"]),
+    8: ("Economy and demographics", ["macro"]),
 }
+LAYERS = [layer for _, layers in STAGES.values() for layer in layers]
 ROW_FIELDS = ("code", "country_iso3", "source", "source_code", "name", "unit", "currency", "kind")
 
 
@@ -64,7 +66,11 @@ def load_series(path: Path = CONFIG / "series.toml") -> list[Series]:
 def plan(stage: int, series: list[Series], countries: list[Country], only: set[str] | None = None) -> list[Series]:
     """Series for one stage, ordered by country priority. Reference/global rows (IND, WLD) are always
     included, because benchmarks, USD/INR and commodities are needed whatever the country filter."""
-    layers = STAGES[stage][1]
+    return plan_layers(STAGES[stage][1], series, countries, only)
+
+
+def plan_layers(layers: list[str], series: list[Series], countries: list[Country],
+                only: set[str] | None = None) -> list[Series]:
     order = {c.iso3: i for i, c in enumerate(ranked(countries))}
     refs = {c.iso3 for c in countries if c.reference}
     picked = [s for s in series if s.layer in layers

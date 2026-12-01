@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.dissertation.country-data.weekly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/Users/brainx/Desktop/Data/financial-agent/dissertation/scripts/refresh.sh</string>
+    <string>weekly</string>
+  </array>
+  <!-- launchd runs a missed slot when the Mac wakes, unlike cron -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/com.dissertation.country-data.weekly.out</string>
+  <key>StandardErrorPath</key><string>/tmp/com.dissertation.country-data.weekly.err</string>
+</dict>
+</plist>

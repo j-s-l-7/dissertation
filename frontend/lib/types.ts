@@ -1,0 +1,112 @@
+export type Freq = "D" | "M" | "Y";
+
+export type SeriesMeta = {
+  code: string;
+  country_iso3: string;
+  layer: string;
+  name: string;
+  source: string;
+  source_code: string;
+  unit: string;
+  currency: string;
+  freq: Freq;
+  kind: string;
+  licence: string;
+  n_obs: number;
+  first_date: string | null;
+  last_date: string | null;
+  non_positive: number;
+  max_gap_days: number | null;
+  retrieved_at: string;
+};
+
+export type Country = {
+  rank: number;
+  iso3: string;
+  name: string;
+  relevance: number;
+  time_to_data: number;
+  score: number;
+  access: string;
+  routes: string[];
+};
+
+export type Stage = { stage: number; name: string; layers: string[] };
+
+export type Meta = {
+  series: SeriesMeta[];
+  countries: Country[];
+  references: { iso3: string; name: string }[];
+  stages: Stage[];
+};
+
+export type ObsSeries = { unit: string; dates: string[]; values: number[] };
+export type ObsResponse = Record<string, ObsSeries>;
+
+export type ProfileRow = {
+  code: string;
+  layer: string;
+  name: string;
+  unit: string;
+  kind: string;
+  last_date: string;
+  last: number | null;
+  year_ago: number | null;
+};
+
+export type TextSnap = {
+  country_iso3: string;
+  kind: string;
+  asof: string;
+  title: string;
+  revid: number;
+  rev_timestamp: string;
+  url: string;
+  text: string;
+  n_words: number;
+  retrieved_at: string;
+};
+
+export type Leader = { role: string; person: string; start: string | null; end: string | null };
+
+export type GeoFacts = {
+  capital: string | null;
+  lat: number;
+  lon: number;
+  km_to_new_delhi: number;
+  landlocked: boolean;
+} | null;
+
+export type Profile = {
+  series: ProfileRow[];
+  politics: TextSnap[];
+  geography: TextSnap[];
+  geo_facts: GeoFacts;
+  leaders: Leader[];
+};
+
+export const LAYER_LABELS: Record<string, string> = {
+  indices_broad: "Broad indices",
+  fx: "FX vs USD (Yahoo)",
+  fx_official: "FX vs EUR (ECB official)",
+  etf_country: "Country ETFs (USD, NSE IX investable)",
+  indices_sector: "Sectors",
+  commodities: "Commodities (daily futures)",
+  commodities_monthly: "Commodities (monthly, Pink Sheet)",
+  rates: "Policy and 3M rates",
+  rates_daily: "Policy rate (daily)",
+  yields: "10Y yields (monthly)",
+  yields_daily: "Yields (daily)",
+  credit: "Spread vs US 10Y",
+  political: "Governance (WGI)",
+  political_monthly: "Policy uncertainty (EPU)",
+  geographic: "Geography",
+  macro: "Economy and demographics",
+};
+
+export const ACCESS_LABELS: Record<string, string> = {
+  now: "Live",
+  now_press: "Live (press)",
+  announced: "Announced",
+  indirect: "Via funds",
+};

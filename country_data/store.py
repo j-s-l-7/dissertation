@@ -98,17 +98,44 @@ class Store:
         self._upsert_meta(s, q, retrieved_at)
         return q
 
+    @property
+    def meta_dir(self) -> Path:
+        return self.root / "curated" / "meta"
+
     def _upsert_meta(self, s: Series, q: dict, retrieved_at: str) -> None:
+        """One JSON file per series, so parallel scraper processes never overwrite each other's metadata."""
         row = {**asdict(s), **{k: q[k] for k in ("n_obs", "first_date", "last_date", "non_positive",
                                                  "max_gap_days")}, "retrieved_at": retrieved_at}
-        meta = self.series_table()
-        meta = pd.concat([meta[meta["code"] != s.code] if len(meta) else meta, pd.DataFrame([row])],
-                         ignore_index=True)
-        self.meta_path.parent.mkdir(parents=True, exist_ok=True)
-        meta.sort_values(["layer", "country_iso3", "code"]).to_parquet(self.meta_path, index=False)
+        self.meta_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.meta_dir / f".{s.code}.json.tmp"
+        tmp.write_text(json.dumps(row, default=str))
+        tmp.replace(self.meta_dir / f"{s.code}.json")  # atomic rename
 
     def series_table(self) -> pd.DataFrame:
-        return pd.read_parquet(self.meta_path) if self.meta_path.exists() else pd.DataFrame()
+        if self.meta_dir.exists():
+            rows = [json.loads(p.read_text()) for p in sorted(self.meta_dir.glob("*.json"))]
+            if rows:
+                return pd.DataFrame(rows).sort_values(["layer", "country_iso3", "code"]).reset_index(drop=True)
+        if self.meta_path.exists():  # store written before per-series metadata existed
+            return pd.read_parquet(self.meta_path)
+        return pd.DataFrame()
+
+    def consolidate(self) -> Path:
+        """Snapshot all metadata into series.parquet (handy for pandas/Excel); the JSON files stay the source."""
+        t = self.series_table()
+        self.meta_path.parent.mkdir(parents=True, exist_ok=True)
+        t.to_parquet(self.meta_path, index=False)
+        return self.meta_path
+
+    def migrate_meta(self) -> int:
+        """Split a legacy series.parquet into per-series JSON files (one-time)."""
+        if not self.meta_path.exists() or (self.meta_dir.exists() and any(self.meta_dir.glob("*.json"))):
+            return 0
+        self.meta_dir.mkdir(parents=True, exist_ok=True)
+        t = pd.read_parquet(self.meta_path)
+        for row in t.to_dict("records"):
+            (self.meta_dir / f"{row['code']}.json").write_text(json.dumps(row, default=str))
+        return len(t)
 
     def write_manifest(self, run: dict) -> Path:
         p = self.root / "manifests" / f"{run['run_id']}.json"

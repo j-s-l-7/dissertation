@@ -177,6 +177,54 @@ access = "indirect"
 routes = ["India INX Global Access (claimed multi-exchange reach; not verified per exchange; weakest access evidence in the list)"]
 
 [[country]]
+iso3 = "SWE"
+name = "Sweden"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
+iso3 = "ISR"
+name = "Israel"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
+iso3 = "ZAF"
+name = "South Africa"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
+iso3 = "SAU"
+name = "Saudi Arabia"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
+iso3 = "ARE"
+name = "United Arab Emirates"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
+iso3 = "VNM"
+name = "Vietnam"
+relevance = 1
+time_to_data = 4
+access = "indirect"
+routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+
+[[country]]
 iso3 = "IND"
 name = "India (reference)"
 reference = true
