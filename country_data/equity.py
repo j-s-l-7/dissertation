@@ -214,7 +214,8 @@ def _write(path: Path, df: pd.DataFrame) -> None:
 
 def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], batch: int = 50,
                  pause: float = 2.0, force: bool = False, download: Callable = yahoo_download,
-                 log: Callable = print, today: date | None = None, max_backoffs: int = 4) -> dict:
+                 log: Callable = print, today: date | None = None, max_backoffs: int = 4,
+                 backoff_base: float = 60.0) -> dict:
     """Fetch every symbol of the given countries, batched by exchange so calendars line up. Symbols already
     fetched today are skipped, so a killed run resumes where it stopped."""
     today = today or date.today()
@@ -239,13 +240,17 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
                     while True:
                         try:
                             g2, e2 = download(ask)
+                            # Yahoo also throttles silently: a whole batch of listed symbols comes back empty
+                            # with no error (seen 2026-12-02). Only the first, full-batch attempt is judged.
+                            if attempt == 0 and not g2 and len(ask) >= 5:
+                                raise RateLimited(f"empty batch of {len(ask)} symbols (silent throttling)")
                             break
                         except RateLimited as e:
                             backoff += 1
                             if backoff > max_backoffs:
                                 stopped = f"rate limited at {iso3} {ex}: {e}"
                                 break
-                            wait = 60 * 2 ** (backoff - 1)
+                            wait = backoff_base * 2 ** (backoff - 1)
                             log(f"  rate limited; waiting {wait}s")
                             time.sleep(wait)
                     if stopped:

@@ -251,3 +251,23 @@ class TaxonomyTest(unittest.TestCase):
         self.assertEqual(t["WLD.CMD.GOLD"]["category"], "Precious metals")
         self.assertEqual(t["USA.IDX.SPX"]["licence_class"], "Personal use only (Yahoo)")
         self.assertEqual(t["BRA.MAC.DEBT"]["sub_region"], "Latin America and the Caribbean")
+
+
+class ThrottleTest(unittest.TestCase):
+    def test_empty_full_batch_backs_off_and_retries(self):
+        from country_data import equity
+        syms = [f"S{i}.L" for i in range(6)]
+        universe = pd.DataFrame({"symbol": syms, "iso3": "GBR", "exchange": "LSE", "price_scale": 1.0})
+        calls = []
+
+        def download(symbols):  # silent throttle on the first call, data on the second
+            calls.append(len(symbols))
+            if len(calls) == 1:
+                return {}, {}
+            return {s: _yahoo_frame(["2026-01-05"], [1.0]) for s in symbols}, {}
+
+        with tempfile.TemporaryDirectory() as d:
+            run = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, backoff_base=0, download=download,
+                                      log=lambda m: None)
+        self.assertEqual(calls, [6, 6])
+        self.assertEqual((run["stored"], run["missing"], run["stopped"]), (6, {}, None))
