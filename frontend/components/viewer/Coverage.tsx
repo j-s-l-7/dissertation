@@ -63,7 +63,8 @@ export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScr
                 <th className="pr-3 text-right font-semibold">Primary common with prices</th>
                 <th className="pr-3 text-right font-semibold">Daily rows</th>
                 <th className="pr-3 font-semibold">Earliest</th>
-                <th className="font-semibold">Typical start</th>
+                <th className="pr-3 font-semibold">Typical start</th>
+                <th className="text-right font-semibold" title="Companies that left the exchange, added from exchange files (adjusted for dividends and splits / raw)">Delisted with prices</th>
               </tr>
             </thead>
             <tbody>
@@ -82,7 +83,12 @@ export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScr
                     </td>
                     <td className="num pr-3 text-right">{n(r.daily_rows)}</td>
                     <td className="num pr-3">{r.earliest ?? "—"}</td>
-                    <td className="num">{r.median_first_year ? Math.round(r.median_first_year) : "—"}</td>
+                    <td className="num pr-3">{r.median_first_year ? Math.round(r.median_first_year) : "—"}</td>
+                    <td className="num text-right">
+                      {r.delisted_with_prices ? <>{n(r.delisted_with_prices)} <span className="text-muted">({n(r.delisted_adjusted)} adj.)</span></>
+                        : r.known_exits_no_prices ? <span className="text-muted" title="SEC Forms 25/15 after at least one annual report: exit dates, no prices">{n(r.known_exits_no_prices)} exits, no prices</span>
+                        : <span className="text-muted">—</span>}
+                    </td>
                   </tr>
                 );
               })}
@@ -95,14 +101,18 @@ export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScr
                   <td className="num pr-3 text-right">{n(total.primary_common_with_prices)}</td>
                   <td className="num pr-3 text-right">{n(total.daily_rows)}</td>
                   <td /><td />
+                  <td className="num text-right">{n(rows.reduce((a, r) => a + (r.delisted_with_prices ?? 0), 0))}</td>
                 </tr>
               )}
             </tbody>
           </table>
           <p className="mt-2 text-[11.5px] leading-snug text-muted">
             Primary common = domestic companies&apos; main listing of ordinary shares (cross-listings, depositary receipts,
-            funds and preferred lines excluded). Typical start = median first year of price history. Not covered: India
-            (Scraper lake, not merged yet), Abu Dhabi (ADX) and Hanoi (HNX), which Yahoo does not list.
+            funds and preferred lines excluded). Typical start = median first year of price history. Listed counts are
+            today&apos;s Yahoo universe; delisted companies come from exchange files: China (BaoStock, 1990+) and Taiwan
+            (TWSE, 2004+) adjusted with the exchanges&apos; reference prices, Brazil (B3, July 1994+) raw. US exits are
+            dates from SEC filings without prices. Not covered: India (Scraper lake, not merged yet), Abu Dhabi (ADX) and
+            Hanoi (HNX), which Yahoo does not list.
           </p>
         </div>
       )}

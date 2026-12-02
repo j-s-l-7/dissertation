@@ -1,0 +1,517 @@
+"""Ask the data: Claude answers questions about the stored data by calling read-only tools.
+
+The loop runs here, on the Messages API, so the data files and the conversation stay on this laptop. What leaves
+it is the question and the tool results Claude reads, sent to Anthropic's API. No tool can read a path, run code
+or reach the network: each one wraps a class the viewer API already uses, with bounded output.
+
+Key: ANTHROPIC_API_KEY, or `anthropic_api_key = "..."` in config/local.toml (git-ignored). Without one the chat
+endpoint answers with a short "key not set" message instead of failing.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+import tomllib
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+import pandas as pd
+
+MODEL = "claude-opus-5-5"
+EFFORT = "medium"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MAX_TOKENS = 32000
+MAX_ROUNDS = 12            # tool rounds per question
+MAX_RESULT_CHARS = 24000   # one tool result, as JSON
+MAX_SESSIONS = 50
+CONFIG = Path(__file__).resolve().parent.parent / "config" / "local.toml"
+
+SYSTEM = """You answer questions about a local research database through the tools below. The database holds:
+- Country series (stages 1-8): equity indices, FX, sector indices, commodities, policy rates, bond yields and
+  spreads, political and governance indicators, geography, macroeconomy and demographics, for about 28 markets.
+  Codes look like USA.IDX.SPX or IND.FXB.USDINR.
+- Company data (stage 9) for 25 equity markets: about 38,000 companies with daily prices, return/risk/liquidity
+  statistics, sector and size, and data-quality flags. Symbols are Yahoo symbols (7203.T, PETR4.SA); delisted
+  companies added from exchange files use <ISO3>:<code> (CHN:sh.600001, TWN:2318, BRA:ABCB3).
+- Market x sector monthly equal-weight and median returns, built bottom-up from primary common stock.
+- SEC annual financials for US-listed companies (as first filed).
+
+How to answer:
+- Every number you state must come from a tool result in this conversation, with its date or period. Do not
+  fill gaps from memory. If the data does not hold the answer, say so and say what it does hold.
+- Pass on the caveats the tools report: survivorship (Yahoo lists today's companies; delisted companies exist
+  only for China, Taiwan and Brazil, and Brazil's are unadjusted), quality flags, unadjusted prices, missing INR
+  conversion, look-ahead rules (no market-cap weights in history; SEC figures dated by filing).
+- Keep answers short. Use a small markdown table when comparing several items. Name the series codes or
+  symbols you used so the user can open them in the viewer.
+- This is a data assistant: describe what the data shows; do not give investment advice."""
+
+
+# ---------------------------------------------------------------- input validation (eager streaming skips it)
+
+def validate(schema: dict, value: Any, path: str = "input") -> str | None:
+    """A small JSON-schema check for the tool schemas below: type, enum, required, bounds, nested items."""
+    t = schema.get("type")
+    checks = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool),
+              "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+              "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+              "array": lambda v: isinstance(v, list), "object": lambda v: isinstance(v, dict),
+              "null": lambda v: v is None}
+    if isinstance(t, list):  # e.g. ["number", "null"]
+        if not any(checks[x](value) for x in t):
+            return f"{path} should be one of {t}"
+        if value is None:
+            return None
+        t = next(x for x in t if checks[x](value))
+    if t and not checks[t](value):
+        return f"{path} should be {t}"
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{path} should be one of {schema['enum']}"
+    if t in ("integer", "number"):
+        if "minimum" in schema and value < schema["minimum"]:
+            return f"{path} should be >= {schema['minimum']}"
+        if "maximum" in schema and value > schema["maximum"]:
+            return f"{path} should be <= {schema['maximum']}"
+    if t == "array":
+        if len(value) > schema.get("maxItems", 1000):
+            return f"{path} has more than {schema['maxItems']} items"
+        for i, v in enumerate(value):
+            err = validate(schema.get("items", {}), v, f"{path}[{i}]")
+            if err:
+                return err
+    if t == "object":
+        props = schema.get("properties", {})
+        for k in schema.get("required", []):
+            if k not in value:
+                return f"{path}.{k} is required"
+        for k, v in value.items():
+            if k not in props:
+                if schema.get("additionalProperties") is False:
+                    return f"{path}.{k} is not a known field"
+                continue
+            err = validate(props[k], v, f"{path}.{k}")
+            if err:
+                return err
+    return None
+
+
+def _clean(x: Any) -> Any:
+    """JSON-safe: NaN/inf -> None, numpy and pandas scalars -> Python, dates -> ISO text."""
+    if x is None or x is pd.NA or x is pd.NaT:
+        return None
+    if isinstance(x, dict):
+        return {str(k): _clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_clean(v) for v in x]
+    if isinstance(x, float):
+        return None if math.isnan(x) or math.isinf(x) else round(x, 6)
+    if hasattr(x, "item") and not isinstance(x, (str, bytes)):
+        try:
+            return _clean(x.item())
+        except (ValueError, AttributeError):
+            pass
+    if not isinstance(x, str) and hasattr(x, "isoformat"):
+        return x.isoformat()[:10]
+    return x
+
+
+def _thin(points: list, n: int) -> list:
+    """At most n points, evenly spaced, always keeping the last."""
+    if len(points) <= n:
+        return points
+    step = len(points) / n
+    out = [points[int(i * step)] for i in range(n - 1)]
+    return out + [points[-1]]
+
+
+# ---------------------------------------------------------------- tools
+
+FACET_FIELDS = ["iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size",
+                "quality", "source"]
+SCREEN_COLUMNS = ["symbol", "name", "iso3", "status", "exit_date", "sector", "industry", "size", "market_cap_usd",
+                  "ret_1y", "ret_5y", "ret_full_ann", "vol_1y", "max_drawdown", "div_yield_ttm",
+                  "traded_value_3m_usd", "first_date", "last_date", "quality", "source"]
+FIN_METRICS = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted", "operating_cash_flow",
+               "capex", "dividends_paid", "rnd", "total_assets", "total_liabilities", "equity", "cash",
+               "long_term_debt"]
+RANGE_METRICS = ["market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
+                 "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year"]
+_str = {"type": "string"}
+_strs = {"type": "array", "items": _str, "maxItems": 40}
+
+TOOL_SPECS: list[dict] = [
+    {"name": "search_series",
+     "description": "Find country series (stages 1-8) by words in the name, code, layer or category, optionally "
+                    "for one country (ISO3) or domain. Returns codes with unit, frequency, coverage and source. "
+                    "Use it before get_series when you do not know the exact code.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["query"], "properties": {
+         "query": {"type": "string", "description": "Words to match, e.g. 'policy rate', '10y yield', 'GDP'."},
+         "country": {"type": "string", "description": "ISO3 code, e.g. JPN. Optional."},
+         "domain": {"type": "string", "enum": ["Commodities", "Currencies", "Equity markets", "Geography",
+                                               "Interest rates and credit", "Macroeconomy",
+                                               "Politics and governance"]},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 40}}}},
+    {"name": "get_series",
+     "description": "Observations of one country series, resampled to at most max_points (last value per period), "
+                    "with first/last/min/max. inr=true converts money series to INR with the FX known on each "
+                    "date. Dates are ISO.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["code"], "properties": {
+         "code": {"type": "string"}, "start": {"type": "string", "description": "YYYY-MM-DD"},
+         "end": {"type": "string", "description": "YYYY-MM-DD"}, "inr": {"type": "boolean"},
+         "frequency": {"type": "string", "enum": ["native", "monthly", "quarterly", "annual"]},
+         "max_points": {"type": "integer", "minimum": 5, "maximum": 300}}}},
+    {"name": "screen_companies",
+     "description": "Filter, sort and list companies (stage 9). Filters are lists of exact facet values (see "
+                    "count_by to discover values). ranges bounds numeric fields: returns and volatility are "
+                    "fractions (0.1 = 10%), market cap and traded value in USD. Returns up to 50 rows plus the "
+                    "total match count; count_by adds counts per value of one facet under the same filters. "
+                    "Delisted companies have blank trailing returns (ret_1y..ret_10y).",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "filters": {"type": "object", "additionalProperties": False,
+                     "properties": {f: _strs for f in FACET_FIELDS}},
+         "query": {"type": "string", "description": "Text in the symbol or name."},
+         "ranges": {"type": "object", "additionalProperties": False,
+                    "properties": {m: {"type": "array", "items": {"type": ["number", "null"]}, "maxItems": 2}
+                                   for m in RANGE_METRICS}},
+         "sort": {"type": "string", "enum": RANGE_METRICS + ["name", "symbol", "last_date", "first_date"]},
+         "descending": {"type": "boolean"},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+         "count_by": {"type": "string", "enum": FACET_FIELDS}}}},
+    {"name": "company_detail",
+     "description": "Everything stored about one company: classification, status and exit date, data source and "
+                    "adjustment, statistics and quality flags, and for US-listed companies the latest SEC "
+                    "annual figures.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["symbol"],
+                      "properties": {"symbol": _str}}},
+    {"name": "company_prices",
+     "description": "Month-end adjusted close (dividends and splits) of one company and the return per month or "
+                    "calendar year, in its own currency or INR.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["symbol"], "properties": {
+         "symbol": _str, "inr": {"type": "boolean"}, "start": _str, "end": _str,
+         "frequency": {"type": "string", "enum": ["monthly", "annual"]}}}},
+    {"name": "sec_financials",
+     "description": "Annual SEC financial figures for a US-listed company by ticker (as first filed; `filed` is "
+                    "when each number became public).",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["ticker"], "properties": {
+         "ticker": _str, "metrics": {"type": "array", "items": {"type": "string", "enum": FIN_METRICS},
+                                     "maxItems": 14},
+         "years": {"type": "integer", "minimum": 1, "maximum": 18}}}},
+    {"name": "market_returns",
+     "description": "Trailing returns per market x sector (compounded, annualised beyond 1 year) from monthly "
+                    "equal-weight ('ew') or median returns of primary common stock without quality flags. Sector "
+                    "'All sectors (incl. delisted)' and 'All sectors (listed today)' show the survivorship gap. "
+                    "Cells with fewer than 5 companies are left out.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "window": {"type": "string", "enum": ["1y", "3y", "5y", "10y"]},
+         "stat": {"type": "string", "enum": ["median", "ew"]}, "ccy": {"type": "string", "enum": ["inr", "local"]},
+         "countries": _strs, "sectors": _strs}}},
+    {"name": "market_index",
+     "description": "Monthly bottom-up index (rebased to 100) for one market x sector, with calendar-year returns "
+                    "and the company count. Use sector 'All sectors (incl. delisted)' for the whole market.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["iso3", "sector"],
+                      "properties": {"iso3": _str, "sector": _str,
+                                     "stat": {"type": "string", "enum": ["median", "ew"]},
+                                     "ccy": {"type": "string", "enum": ["inr", "local"]}}}},
+    {"name": "data_coverage",
+     "description": "Coverage per equity market (listed, primary common, with prices, earliest date, delisted "
+                    "companies, US exits without prices) and the latest verification checks.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
+]
+
+
+class Tools:
+    """The read-only tools, over the viewer API's own data objects (passed in, so nothing is loaded twice)."""
+
+    def __init__(self, data: Callable, companies: Callable, markets: Callable, financials: Callable, root: Path):
+        self.data, self.companies, self.markets, self.financials = data, companies, markets, financials
+        self.root = Path(root)
+        self.specs = {t["name"]: t for t in TOOL_SPECS}
+        self._tax = None
+
+    def definitions(self) -> list[dict]:
+        return [{**t, "eager_input_streaming": True} for t in TOOL_SPECS]
+
+    def run(self, name: str, args: dict) -> tuple[bool, str]:
+        """(ok, JSON text). Bad input and missing data come back as an error result, never an exception."""
+        spec = self.specs.get(name)
+        if spec is None:
+            return False, json.dumps({"error": f"unknown tool {name}"})
+        err = validate(spec["input_schema"], args)
+        if err:
+            return False, json.dumps({"error": f"invalid input: {err}"})
+        try:
+            out = getattr(self, name)(**args)
+        except LookupError as e:
+            return False, json.dumps({"error": str(e)})
+        except Exception as e:  # a tool bug must not end the conversation: report it as the tool's result
+            return False, json.dumps({"error": f"tool failed: {type(e).__name__}: {str(e)[:200]}"})
+        text = json.dumps(_clean(out), ensure_ascii=False, separators=(",", ":"))
+        if len(text) > MAX_RESULT_CHARS:
+            text = text[:MAX_RESULT_CHARS] + '... [truncated: narrow the request]'
+        return True, text
+
+    # -- series
+    def search_series(self, query: str, country: str | None = None, domain: str | None = None, limit: int = 20):
+        from . import taxonomy
+        d = self.data()
+        if self._tax is None:
+            self._tax = taxonomy.table(list(d.catalogue.values()))
+        m = d.meta.copy()
+        if country:
+            m = m[m["country_iso3"] == country.upper()]
+        tax = pd.DataFrame.from_dict(self._tax, orient="index")
+        m = m.join(tax[["domain", "category", "subcategory"]], on="code")
+        if domain:
+            m = m[m["domain"] == domain]
+        hay = (m["code"] + " " + m["name"] + " " + m["layer"] + " " + m["category"].fillna("") + " "
+               + m["subcategory"].fillna("")).str.lower()
+        words = [w for w in query.lower().split() if w]
+        score = sum(hay.str.contains(w, regex=False).astype(int) for w in words) if words else 0
+        m = m.assign(_score=score)
+        m = m[m["_score"] > 0] if words else m
+        m = m.sort_values(["_score", "n_obs"], ascending=False).head(limit)
+        cols = ["code", "name", "country_iso3", "unit", "freq", "first_date", "last_date", "n_obs", "source",
+                "domain", "category"]
+        return {"matches": m[cols].to_dict("records"), "shown": len(m)}
+
+    def get_series(self, code: str, start: str | None = None, end: str | None = None, inr: bool = False,
+                   frequency: str = "native", max_points: int = 120):
+        d = self.data()
+        if code not in d.codes:
+            raise LookupError(f"no series {code}: use search_series")
+        s, unit = d.values(code, inr)
+        s = s.dropna().sort_index()
+        if start:
+            s = s[s.index >= pd.Timestamp(start)]
+        if end:
+            s = s[s.index <= pd.Timestamp(end)]
+        rule = {"monthly": "ME", "quarterly": "QE", "annual": "YE"}.get(frequency)
+        if rule and len(s):
+            s = s.resample(rule).last().dropna()
+        spec = d.catalogue[code]
+        pts = [[i.date().isoformat(), float(v)] for i, v in s.items()]
+        return {"code": code, "name": spec.name, "unit": unit, "frequency": frequency if rule else spec.freq,
+                "n": len(pts), "first": pts[0] if pts else None, "last": pts[-1] if pts else None,
+                "min": float(s.min()) if len(s) else None, "max": float(s.max()) if len(s) else None,
+                "values": _thin(pts, max_points), "source": spec.source}
+
+    # -- companies
+    def screen_companies(self, filters: dict | None = None, query: str = "", ranges: dict | None = None,
+                         sort: str = "market_cap_usd", descending: bool = True, limit: int = 20,
+                         count_by: str | None = None):
+        c = self.companies()
+        f = {k: v for k, v in (filters or {}).items() if v}
+        r = {k: ((v[0] if len(v) > 0 else None), (v[1] if len(v) > 1 else None)) for k, v in (ranges or {}).items()}
+        page = c.page(f, query, sort, descending, limit, 0, r)
+        rows = [{k: row.get(k) for k in SCREEN_COLUMNS} for row in page["rows"]]
+        out = {"total_matching": page["total"], "rows": rows,
+               "note": "ret_* and vol are fractions; trailing returns end at each company's last price date."}
+        if count_by:
+            out["counts_by_" + count_by] = c.facets(f, query, r)[count_by][:60]
+        return out
+
+    def company_detail(self, symbol: str):
+        c = self.companies()
+        if c.by_symbol is None or symbol not in c.by_symbol.index:
+            raise LookupError(f"no company {symbol}: use screen_companies with query=")
+        row = c.by_symbol.loc[symbol].to_dict()
+        out = {"company": row}
+        if row.get("iso3") == "USA":
+            fin = self.financials().annual(symbol, years=5)
+            if fin:
+                out["sec_annual"] = fin
+        return out
+
+    def company_prices(self, symbol: str, inr: bool = False, start: str | None = None, end: str | None = None,
+                       frequency: str = "monthly"):
+        p = self.companies().prices(symbol, self.data() if inr else None)
+        if p is None:
+            raise LookupError(f"no prices stored for {symbol}")
+        s = pd.Series(p["adj_close"], index=pd.to_datetime(p["dates"])).sort_index()
+        if start:
+            s = s[s.index >= pd.Timestamp(start)]
+        if end:
+            s = s[s.index <= pd.Timestamp(end)]
+        m = s.resample("YE" if frequency == "annual" else "ME").last().dropna()
+        ret = m.pct_change()
+        pts = [[i.date().isoformat(), float(v), None if pd.isna(r) else float(r)] for (i, v), r in zip(m.items(), ret)]
+        return {"symbol": symbol, "name": p["name"], "unit": p["unit"], "columns": ["period_end", "adj_close", "return"],
+                "values": _thin(pts, 240), "first_date": p["dates"][0] if p["dates"] else None,
+                "last_date": p["dates"][-1] if p["dates"] else None}
+
+    def sec_financials(self, ticker: str, metrics: list[str] | None = None, years: int = 8):
+        out = self.financials().annual(ticker.upper(), metrics, years)
+        if out is None:
+            raise LookupError(f"no SEC filer with current ticker {ticker} (SEC lists tickers of trading companies)")
+        return out
+
+    # -- markets
+    def market_returns(self, window: str = "1y", stat: str = "median", ccy: str = "inr",
+                       countries: list[str] | None = None, sectors: list[str] | None = None):
+        h = self.markets().heatmap(window, stat, ccy)
+        cells = [x for x in h["cells"] if (not countries or x["iso3"] in countries)
+                 and (not sectors or x["sector"] in sectors)]
+        return {**h, "cells": cells[:300], "unit": "fraction per year (compounded)"}
+
+    def market_index(self, iso3: str, sector: str, stat: str = "median", ccy: str = "inr"):
+        ix = self.markets().index(iso3, sector, stat, ccy)
+        if not ix["dates"]:
+            raise LookupError(f"no index for {iso3} x {sector}: see market_returns for available cells")
+        s = pd.Series(ix["values"], index=pd.to_datetime(ix["dates"]))
+        yearly = s.resample("YE").last()
+        yr = (yearly / yearly.shift() - 1).dropna()
+        return {"iso3": iso3, "sector": sector, "stat": stat, "ccy": ccy,
+                "calendar_year_returns": {str(i.year): float(v) for i, v in yr.items()},
+                "level_monthly": _thin([[d, v] for d, v in zip(ix["dates"], ix["values"])], 120),
+                "companies_last_month": ix["n"][-1] if ix["n"] else None,
+                "note": "Year returns use the December level; the first year is partial."}
+
+    def data_coverage(self):
+        cov = self.markets().coverage
+        path = self.root / "curated" / "verify" / "summary.parquet"
+        ver = pd.read_parquet(path).drop(columns="as_of", errors="ignore").to_dict("records") if path.exists() else []
+        return {"coverage": cov.to_dict("records") if len(cov) else [], "verification": ver[:60]}
+
+
+# ---------------------------------------------------------------- the loop
+
+def api_key() -> str | None:
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return os.environ["ANTHROPIC_API_KEY"]
+    if CONFIG.exists():
+        return tomllib.loads(CONFIG.read_text()).get("anthropic_api_key") or None
+    return None
+
+
+class Sessions:
+    """Conversations in memory (full content blocks, so thinking and tool turns go back unchanged)."""
+
+    def __init__(self):
+        self._s: OrderedDict[str, list] = OrderedDict()
+
+    def get(self, sid: str | None) -> tuple[str, list]:
+        if sid and sid in self._s:
+            self._s.move_to_end(sid)
+            return sid, self._s[sid]
+        sid = uuid.uuid4().hex
+        self._s[sid] = []
+        while len(self._s) > MAX_SESSIONS:
+            self._s.popitem(last=False)
+        return sid, self._s[sid]
+
+    def drop(self, sid: str) -> None:
+        self._s.pop(sid, None)
+
+
+def _context_line(ctx: dict | None) -> str:
+    if not ctx:
+        return ""
+    keep = {k: v for k, v in ctx.items() if k in ("tab", "country", "codes", "symbol", "filters") and v}
+    return f"[Viewer context: {json.dumps(keep, ensure_ascii=False)[:600]}]\n" if keep else ""
+
+
+def _summary(name: str, args: dict) -> str:
+    bits = [f"{k}={v}" for k, v in args.items() if v not in (None, "", [], {})]
+    return f"{name}({', '.join(bits)[:160]})"
+
+
+def run_turn(messages: list, tools: Tools, step: Callable[[list], Iterator[dict]]) -> Iterator[dict]:
+    """Drive one question to an answer. `step(messages)` streams one model response: it yields UI events and
+    finally {"type": "_final", "message": <Message>}. Tool calls are run here and the results sent back."""
+    for _ in range(MAX_ROUNDS):
+        final = None
+        for ev in step(messages):
+            if ev["type"] == "_final":
+                final = ev["message"]
+            else:
+                yield ev
+        if final is None:
+            yield {"type": "error", "message": "no response"}
+            return
+        messages.append({"role": "assistant", "content": final.content})
+        if final.stop_reason == "refusal":
+            yield {"type": "error", "message": "Claude declined this request."}
+            return
+        uses = [b for b in final.content if getattr(b, "type", None) == "tool_use"]
+        if final.stop_reason == "pause_turn":
+            continue
+        if not uses:
+            yield {"type": "done", "stop_reason": final.stop_reason}
+            return
+        if final.stop_reason == "max_tokens":  # a cut-off tool input parses as a partial object: never run it
+            yield {"type": "error", "message": "The answer hit the length limit; ask a narrower question."}
+            messages.pop()
+            return
+        results = []
+        for b in uses:
+            args = b.input if isinstance(b.input, dict) else {}
+            ok, text = tools.run(b.name, args) if isinstance(b.input, dict) else (
+                False, json.dumps({"error": "invalid input: not an object"}))
+            yield {"type": "tool_result", "id": b.id, "name": b.name, "summary": _summary(b.name, args), "ok": ok}
+            results.append({"type": "tool_result", "tool_use_id": b.id, "content": text, **({} if ok else {"is_error": True})})
+        messages.append({"role": "user", "content": results})
+    yield {"type": "error", "message": f"Stopped after {MAX_ROUNDS} tool rounds; ask a narrower question."}
+
+
+def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
+    """One streamed Messages API call: Claude Opus 5.5, adaptive thinking (always on for this model), effort set
+    explicitly, server-side refusal fallback, the tools and system prompt cached."""
+    defs = tools.definitions()
+
+    def step(messages: list) -> Iterator[dict]:
+        with client.beta.messages.stream(
+            model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=defs, messages=messages,
+            thinking={"type": "adaptive"}, output_config={"effort": EFFORT},
+            betas=[FALLBACK_BETA], fallbacks="default", cache_control={"type": "ephemeral"},
+        ) as stream:
+            for event in stream:
+                if event.type == "text":
+                    yield {"type": "text", "text": event.text}
+                elif event.type == "content_block_start":
+                    kind = event.content_block.type
+                    if kind == "thinking":
+                        yield {"type": "status", "text": "Thinking"}
+                    elif kind == "tool_use":
+                        yield {"type": "tool_start", "id": event.content_block.id, "name": event.content_block.name}
+            yield {"type": "_final", "message": stream.get_final_message()}
+    return step
+
+
+def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, context: dict | None = None,
+         client=None) -> Iterator[dict]:
+    """Events for one question: session, status, tool_start, tool_result, text, done or error."""
+    import anthropic
+    key = api_key()
+    if client is None and not key:
+        yield {"type": "error", "code": "no_key",
+               "message": "No Anthropic API key: add anthropic_api_key = \"...\" to config/local.toml "
+                          "(git-ignored), then restart the API."}
+        return
+    sid, messages = sessions.get(sid)
+    yield {"type": "session", "id": sid}
+    client = client or anthropic.Anthropic(api_key=key)
+    messages.append({"role": "user", "content": _context_line(context) + question.strip()[:4000]})
+    started = time.time()
+    try:
+        yield from run_turn(messages, tools, claude_step(client, tools))
+        yield {"type": "timing", "seconds": round(time.time() - started, 1)}
+    except anthropic.AuthenticationError:
+        yield {"type": "error", "code": "bad_key", "message": "The API key was rejected (401)."}
+    except anthropic.RateLimitError:
+        yield {"type": "error", "message": "Rate limited by the API; try again in a minute."}
+    except anthropic.APIStatusError as e:
+        yield {"type": "error", "message": f"API error {e.status_code}: {str(e.message)[:200]}"}
+    except anthropic.APIConnectionError:
+        yield {"type": "error", "message": "Could not reach the API (network)."}
+    except ValueError as e:  # tool input JSON the SDK could not parse at all
+        yield {"type": "error", "message": f"Malformed tool call ({str(e)[:120]}); ask again."}
+    finally:
+        # a turn that ended mid-tool-call can't be continued: keep the history consistent for the next question
+        # (no yield here: this also runs when the browser disconnects and the generator is closed)
+        while messages and messages[-1]["role"] == "assistant" and isinstance(messages[-1]["content"], list) and any(
+                getattr(b, "type", None) == "tool_use" for b in messages[-1]["content"]):
+            messages.pop()

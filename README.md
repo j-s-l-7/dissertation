@@ -31,7 +31,9 @@ Other commands:
 ../venv/bin/python -m country_data equity prices           # full daily price history per company (hours; resumable)
 ../venv/bin/python -m country_data equity sectors          # sector and industry per company
 ../venv/bin/python -m country_data equity classify         # security type, listing type, size (offline, seconds)
+../venv/bin/python -m country_data equity delisted         # delisted companies from exchange files (China, Taiwan, Brazil)
 ../venv/bin/python -m country_data equity build            # company stats, monthly panels, market x sector, coverage
+../venv/bin/python -m country_data exchange sec --workers 6   # US filers, delistings, XBRL facts, annual table (~10 min)
 ../venv/bin/python -m unittest discover -s tests -t .      # offline tests
 ```
 
@@ -158,7 +160,17 @@ The tabs follow what you do with the data:
   - It is built bottom-up from today's primary common stocks, so it is survivor-biased. Use the official
     indices as the benchmark.
   - Click a cell for its index.
-- **Country profile, Coverage** (companies and price history per market) **and Data quality.**
+- **Country profile, Coverage** (companies and price history per market, delisted companies, verification)
+  **and Data quality.**
+- **Ask the data** (button in the header, on every tab): a chat panel where Claude answers questions by calling
+  read-only tools over the local store: series search and values, the company screener, company detail and
+  prices, SEC annual figures, market x sector returns and indices, coverage and verification. Each answer
+  shows the lookups it made as chips (hover for the exact call).
+  - The loop runs in the local API (`country_data/chat.py`, Messages API, Claude Opus 5.5, adaptive thinking,
+    medium effort, server-side refusal fallback). Conversations stay in the API's memory; the question and
+    the tool results Claude reads are sent to Anthropic's API. No tool can read files, run code or go online.
+  - Needs the `anthropic` package (`../venv/bin/python -m pip install anthropic`) and a key: add `anthropic_api_key = "sk-ant-..."` to `config/local.toml` (git-ignored) or set
+    `ANTHROPIC_API_KEY`, then restart `serve`. Without one the panel says so.
 
 The browser never loads raw panels. `equity build` precomputes per-company stats, monthly panels and the
 market × sector table, and recomputes only symbols whose price file changed.
@@ -209,9 +221,22 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
   - Stooq: blocks scripts.
   - US Treasury CSV: the URL returned 404.
 - **Company data (Yahoo):**
-  - Survivorship: the universe is today's listed companies. Delisted firms are missing until sources that
-    keep them are added (India lake, TWSE, KRX, Brazil CVM). Each universe build is kept, so delistings show
-    from 2026-12-02 on.
+  - Survivorship: Yahoo's universe is today's listed companies. `equity delisted` adds 1,140 delisted
+    companies from exchange files under their own symbols (`<ISO3>:<code>`):
+    - China 343 (BaoStock, 1990+): close / preclose, the exchange's ex-rights reference.
+    - Taiwan 183 (TWSE day files, 2004+): TWSE's own reference prices on ex-rights, ex-dividend and
+      capital-reduction days (TWT49U, TWTAUU). FinMind's `spread` is close minus the previous close for most
+      stocks, so it is not used for adjustment.
+    - Brazil 613 (B3 COTAHIST, July 1994+) and Taiwan 1 (FinMind): raw prices, labelled Unadjusted and kept
+      out of every aggregate.
+    - On ex-rights days the adjusted returns match Yahoo on 91% (China, 211 days) and 88.5% (Taiwan, 15,568
+      days) of days, against 23% and 2.8% for raw closes.
+    - The delisting return itself (takeover cash, bankruptcy loss) is not in the data.
+    - US exits (SEC Forms 25/15) are dates only; other markets still miss their delisted firms.
+  - Markets shows "All sectors (incl. delisted)" next to "All sectors (listed today)", so the survivorship
+    gap is visible per market.
+  - Yahoo pre-listing placeholder prices (a flat zero-volume price far from the first trade) are trimmed,
+    and month-end rises above 10x are flagged.
   - Most non-US price histories start around 2000.
   - `Close` and `Adj Close` are rewritten after every split or dividend, so each file is replaced whole.
   - GBp, ZAc and ILA are converted to GBP, ZAR and ILS.

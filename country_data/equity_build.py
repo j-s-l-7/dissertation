@@ -155,6 +155,7 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     """Stats rows and the monthly panel for one market, recomputing only symbols with newer price files."""
     root, iso3, universe, old_stats, usd_rates, today = args
     from .viewdata import Data
+    old_stats = old_stats[old_stats["symbol"].isin(universe["symbol"])] if len(old_stats) else old_stats
     data = Data(Path(root))
     mdir = equity_dir(root) / "monthly"
     old_monthly = pd.read_parquet(mdir / f"{iso3}.parquet") if (mdir / f"{iso3}.parquet").exists() else None
@@ -187,9 +188,10 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     new_stats = pd.DataFrame(rows)
     keep = old_stats[~old_stats["symbol"].isin(changed)] if len(old_stats) else old_stats
     stats = pd.concat([keep, new_stats], ignore_index=True) if len(new_stats) else keep
-    if not changed:
+    if not changed and not (old_monthly is not None and set(old_monthly["symbol"]) - set(universe["symbol"])):
         return stats, None
-    parts = [old_monthly[~old_monthly["symbol"].isin(changed)]] if old_monthly is not None else []
+    gone = set(old_monthly["symbol"]) - set(universe["symbol"]) if old_monthly is not None else set()
+    parts = [old_monthly[~old_monthly["symbol"].isin(changed | gone)]] if old_monthly is not None else []
     parts += [x for x in panels if len(x)]
     panel = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     mdir.mkdir(parents=True, exist_ok=True)

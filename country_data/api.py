@@ -14,6 +14,10 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
   GET  /api/markets/heatmap?window=1y&stat=median&ccy=inr   country x sector trailing returns (equal weight/median)
   GET  /api/markets/index?iso3=&sector=    monthly bottom-up index for one market x sector
   GET  /api/verify                         verification summary (python -m country_data verify)
+  GET  /api/company/{symbol}/financials    SEC annual figures (US-listed companies, as first filed)
+  GET  /api/chat/status                    whether an Anthropic key is set, and the model
+  POST /api/chat                           {session_id?, message, context?} -> server-sent events (see chat.py)
+  POST /api/chat/reset                     {session_id} forget a conversation
 """
 from __future__ import annotations
 
@@ -24,11 +28,12 @@ from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel
 
 from . import taxonomy
 from .catalogue import STAGES, load_countries, ranked
-from .companies import Companies, Markets, parse_ranges
+from .companies import Companies, Financials, Markets, parse_ranges
 from .viewdata import Data, _clean
 
 DATA_DIR = Path(os.environ.get("COUNTRY_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
@@ -56,6 +61,12 @@ def markets() -> Markets:
     if "m" not in _state:
         _state["m"] = Markets(DATA_DIR)
     return _state["m"]
+
+
+def financials() -> Financials:
+    if "f" not in _state:
+        _state["f"] = Financials(DATA_DIR)
+    return _state["f"]
 
 
 def _known(code: str) -> bool:
@@ -190,3 +201,61 @@ def verify_summary():
     df = pd.read_parquet(path)
     return JSONResponse(_clean({"rows": df.drop(columns="as_of").to_dict("records"),
                                 "as_of": str(df["as_of"].iat[0]) if len(df) else None}))
+
+
+@app.get("/api/company/{symbol}/financials")
+def company_financials(symbol: str, years: int = Query(10, le=18)):
+    out = financials().annual(symbol, years=years)
+    if out is None:
+        raise HTTPException(404, f"no SEC filer with current ticker {symbol}")
+    return JSONResponse(_clean(out))
+
+
+# ---------------------------------------------------------------- chat (Claude over read-only tools; chat.py)
+
+_chat: dict = {}
+
+
+def _chat_parts():
+    from .chat import Sessions, Tools
+    if "tools" not in _chat:
+        _chat["tools"] = Tools(data, companies, markets, financials, DATA_DIR)
+        _chat["sessions"] = Sessions()
+    return _chat["tools"], _chat["sessions"]
+
+
+class ChatRequest(BaseModel):
+    message: str
+    session_id: str | None = None
+    context: dict | None = None
+
+
+class ChatReset(BaseModel):
+    session_id: str
+
+
+@app.get("/api/chat/status")
+def chat_status():
+    from .chat import MODEL, api_key
+    return {"configured": bool(api_key()), "model": MODEL}
+
+
+@app.post("/api/chat")
+def chat_stream(req: ChatRequest):
+    import json
+    from .chat import chat
+    if not req.message.strip():
+        raise HTTPException(400, "empty message")
+    tools, sessions = _chat_parts()
+
+    def events():
+        for ev in chat(sessions, tools, req.session_id, req.message, req.context):
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/reset")
+def chat_reset(req: ChatReset):
+    _chat_parts()[1].drop(req.session_id)
+    return {"ok": True}

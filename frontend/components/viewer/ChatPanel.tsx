@@ -1,0 +1,236 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { getChatStatus, resetChat, streamChat } from "@/lib/api";
+import type { ChatEvent, ChatStatus } from "@/lib/types";
+
+/** A tool call Claude made while answering: shown as a chip, so every answer shows where its numbers came from. */
+type Call = { id: string; name: string; summary?: string; ok?: boolean };
+type Turn = { role: "user"; text: string } | { role: "assistant"; text: string; calls: Call[]; error?: string; seconds?: number };
+
+const TOOL_LABEL: Record<string, string> = {
+  search_series: "Search series", get_series: "Read series", screen_companies: "Screen companies",
+  company_detail: "Company", company_prices: "Company prices", sec_financials: "SEC financials",
+  market_returns: "Market returns", market_index: "Market index", data_coverage: "Coverage",
+};
+const SUGGESTIONS = [
+  "How many companies with prices does each market have, and how many delisted ones?",
+  "How big is the survivorship gap for China and Taiwan over the last 10 years?",
+  "Which Korean technology companies had the best 5-year return?",
+  "Show Apple's revenue and net income for the last five fiscal years.",
+  "How has India's policy rate moved since 2015?",
+];
+
+// ---------------------------------------------------------------- a small markdown renderer (no HTML injection)
+
+function inline(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index! > last) out.push(text.slice(last, m.index));
+    const tok = m[0];
+    out.push(tok.startsWith("`")
+      ? <code key={m.index} className="rounded bg-surface-2 px-1 font-mono text-[11.5px]">{tok.slice(1, -1)}</code>
+      : <strong key={m.index}>{tok.slice(2, -2)}</strong>);
+    last = m.index! + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function Markdown({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.trim().startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      const [head, ...body] = rows;
+      blocks.push(
+        <div key={i} className="my-1.5 overflow-auto">
+          <table className="text-[12px]">
+            <thead><tr className="border-b border-line text-left text-muted">{head?.map((c, j) => <th key={j} className="py-1 pr-3 font-semibold">{inline(c)}</th>)}</tr></thead>
+            <tbody>{body.map((r, k) => <tr key={k} className="border-b border-line">{r.map((c, j) => <td key={j} className={`py-1 pr-3 ${/^[-+−]?[\d.,%$]+/.test(c) ? "num" : ""}`}>{inline(c)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+    if (/^\s*([-*]|\d+\.)\s/.test(line)) {
+      const ordered = /^\s*\d+\./.test(line);
+      const items: string[] = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s/, ""));
+        i++;
+      }
+      const L = ordered ? "ol" : "ul";
+      blocks.push(<L key={i} className={`my-1 ${ordered ? "list-decimal" : "list-disc"} pl-5`}>{items.map((t, k) => <li key={k}>{inline(t)}</li>)}</L>);
+      continue;
+    }
+    const h = line.match(/^#{1,4}\s+(.*)/);
+    if (h) { blocks.push(<p key={i} className="mt-2 font-semibold">{inline(h[1])}</p>); i++; continue; }
+    const para: string[] = [];
+    while (i < lines.length && lines[i].trim() && !lines[i].trim().startsWith("|") && !/^\s*([-*]|\d+\.)\s/.test(lines[i]) && !/^#{1,4}\s/.test(lines[i])) {
+      para.push(lines[i]);
+      i++;
+    }
+    blocks.push(<p key={i} className="my-1">{para.map((p, k) => <Fragment key={k}>{k > 0 && <br />}{inline(p)}</Fragment>)}</p>);
+  }
+  return <>{blocks}</>;
+}
+
+// ---------------------------------------------------------------- panel
+
+export default function ChatPanel({ open, onClose, context }: {
+  open: boolean; onClose: () => void; context: Record<string, unknown>;
+}) {
+  const [status, setStatus] = useState<ChatStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [session, setSession] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const end = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    getChatStatus().then((s) => { if (live) { setStatus(s); setStatusError(null); } })
+      .catch((e: Error) => live && setStatusError(e.message));
+    return () => { live = false; };
+  }, [open]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns, busy]);
+
+  /** Apply one event to the answer being written (the last turn). */
+  const apply = (e: ChatEvent) => {
+    if (e.type === "session") { setSession(e.id); return; }
+    if (e.type === "status") { setBusy(e.text); return; }
+    setTurns((cur) => {
+      const last = cur[cur.length - 1];
+      if (!last || last.role !== "assistant") return cur;
+      const a = { ...last, calls: [...last.calls] };
+      if (e.type === "text") { a.text += e.text; }
+      else if (e.type === "tool_start") { a.calls.push({ id: e.id, name: e.name }); }
+      else if (e.type === "tool_result") {
+        const k = a.calls.findIndex((c) => c.id === e.id);
+        const call = { id: e.id, name: e.name, summary: e.summary, ok: e.ok };
+        if (k >= 0) a.calls[k] = call; else a.calls.push(call);
+      } else if (e.type === "error") { a.error = e.message; }
+      else if (e.type === "timing") { a.seconds = e.seconds; }
+      return [...cur.slice(0, -1), a];
+    });
+    if (e.type === "tool_start") setBusy(`Running ${TOOL_LABEL[e.name] ?? e.name}`);
+    if (e.type === "text") setBusy("Writing");
+  };
+
+  const ask = async (q: string) => {
+    const message = q.trim();
+    if (!message || busy) return;
+    setInput("");
+    setTurns((cur) => [...cur, { role: "user", text: message }, { role: "assistant", text: "", calls: [] }]);
+    setBusy("Starting");
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    try {
+      await streamChat({ message, session_id: session, context }, apply, ctrl.signal);
+    } catch (e) {
+      if (!ctrl.signal.aborted) apply({ type: "error", message: (e as Error).message });
+    } finally {
+      setBusy(null);
+      abort.current = null;
+    }
+  };
+
+  const fresh = () => {
+    abort.current?.abort();
+    if (session) resetChat(session).catch(() => undefined);
+    setSession(null);
+    setTurns([]);
+  };
+
+  if (!open) return null;
+  return (
+    <aside aria-label="Ask the data"
+      className="ra-fade-in fixed inset-y-0 right-0 z-30 flex w-full max-w-[460px] flex-col border-l border-line bg-surface shadow-[-8px_0_24px_rgba(0,0,0,0.06)]">
+      <header className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="font-serif text-lg leading-tight">Ask the data</h2>
+          <p className="truncate text-[11.5px] text-muted">
+            {status ? `Claude (${status.model}) reads the local store through read-only tools` : "Claude over the local store"}
+          </p>
+        </div>
+        <span className="flex-1" />
+        {turns.length > 0 && <button onClick={fresh} className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-surface-2">New chat</button>}
+        <button onClick={onClose} aria-label="Close" className="rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-ink">✕</button>
+      </header>
+
+      <div className="flex-1 overflow-auto px-4 py-3 text-[13px] leading-relaxed">
+        {statusError && <p className="rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-bad">Can&apos;t reach the API: {statusError}</p>}
+        {status && !status.configured && (
+          <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px]">
+            <p className="font-semibold">No Anthropic API key yet</p>
+            <p className="mt-1 text-muted">Add this line to <span className="font-mono">dissertation/config/local.toml</span> (git-ignored), then restart the API:</p>
+            <p className="mt-2 rounded-md bg-surface px-2 py-1.5 font-mono text-[12px]">anthropic_api_key = &quot;sk-ant-…&quot;</p>
+          </div>
+        )}
+        {turns.length === 0 && status?.configured && (
+          <div>
+            <p className="text-muted">Ask about any series, market or company in the store. Every number in an answer comes from a lookup shown under it.</p>
+            <div className="mt-3 grid gap-1.5">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} onClick={() => ask(s)} className="rounded-md border border-line px-3 py-2 text-left text-[12.5px] hover:border-brand hover:bg-surface-2">{s}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {turns.map((t, k) => t.role === "user" ? (
+          <div key={k} className="my-3 ml-10 rounded-lg bg-surface-2 px-3 py-2">{t.text}</div>
+        ) : (
+          <div key={k} className="my-3">
+            {t.calls.length > 0 && (
+              <div className="mb-1.5 flex flex-wrap gap-1">
+                {t.calls.map((c) => (
+                  <span key={c.id} title={c.summary ?? "running"}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] ${c.ok === false ? "border-bad text-bad" : "border-line text-muted"}`}>
+                    {c.ok === undefined ? "…" : c.ok ? "✓" : "✗"} {TOOL_LABEL[c.name] ?? c.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            {t.text && <Markdown text={t.text} />}
+            {t.error && <p className="mt-1 rounded-md bg-surface-2 px-3 py-1.5 text-[12.5px] text-bad">{t.error}</p>}
+            {t.seconds != null && <p className="mt-1 text-[11px] text-muted">{t.seconds}s · hover a chip to see the exact lookup</p>}
+          </div>
+        ))}
+        {busy && <p className="my-2 animate-pulse text-[12px] text-muted">{busy}…</p>}
+        <div ref={end} />
+      </div>
+
+      <form onSubmit={(e) => { e.preventDefault(); ask(input); }} className="border-t border-line p-3">
+        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} disabled={!status?.configured}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
+          placeholder={status?.configured ? "Ask a question (Enter to send, Shift+Enter for a new line)" : "Set an API key to ask questions"}
+          className="w-full resize-none rounded-md border border-line bg-surface px-2 py-1.5 text-[13px] disabled:opacity-50" />
+        <div className="mt-1.5 flex items-center gap-2">
+          <p className="text-[11px] leading-snug text-muted">Your question and the data Claude looks up are sent to Anthropic&apos;s API.</p>
+          <span className="flex-1" />
+          {busy ? (
+            <button type="button" onClick={() => abort.current?.abort()} className="rounded-md border border-line px-3 py-1 text-[12.5px] hover:bg-surface-2">Stop</button>
+          ) : (
+            <button type="submit" disabled={!input.trim() || !status?.configured}
+              className="rounded-md bg-brand px-3 py-1 text-[12.5px] font-semibold text-brand-ink disabled:opacity-40">Ask</button>
+          )}
+        </div>
+      </form>
+    </aside>
+  );
+}

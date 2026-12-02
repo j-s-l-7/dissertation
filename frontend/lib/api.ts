@@ -1,4 +1,4 @@
-import type { CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
+import type { ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -53,3 +53,36 @@ export const getMarketIndex = (iso3: string, sector: string, stat: string, ccy: 
 export const getCompanyPrices = (symbol: string, inr: boolean) =>
   api<CompanyPrices>(`/company/${encodeURIComponent(symbol)}/prices?inr=${inr}`);
 export const getVerify = () => api<VerifySummary>("/verify");
+export const getCompanyFinancials = (symbol: string) =>
+  api<Financials>(`/company/${encodeURIComponent(symbol)}/financials`);
+
+export const getChatStatus = () => api<ChatStatus>("/chat/status");
+export const resetChat = (sessionId: string) =>
+  api<{ ok: boolean }>("/chat/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId }) });
+
+/** Ask a question; each server-sent event is passed to onEvent as it arrives (POST, so fetch + stream reader). */
+export async function streamChat(
+  body: { message: string; session_id: string | null; context?: Record<string, unknown> },
+  onEvent: (e: ChatEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/chat`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+  });
+  if (!res.ok || !res.body) throw new ApiError(`Chat request failed (${res.status})`, res.status);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let i: number;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const frame = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)) as ChatEvent);
+      }
+    }
+  }
+}

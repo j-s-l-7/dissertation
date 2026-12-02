@@ -54,8 +54,13 @@ export type Company = {
   first_trade_date: string | null;
   reports_in_foreign_ccy: boolean | null;
   has_prices: boolean;
+  // Listed (Yahoo) or Delisted (exchange files: China, Taiwan, Brazil), the price source and how it is adjusted
+  status: "Listed" | "Delisted";
+  exit_date: string | null;
+  source: string;
+  adjustment: string | null;
   // company_stats.parquet (null until prices are fetched and built)
-  quality: "Clean" | "Flagged" | "No prices yet";
+  quality: "Clean" | "Flagged" | "Unadjusted" | "No prices yet";
   last_date: string | null;
   n_days: number | null;
   first_year: number | null;
@@ -70,13 +75,14 @@ export type Company = {
   traded_value_3m_usd: number | null;
   div_yield_ttm: number | null;
   spikes: number | null;
+  extreme_months: number | null;
   jumps_50: number | null;
   zero_volume_share: number | null;
 };
 
 export type CompanyPage = { total: number; rows: Company[] };
 export type FacetValue = { value: string; count: number; sector?: string };
-export type CompanyFacets = Record<"iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality", FacetValue[]> & { total: number };
+export type CompanyFacets = Record<"iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source", FacetValue[]> & { total: number };
 
 export type CoverageRow = {
   iso3: string;
@@ -87,7 +93,33 @@ export type CoverageRow = {
   daily_rows: number;
   earliest: string | null;
   median_first_year: number | null;
+  delisted_with_prices: number;
+  delisted_adjusted: number;
+  known_exits_no_prices: number | null;
 };
+
+/** SEC annual figures, as first filed: metric -> fiscal year end -> value. */
+export type FinValue = { value: number; unit: string; filed: string; form: string };
+export type Financials = {
+  symbol: string;
+  cik: string;
+  sec_name: string | null;
+  fiscal_year_ends: string[];
+  metrics: Record<string, Record<string, FinValue>>;
+  note: string;
+};
+
+/** One server-sent event from POST /api/chat. */
+export type ChatEvent =
+  | { type: "session"; id: string }
+  | { type: "status"; text: string }
+  | { type: "text"; text: string }
+  | { type: "tool_start"; id: string; name: string }
+  | { type: "tool_result"; id: string; name: string; summary: string; ok: boolean }
+  | { type: "done"; stop_reason: string }
+  | { type: "timing"; seconds: number }
+  | { type: "error"; message: string; code?: string };
+export type ChatStatus = { configured: boolean; model: string };
 
 export type HeatCell = { iso3: string; sector: string; value: number; n: number; months: number };
 export type Heatmap = { cells: HeatCell[]; as_of: string | null; window: string; stat: string; ccy: string };

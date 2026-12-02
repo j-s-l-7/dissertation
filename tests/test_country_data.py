@@ -538,3 +538,69 @@ class SecTest(unittest.TestCase):
             out = Path(d) / "sec_facts.parquet"
             self.assertEqual(sec.write_facts(facts, out, workers=2, chunks=2, log=lambda m: None), 3)
             self.assertEqual(sorted(pd.read_parquet(out)["cik"].unique()), ["0000000001", "0000000002"])
+
+
+class ChatTest(unittest.TestCase):
+    """The loop and tool plumbing with a fake model: nothing here calls the API."""
+
+    def _msg(self, stop, *blocks):
+        from types import SimpleNamespace as NS
+        return NS(stop_reason=stop, content=[NS(**b) for b in blocks])
+
+    def _tools(self):
+        from country_data import chat
+
+        class Fake(chat.Tools):
+            def __init__(self):
+                self.specs = {t["name"]: t for t in chat.TOOL_SPECS}
+                self.calls = []
+
+            def search_series(self, **kw):
+                self.calls.append(kw)
+                return {"matches": [{"code": "IND.RATE.POLICY", "last": float("nan")}]}
+        return Fake()
+
+    def test_tool_round_then_answer(self):
+        from country_data.chat import run_turn
+        tools = self._tools()
+        replies = iter([self._msg("tool_use", {"type": "tool_use", "id": "t1", "name": "search_series",
+                                               "input": {"query": "policy rate", "country": "IND"}}),
+                        self._msg("end_turn", {"type": "text", "text": "IND.RATE.POLICY"})])
+
+        def step(messages):
+            yield {"type": "text", "text": "..."}
+            yield {"type": "_final", "message": next(replies)}
+        messages = [{"role": "user", "content": "India policy rate?"}]
+        events = list(run_turn(messages, tools, step))
+        self.assertEqual(tools.calls, [{"query": "policy rate", "country": "IND"}])
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant", "user", "assistant"])
+        result = messages[2]["content"][0]
+        self.assertEqual(result["tool_use_id"], "t1")
+        self.assertIn('"last":null', result["content"])  # NaN made JSON-safe
+        self.assertEqual(events[-1]["type"], "done")
+
+    def test_bad_input_is_an_error_result_and_truncated_calls_never_run(self):
+        from country_data.chat import run_turn
+        tools = self._tools()
+        bad = self._msg("tool_use", {"type": "tool_use", "id": "t1", "name": "search_series", "input": {"query": 5}})
+        replies = iter([bad, self._msg("end_turn", {"type": "text", "text": "ok"})])
+        messages = [{"role": "user", "content": "q"}]
+        list(run_turn(messages, tools, lambda m: iter([{"type": "_final", "message": next(replies)}])))
+        self.assertTrue(messages[2]["content"][0]["is_error"])
+        self.assertEqual(tools.calls, [])
+        cut = self._msg("max_tokens", {"type": "tool_use", "id": "t2", "name": "search_series", "input": {"query": "x"}})
+        messages = [{"role": "user", "content": "q"}]
+        events = list(run_turn(messages, tools, lambda m: iter([{"type": "_final", "message": cut}])))
+        self.assertEqual(events[-1]["type"], "error")
+        self.assertEqual(tools.calls, [])
+        self.assertEqual(len(messages), 1)  # the cut-off turn is not kept
+
+    def test_validate_and_no_key(self):
+        from country_data import chat
+        spec = {t["name"]: t for t in chat.TOOL_SPECS}["screen_companies"]["input_schema"]
+        self.assertIsNone(chat.validate(spec, {"ranges": {"ret_1y": [0.1, None]}, "limit": 10}))
+        self.assertIn("<= 50", chat.validate(spec, {"limit": 500}))
+        self.assertIn("not a known field", chat.validate(spec, {"filters": {"country": ["JPN"]}}))
+        with mock.patch.object(chat, "api_key", return_value=None):
+            events = list(chat.chat(chat.Sessions(), self._tools(), None, "hi"))
+        self.assertEqual(events[0]["code"], "no_key")

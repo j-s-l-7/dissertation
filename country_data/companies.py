@@ -16,7 +16,8 @@ METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_
 SIZE_ORDER = ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nano cap", "Unknown size"]
 COLUMNS = ["symbol", "name", "iso3", "exchange", "exchange_name", "currency", "sector", "industry",
            "security_type", "listing_type", "primary_symbol", "listing_rule", "size", "market_cap_usd",
-           "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "jumps_50", "zero_volume_share",
+           "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "extreme_months", "jumps_50",
+           "zero_volume_share",
            "last_date", "status", "exit_date", "source", "adjustment",
            *[m for m in METRICS if m != "market_cap_usd"]]
 
@@ -193,3 +194,44 @@ class Markets:
         level = 100 * (1 + g[col]).cumprod()
         return {"dates": [d.date().isoformat() for d in g["month"]], "values": [round(float(v), 4) for v in level],
                 "n": [int(x) for x in g["n"]]}
+
+
+FIN_ORDER = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted", "operating_cash_flow",
+             "capex", "dividends_paid", "rnd", "total_assets", "total_liabilities", "equity", "cash", "long_term_debt"]
+
+
+class Financials:
+    """Annual SEC figures (exchange/USA/sec_annual.parquet) for US-listed companies, by current ticker."""
+
+    def __init__(self, root: Path):
+        usa = equity_dir(Path(root)) / "exchange" / "USA"
+        self.ok = (usa / "sec_annual.parquet").exists() and (usa / "sec_companies.parquet").exists()
+        if not self.ok:
+            return
+        from .sec import ticker_ciks
+        self.a = pd.read_parquet(usa / "sec_annual.parquet")
+        self.ciks = ticker_ciks(Path(root))
+        self.names = pd.read_parquet(usa / "sec_companies.parquet", columns=["cik", "name"]).set_index("cik")["name"]
+
+    def cik(self, symbol: str) -> str | None:
+        if not self.ok:
+            return None
+        s = symbol.upper()
+        return self.ciks.get(s) or self.ciks.get(s.replace("-", ".")) or self.ciks.get(s.replace(".", "-"))
+
+    def annual(self, symbol: str, metrics: list[str] | None = None, years: int = 10) -> dict | None:
+        cik = self.cik(symbol)
+        if cik is None:
+            return None
+        a = self.a[self.a["cik"] == cik]
+        if metrics:
+            a = a[a["metric"].isin(metrics)]
+        ends = sorted(a["end"].unique())[-years:]
+        a = a[a["end"].isin(ends)]
+        rows = {m: {r.end: {"value": float(r.val), "unit": r.unit, "filed": r.filed, "form": r.form}
+                    for r in g.itertuples()} for m, g in a.groupby("metric")}
+        order = [m for m in FIN_ORDER if m in rows]
+        return {"symbol": symbol, "cik": cik, "sec_name": self.names.get(cik), "fiscal_year_ends": ends,
+                "metrics": {m: rows[m] for m in order},
+                "note": "Annual 10-K/20-F/40-F figures as first filed (`filed` = date made public; later "
+                        "restatements ignored). Source: SEC EDGAR XBRL company facts."}

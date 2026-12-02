@@ -186,6 +186,8 @@ def twn(root: Path, have: set[str], twse: pd.DataFrame | None = None) -> tuple[l
     for f in sorted((ex / "finmind").glob("*.parquet")):
         code = f.stem
         sym = f"TWN:{code}"
+        if not re.fullmatch(r"[1-9]\d{3}", code):  # common stock only (6-digit codes are TDRs, ETFs, warrants)
+            continue
         d = pd.read_parquet(f)
         if sym in prices or d.empty or on_yahoo(code):
             continue
@@ -269,6 +271,9 @@ def build(root: Path, log=print) -> pd.DataFrame:
             path = price_path(root, name, sym)
             path.parent.mkdir(parents=True, exist_ok=True)
             p.to_parquet(path, index=False)
+        for old in price_path(root, name, f"{name}:x").parent.glob(f"{name}:*.parquet"):
+            if old.stem not in prices:  # no longer produced (a rule changed): remove, so no stale file is read
+                old.unlink()
         rows += r
         n_files += len(prices)
         adj = sum(1 for x in r if x["adjusted"])

@@ -12,6 +12,7 @@ import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
 import QualityTable from "./QualityTable";
 import { AccessTag } from "./AccessTag";
+import ChatPanel from "./ChatPanel";
 
 // Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality.
 type Tab = "compare" | "screen" | "markets" | "profile" | "coverage" | "quality";
@@ -31,6 +32,7 @@ export default function Viewer() {
   const [tab, setTab] = useState<Tab>("compare");
   const [picks, setPicks] = useState<Pick[]>(DEFAULT_PICKS);
   const [eqMeta, setEqMeta] = useState<Record<string, SeriesMeta>>({});
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
@@ -89,10 +91,18 @@ export default function Viewer() {
             <p className="text-[12.5px] text-muted">{summary}</p>
           </div>
         </div>
-        <p className="hidden max-w-sm text-right text-[12px] text-muted md:block">
-          Yahoo series are personal-use only. Do not publish raw data.
-        </p>
+        <div className="flex items-center gap-4">
+          <p className="hidden max-w-sm text-right text-[12px] text-muted xl:block">
+            Yahoo series are personal-use only. Do not publish raw data.
+          </p>
+          <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen}
+            className="rounded-md bg-brand px-3 py-1.5 text-[13px] font-semibold text-brand-ink hover:opacity-90">
+            Ask the data
+          </button>
+        </div>
       </header>
+      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)}
+        context={{ tab, country, codes: tab === "compare" ? picks.map((p) => p.code) : undefined }} />
 
       <aside className="border-line bg-surface px-3 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] lg:overflow-auto lg:border-r">
         <h2 className="px-1 text-[13px] font-semibold">Priority countries</h2>

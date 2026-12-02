@@ -49,7 +49,10 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
     const rank = new Map(meta.countries.map((c) => [c.iso3, c.rank]));
     const name = new Map(meta.countries.map((c) => [c.iso3, c.name]));
     const rows = [...new Set(heat.cells.map((c) => c.iso3))].sort((a, b) => (rank.get(a) ?? 99) - (rank.get(b) ?? 99));
-    const cols = [...new Set(heat.cells.map((c) => c.sector))].filter((s) => s !== "Unclassified").sort();
+    // the two whole-market columns first (with and without delisted companies), then sectors A-Z
+    const all = (s: string) => s.startsWith("All sectors");
+    const cols = [...new Set(heat.cells.map((c) => c.sector))].filter((s) => s !== "Unclassified")
+      .sort((a, b) => Number(all(b)) - Number(all(a)) || a.localeCompare(b));
     const at = new Map(heat.cells.map((c) => [`${c.iso3}|${c.sector}`, c]));
     // domain: 90th percentile of |value|, so one extreme cell does not wash out the rest
     const abs = heat.cells.map((c) => Math.abs(c.value)).sort((a, b) => a - b);
@@ -131,11 +134,13 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
       )}
 
       <p className="mt-4 text-[11.5px] leading-snug text-muted">
-        Built bottom-up from today&apos;s primary common stocks without flagged price histories. Equal weight and median only:
+        Built bottom-up from primary common stocks without flagged price histories. Equal weight and median only:
         there are no historical share counts, so weighting the past by today&apos;s market cap would use future information.
-        Today&apos;s survivors overstate past returns (delisted firms are missing); use the official indices in Compare as the
-        benchmark. Cells need 90% of the window&apos;s months and at least 5 companies; returns beyond one year are
-        annualised; the month in progress is left out.
+        Sectors cover today&apos;s listed companies. &ldquo;All sectors (incl. delisted)&rdquo; adds the delisted companies
+        from exchange files (China, Taiwan; Brazil&apos;s are raw and left out); comparing it with &ldquo;All sectors (listed
+        today)&rdquo; shows the survivorship gap. Elsewhere survivors still overstate past returns; use the official
+        indices in Compare as the benchmark. Cells need 90% of the window&apos;s months and at least 5 companies; returns
+        beyond one year are annualised; the month in progress is left out.
       </p>
     </section>
   );

@@ -1,22 +1,66 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getCompanies, getCompanyFacets, getCompanyPrices, type Ranges } from "@/lib/api";
+import { getCompanies, getCompanyFacets, getCompanyFinancials, getCompanyPrices, type Ranges } from "@/lib/api";
 import { clip, fmt, pct, rebase, stats, type Pt } from "@/lib/stats";
-import type { Company, CompanyFacets, CompanyPrices, FacetValue, Meta } from "@/lib/types";
+import type { Company, CompanyFacets, CompanyPrices, FacetValue, Financials, Meta } from "@/lib/types";
 import LineChart from "./LineChart";
 import Seg from "./Seg";
 
-type Field = "iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality";
+type Field = "iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source";
 type Filters = Record<Field, string>;
-const EMPTY: Filters = { iso3: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "", quality: "" };
+const EMPTY: Filters = { iso3: "", status: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "", quality: "", source: "" };
 // The real investable universe: primary listings of common stock. Both chips can be removed.
 const DEFAULT: Filters = { ...EMPTY, security_type: "Common", listing_type: "primary" };
 const CHILDREN: Partial<Record<Field, Field[]>> = { iso3: ["exchange"], sector: ["industry"] };
 const LABELS: Record<Field, string> = {
-  iso3: "Market", exchange: "Exchange", sector: "Sector", industry: "Industry", security_type: "Security type",
-  listing_type: "Listing", size: "Size (USD market cap)", quality: "Price data quality",
+  iso3: "Market", status: "Listed or delisted", exchange: "Exchange", sector: "Sector", industry: "Industry",
+  security_type: "Security type", listing_type: "Listing", size: "Size (USD market cap)", quality: "Price data quality",
+  source: "Price source",
 };
+const FIN_LABEL: Record<string, string> = {
+  revenue: "Revenue", gross_profit: "Gross profit", operating_income: "Operating income", net_income: "Net income",
+  eps_diluted: "EPS (diluted)", operating_cash_flow: "Operating cash flow", capex: "Capex", dividends_paid: "Dividends paid",
+  rnd: "R&D", total_assets: "Total assets", total_liabilities: "Total liabilities", equity: "Equity", cash: "Cash",
+  long_term_debt: "Long-term debt",
+};
+
+function money(v: number, unit: string): string {
+  if (unit.includes("/shares")) return v.toFixed(2);
+  const a = Math.abs(v);
+  const s = a >= 1e12 ? `${(v / 1e12).toFixed(2)} tn` : a >= 1e9 ? `${(v / 1e9).toFixed(1)} bn` : a >= 1e6 ? `${(v / 1e6).toFixed(0)} m` : v.toFixed(0);
+  return unit === "USD" ? `$${s}` : `${s} ${unit}`;
+}
+
+/** SEC annual figures as first filed (US-listed companies). */
+function SecTable({ fin }: { fin: Financials }) {
+  const ends = fin.fiscal_year_ends.slice(-5);
+  const metrics = Object.keys(fin.metrics);
+  if (!metrics.length) return null;
+  return (
+    <div className="mt-4">
+      <p className="mb-1 text-[12px] font-semibold">SEC annual figures <span className="font-normal text-muted">· {fin.sec_name} · CIK {fin.cik} · as first filed (hover for the filing date)</span></p>
+      <div className="overflow-auto">
+        <table className="text-[12px]">
+          <thead className="text-left text-muted">
+            <tr className="border-b border-line"><th className="py-1 pr-4 font-semibold">Fiscal year end</th>{ends.map((e) => <th key={e} className="num pr-4 text-right font-semibold">{e}</th>)}</tr>
+          </thead>
+          <tbody>
+            {metrics.map((m) => (
+              <tr key={m} className="border-b border-line">
+                <td className="py-1 pr-4">{FIN_LABEL[m] ?? m}</td>
+                {ends.map((e) => {
+                  const v = fin.metrics[m][e];
+                  return <td key={e} className="num pr-4 text-right" title={v ? `${v.form} filed ${v.filed}` : undefined}>{v ? money(v.value, v.unit) : "—"}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 /** Metric filters: API field, label, multiplier from the typed number to the stored value. */
 const METRICS: [string, string, number][] = [
   ["ret_1y", "1-year return, %", 0.01],
@@ -76,6 +120,7 @@ export default function Companies({ meta, country, onCompare }: {
   const [log, setLog] = useState(true);
   const [range, setRange] = useState("Max");
   const [loaded, setLoaded] = useState<{ key: string; data: CompanyPrices } | null>(null);
+  const [fin, setFin] = useState<{ symbol: string; data: Financials | null } | null>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
 
   const countryName = useMemo(() => new Map(meta.countries.map((c) => [c.iso3, c.name])), [meta]);
@@ -89,8 +134,8 @@ export default function Companies({ meta, country, onCompare }: {
 
   const query = useMemo(() => {
     const out: Record<string, string[]> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ? [v] : []]));
-    // flagged price histories (spike-and-revert, mostly zero volume, stale) stay out unless asked for
-    if (hideFlagged && !f.quality) out.quality = ["Clean", "No prices yet"];
+    // flagged price histories (spike-and-revert, 10x months, mostly zero volume, stale) stay out unless asked for
+    if (hideFlagged && !f.quality) out.quality = ["Clean", "Unadjusted", "No prices yet"];
     if (debounced.q.trim()) out.q = [debounced.q.trim()];
     return out;
   }, [f, hideFlagged, debounced.q]);
@@ -113,6 +158,16 @@ export default function Companies({ meta, country, onCompare }: {
     return () => { live = false; };
   }, [priceKey, sel, inr]);
   const prices = loaded && loaded.key === priceKey ? loaded.data : null;
+
+  const finSymbol = sel?.iso3 === "USA" && sel.status === "Listed" ? sel.symbol : null;
+  useEffect(() => {
+    if (!finSymbol) return;
+    let live = true;
+    getCompanyFinancials(finSymbol).then((d) => live && setFin({ symbol: finSymbol, data: d }))
+      .catch(() => live && setFin({ symbol: finSymbol, data: null }));
+    return () => { live = false; };
+  }, [finSymbol]);
+  const financials = fin && fin.symbol === finSymbol ? fin.data : null;
 
   const set = (k: Field, v: string) => {
     const next = { ...f, [k]: v };
@@ -142,7 +197,7 @@ export default function Companies({ meta, country, onCompare }: {
   const facet = (k: Field) => {
     const vals: FacetValue[] = facets?.[k] ?? [];
     const opts = f[k] && !vals.some((v) => v.value === f[k]) ? [...vals, { value: f[k], count: 0 }] : vals;
-    const label = (v: string) => (k === "iso3" ? `${countryName.get(v) ?? v} (${v})` : k === "listing_type" ? (v === "primary" ? "Primary listing" : "Secondary (cross-listing)") : v);
+    const label = (v: string) => (k === "iso3" ? `${countryName.get(v) ?? v} (${v})` : k === "listing_type" ? (v === "primary" ? "Primary listing" : "Secondary (cross-listing)") : k === "quality" && v === "Unadjusted" ? "Unadjusted (raw exchange prices)" : v);
     if (k === "industry") {
       const bySector = new Map<string, FacetValue[]>();
       for (const v of opts) bySector.set(v.sector ?? "Unclassified", [...(bySector.get(v.sector ?? "Unclassified") ?? []), v]);
@@ -157,7 +212,7 @@ export default function Companies({ meta, country, onCompare }: {
         </select>
       );
     }
-    const sorted = k === "size" || k === "listing_type" ? opts : [...opts].sort((a, b) => label(a.value).localeCompare(label(b.value)));
+    const sorted = k === "size" || k === "listing_type" || k === "status" ? opts : [...opts].sort((a, b) => label(a.value).localeCompare(label(b.value)));
     return (
       <select value={f[k]} onChange={(e) => set(k, e.target.value)} className={SELECT}>
         <option value="">All</option>
@@ -170,8 +225,9 @@ export default function Companies({ meta, country, onCompare }: {
   const activeMetrics = Object.keys(toRanges(rng));
   const qualityNote = (c: Company) => [
     c.spikes ? `${c.spikes} spike${c.spikes > 1 ? "s" : ""} that reverted within a week` : "",
+    c.extreme_months ? `${c.extreme_months} month${c.extreme_months > 1 ? "s" : ""} up more than 10x` : "",
     c.zero_volume_share != null && c.zero_volume_share > 0.5 ? `${Math.round(c.zero_volume_share * 100)}% zero-volume days (3y)` : "",
-    c.quality === "Flagged" && !c.spikes && !(c.zero_volume_share != null && c.zero_volume_share > 0.5) ? "stale prices" : "",
+    c.quality === "Flagged" && !c.spikes && !c.extreme_months && !(c.zero_volume_share != null && c.zero_volume_share > 0.5) ? "stale prices" : "",
   ].filter(Boolean).join("; ");
 
   return (
@@ -216,9 +272,10 @@ export default function Companies({ meta, country, onCompare }: {
           </div>
         )}
         <p className="text-[11.5px] leading-snug text-muted">
-          Universe: Yahoo screener, today&apos;s listed companies only (survivorship bias: delisted firms are missing).
-          Metrics come from the stored daily prices (adjusted for dividends and splits) and appear once a market&apos;s
-          prices are fetched and built. India comes from the Scraper lake (not loaded here yet).
+          Universe: Yahoo screener (today&apos;s listed companies) plus delisted companies from exchange files for China
+          (BaoStock) and Taiwan (TWSE), adjusted with the exchanges&apos; own reference prices, and Brazil (B3, raw prices
+          only). Other markets still miss their delisted firms (survivorship bias). Delisted companies show no trailing
+          returns; their full-history figures end at the exit. India comes from the Scraper lake (not loaded here yet).
         </p>
       </section>
 
@@ -243,6 +300,12 @@ export default function Companies({ meta, country, onCompare }: {
             {sel.listing_type === "secondary" && (
               <p className="mb-2 text-[12.5px] text-muted">
                 Cross-listing ({sel.listing_rule}).{sel.primary_symbol && <> Primary: <button className="font-mono text-brand hover:underline" onClick={() => { setQ(sel.primary_symbol!); setF(EMPTY); setOffset(0); }}>{sel.primary_symbol}</button></>}
+              </p>
+            )}
+            {sel.status === "Delisted" && (
+              <p className="mb-2 rounded-md bg-surface-2 px-3 py-1.5 text-[12.5px]">
+                Delisted{sel.exit_date ? ` ${sel.exit_date}` : ""} · prices from {sel.source} · {sel.adjustment}.
+                {sel.quality === "Unadjusted" && <span className="text-warn"> Splits and dividends are not taken out, so returns can be wrong around them; kept out of Markets.</span>}
               </p>
             )}
             {sel.quality === "Flagged" && (
@@ -274,6 +337,7 @@ export default function Companies({ meta, country, onCompare }: {
                 )}
               </>
             )}
+            {financials && <SecTable fin={financials} />}
           </div>
         )}
 
@@ -314,6 +378,7 @@ export default function Companies({ meta, country, onCompare }: {
                   <td className="max-w-[240px] py-1.5 pr-3">
                     <span className="block truncate">{c.name ?? "—"}</span>
                     <span className="font-mono text-[11px] text-muted">{c.symbol}</span>
+                    {c.status === "Delisted" && <span className="ml-1.5 rounded border border-line px-1 text-[10.5px] text-muted">delisted {c.exit_date?.slice(0, 4)}</span>}
                   </td>
                   <td className="pr-3 text-muted">{c.iso3}</td>
                   <td className="max-w-[200px] truncate pr-3">{c.sector}<span className="text-muted"> › {c.industry}</span></td>
@@ -331,6 +396,7 @@ export default function Companies({ meta, country, onCompare }: {
                   <td className="whitespace-nowrap" title={c.quality === "Flagged" ? qualityNote(c) : undefined}>
                     {c.quality === "Clean" ? <span className="text-brand">✓</span>
                       : c.quality === "Flagged" ? <span className="text-warn">⚠ flagged</span>
+                      : c.quality === "Unadjusted" ? <span className="text-warn" title={c.adjustment ?? ""}>raw</span>
                       : <span className="text-muted">{c.has_prices ? "not built" : "pending"}</span>}
                   </td>
                 </tr>

@@ -212,4 +212,66 @@ def run(root: Path, workers: int = 6, log=print) -> dict:
     n = write_facts(facts_zip, out / "sec_facts.parquet", workers=workers, log=log)
     ciks = pq.read_table(out / "sec_facts.parquet", columns=["cik"]).column("cik")
     log(f"SEC: {n:,} financial facts from {len(pa.compute.unique(ciks)):,} filers")
+    annual(root, log=log)
     return {"companies": len(companies), "events": len(events), "facts": n}
+
+
+# ---------------------------------------------------------------- compact annual table
+
+METRICS = {  # metric -> concepts in order of preference; "D" = flow over the fiscal year, "I" = balance at year end
+    "revenue": ("D", ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "Revenue"]),
+    "gross_profit": ("D", ["GrossProfit"]),
+    "operating_income": ("D", ["OperatingIncomeLoss"]),
+    "net_income": ("D", ["NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"]),
+    "eps_diluted": ("D", ["EarningsPerShareDiluted", "EarningsPerShareBasic", "BasicEarningsPerShare"]),
+    "operating_cash_flow": ("D", ["NetCashProvidedByUsedInOperatingActivities"]),
+    "capex": ("D", ["PaymentsToAcquirePropertyPlantAndEquipment"]),
+    "dividends_paid": ("D", ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"]),
+    "rnd": ("D", ["ResearchAndDevelopmentExpense"]),
+    "total_assets": ("I", ["Assets"]),
+    "total_liabilities": ("I", ["Liabilities"]),
+    "equity": ("I", ["StockholdersEquity", "Equity"]),
+    "cash": ("I", ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"]),
+    "long_term_debt": ("I", ["LongTermDebtNoncurrent", "LongTermDebt"]),
+}
+ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT"}
+
+
+def annual(root: Path, log=print) -> pd.DataFrame:
+    """One row per company x metric x fiscal year end, as first filed (point in time: `filed` is when the number
+    became public; later restatements are ignored). Writes exchange/USA/sec_annual.parquet."""
+    import pyarrow.dataset as ds
+    out = out_dir(root)
+    concepts = sorted({c for _, cs in METRICS.values() for c in cs})
+    t = ds.dataset(out / "sec_facts.parquet").to_table(
+        columns=["cik", "concept", "unit", "start", "end", "val", "fy", "form", "filed"],
+        filter=(ds.field("concept").isin(concepts)) & (ds.field("form").isin(sorted(ANNUAL_FORMS))))
+    f = t.to_pandas()
+    end, start = pd.to_datetime(f["end"], errors="coerce"), pd.to_datetime(f["start"], errors="coerce")
+    days = (end - start).dt.days
+    rows = []
+    for metric, (kind, cs) in METRICS.items():
+        m = f[f["concept"].isin(cs)]
+        span = days.loc[m.index]
+        m = m[span.between(350, 380)] if kind == "D" else m[span.isna()]
+        if m.empty:
+            continue
+        pref = {c: i for i, c in enumerate(cs)}
+        m = m.assign(_p=m["concept"].map(pref)).sort_values(["cik", "end", "_p", "filed"])
+        m = m.groupby(["cik", "end"], as_index=False).first()  # preferred concept, first filing
+        rows.append(m.assign(metric=metric)[["cik", "metric", "end", "val", "unit", "concept", "form", "filed"]])
+    a = pd.concat(rows, ignore_index=True)
+    a.to_parquet(out / "sec_annual.parquet", index=False)
+    log(f"SEC annual: {len(a):,} company x metric x year rows, {a['cik'].nunique():,} companies")
+    return a
+
+
+def ticker_ciks(root: Path) -> dict[str, str]:
+    """Current ticker -> CIK from the submissions profiles (SEC lists tickers only for companies still trading)."""
+    co = pd.read_parquet(out_dir(root) / "sec_companies.parquet", columns=["cik", "tickers"])
+    out = {}
+    for cik, tickers in zip(co["cik"], co["tickers"]):
+        for t in (tickers or "").split(","):
+            if t:
+                out.setdefault(t.upper(), cik)
+    return out
