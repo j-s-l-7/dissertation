@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { exportUrl, getObs } from "@/lib/api";
 import { clip, correlation, fmt, monthEnd, pct, PRICE_KINDS, rebase, stats, toPoints } from "@/lib/stats";
 import { EMPTY_FILTER, matches, type SeriesFilter } from "@/lib/facets";
-import { type Meta, type ObsSeries, type SeriesMeta } from "@/lib/types";
+import { type Company, type Meta, type ObsSeries, type SeriesMeta } from "@/lib/types";
+import CompanyPicker from "./CompanyPicker";
 import LineChart, { type Line } from "./LineChart";
 import Seg from "./Seg";
 import SeriesFilters from "./SeriesFilters";
@@ -13,8 +14,9 @@ export type Pick = { code: string; slot: number };
 type Mode = "rebased" | "level";
 const RANGES: [string, number | null][] = [["1Y", 1], ["3Y", 3], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 
-export default function Explore({ meta, country, picks, toggle, onOpenCompanies }: {
+export default function Explore({ meta, country, picks, toggle, onOpenCompanies, extra, onAddCompany }: {
   meta: Meta; country: string | null; picks: Pick[]; toggle: (code: string) => void; onOpenCompanies: () => void;
+  extra: Record<string, SeriesMeta>; onAddCompany: (c: Company) => void;
 }) {
   const [f, setF] = useState<SeriesFilter>(EMPTY_FILTER);
   const [q, setQ] = useState("");
@@ -26,7 +28,7 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies 
   const [cache, setCache] = useState<Record<string, ObsSeries>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const byCode = useMemo(() => new Map(meta.series.map((s) => [s.code, s])), [meta]);
+  const byCode = useMemo(() => new Map([...meta.series, ...Object.values(extra)].map((s) => [s.code, s])), [meta, extra]);
   const rank = useMemo(() => new Map(meta.countries.map((c) => [c.iso3, c.rank])), [meta]);
 
   const list = useMemo(() => {
@@ -93,6 +95,7 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies 
       <section className="rounded-lg border border-line bg-surface p-3">
         <div className="grid gap-2">
           <SeriesFilters meta={meta} country={country} f={f} setF={setF} q={q} setQ={setQ} onOpenCompanies={onOpenCompanies} />
+          <CompanyPicker onAdd={onAddCompany} disabled={picks.length >= 8} />
           <p className="text-[12px] text-muted">{list.length} series{country ? ` in ${country}` : ""} · {picks.length}/8 selected</p>
         </div>
         <ul className="mt-2 max-h-[600px] overflow-auto">

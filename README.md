@@ -31,6 +31,7 @@ Other commands:
 ../venv/bin/python -m country_data equity prices           # full daily price history per company (hours; resumable)
 ../venv/bin/python -m country_data equity sectors          # sector and industry per company
 ../venv/bin/python -m country_data equity classify         # security type, listing type, size (offline, seconds)
+../venv/bin/python -m country_data equity build            # company stats, monthly panels, market x sector, coverage
 ../venv/bin/python -m unittest discover -s tests -t .      # offline tests
 ```
 
@@ -139,17 +140,34 @@ These are heuristics. ISIN country prefixes from official exchange lists would s
   - Access routes; capital and distance to New Delhi.
   - Latest values with a one-year change (click a row to plot it).
   - Leader timeline, Wikipedia politics text as of each date, and geography text.
+The tabs follow what you do with the data:
+
+- **Compare:** up to 8 series and companies on one chart (rebased or levels, local currency or INR), with
+  CAGR, volatility, drawdown, correlations, a table view and CSV export. "Add a company" searches the
+  company universe.
+- **Screen companies:**
+  - Category filters: market, exchange, sector › industry, security type, listing type, size and price data
+    quality.
+  - Metric filters (min–max): 1-year and 5-year return, volatility, worst drawdown, traded value, dividend
+    yield, market cap and the year price history starts.
+  - Flagged price histories are hidden by default.
+  - Click a company for its chart and "Add to Compare".
+- **Markets:**
+  - A market × sector heatmap of median or equal-weight returns over 1, 3, 5 or 10 years, in INR or local
+    currency.
+  - It is built bottom-up from today's primary common stocks, so it is survivor-biased. Use the official
+    indices as the benchmark.
+  - Click a cell for its index.
+- **Country profile, Coverage** (companies and price history per market) **and Data quality.**
+
+The browser never loads raw panels. `equity build` precomputes per-company stats, monthly panels and the
+market × sector table, and recomputes only symbols whose price file changed.
+
 - **Filters (all stages and layers):**
   - stage and layer; domain › category › subcategory; sector; government level
   - region and sub-region, frequency, source, instrument, licence
   - history start ("starts by 1950"), quality flags
   - Each option shows its count under the other active filters. Stage 9 opens the Companies tab.
-- **Companies:**
-  - Filters for market, exchange, sector › industry, security type, listing type and size, plus search.
-    Defaults to primary common stock.
-  - Sort by market cap, name or first trade.
-  - Click a company for its price chart (adjusted or price, local or INR, log) with CAGR, volatility and
-    drawdown.
 - **Data quality:** every series with its source, licence and checks (non-positive values, staleness, gaps).
 
 INR conversion goes back well before Yahoo's Dec 2003 start. It splices three FX sources:
@@ -199,6 +217,12 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
   - GBp, ZAc and ILA are converted to GBP, ZAR and ILS.
   - Sector is missing for about 1,150 LSE rows, mostly `0XXX.L` cross-listings.
   - Not on Yahoo: Abu Dhabi (ADX), Hanoi (HNX).
+  - Yahoo throttles by IP. On 2026-12-02, three parallel workers (`equity prices --workers 3`) were 5× faster for
+    the first ~15 minutes, then drew heavier throttling than one worker (about 35 against 115 companies a
+    minute). Use one worker for long runs.
+  - Price histories are flagged, not edited, when they have a >50% daily move that reverts within 5 days (bad
+    tick or unadjusted split), mostly zero volume, or stale prices. Flagged companies stay in the stats but are
+    left out of the Markets aggregates.
   - India is not loaded yet; it comes from the Scraper lake.
 - **Gaps:**
   - No free policy rate or yields for Taiwan or Singapore.

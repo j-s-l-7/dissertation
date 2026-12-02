@@ -1,28 +1,44 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getCompanies, getCompanyFacets, getCompanyPrices } from "@/lib/api";
+import { getCompanies, getCompanyFacets, getCompanyPrices, type Ranges } from "@/lib/api";
 import { clip, fmt, pct, rebase, stats, type Pt } from "@/lib/stats";
 import type { Company, CompanyFacets, CompanyPrices, FacetValue, Meta } from "@/lib/types";
 import LineChart from "./LineChart";
 import Seg from "./Seg";
 
-type Field = "iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size";
+type Field = "iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality";
 type Filters = Record<Field, string>;
-const EMPTY: Filters = { iso3: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "" };
+const EMPTY: Filters = { iso3: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "", quality: "" };
 // The real investable universe: primary listings of common stock. Both chips can be removed.
 const DEFAULT: Filters = { ...EMPTY, security_type: "Common", listing_type: "primary" };
 const CHILDREN: Partial<Record<Field, Field[]>> = { iso3: ["exchange"], sector: ["industry"] };
 const LABELS: Record<Field, string> = {
   iso3: "Market", exchange: "Exchange", sector: "Sector", industry: "Industry", security_type: "Security type",
-  listing_type: "Listing", size: "Size (USD market cap)",
+  listing_type: "Listing", size: "Size (USD market cap)", quality: "Price data quality",
 };
-const SORTS: [string, string][] = [["market_cap_usd", "Market cap"], ["name", "Name"], ["first_trade_date", "First trade"], ["symbol", "Symbol"]];
+/** Metric filters: API field, label, multiplier from the typed number to the stored value. */
+const METRICS: [string, string, number][] = [
+  ["ret_1y", "1-year return, %", 0.01],
+  ["ret_5y", "5-year return, % a year", 0.01],
+  ["vol_1y", "Volatility (1y), %", 0.01],
+  ["max_drawdown", "Worst drawdown, % (e.g. -50)", 0.01],
+  ["traded_value_3m_usd", "Traded per day, USD m", 1e6],
+  ["div_yield_ttm", "Dividend yield, %", 0.01],
+  ["market_cap_usd", "Market cap, USD bn", 1e9],
+  ["first_year", "Price history from (year)", 1],
+];
+const SORTS: [string, string][] = [
+  ["market_cap_usd", "Market cap"], ["ret_1y", "1-year return"], ["ret_5y", "5-year return"], ["ret_10y", "10-year return"],
+  ["vol_1y", "Volatility"], ["max_drawdown", "Worst drawdown"], ["traded_value_3m_usd", "Traded value"],
+  ["div_yield_ttm", "Dividend yield"], ["first_year", "History start"], ["name", "Name"], ["symbol", "Symbol"],
+];
 const RANGES: [string, number | null][] = [["1Y", 1], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 const PAGE = 100;
 const SELECT = "w-full rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]";
+const INPUT = "w-full min-w-0 rounded-md border border-line bg-surface px-1.5 py-1 text-[12.5px] num";
 
-function usd(v: number | null): string {
+function usd(v: number | null | undefined): string {
   if (v == null) return "—";
   if (v >= 1e12) return `$${(v / 1e12).toFixed(2)} tn`;
   if (v >= 1e9) return `$${(v / 1e9).toFixed(1)} bn`;
@@ -30,15 +46,24 @@ function usd(v: number | null): string {
   return `$${(v / 1e3).toFixed(0)} k`;
 }
 
-const asArrays = (f: Filters, q: string) => ({
-  ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ? [v] : []])),
-  q: q.trim() ? [q.trim()] : [],
-});
+function toRanges(raw: Record<string, [string, string]>): Ranges {
+  const out: Ranges = {};
+  for (const [k, , mult] of METRICS) {
+    const [lo, hi] = raw[k] ?? ["", ""];
+    const n = (s: string) => (s.trim() === "" || Number.isNaN(+s) ? null : +s * mult);
+    if (n(lo) != null || n(hi) != null) out[k] = [n(lo), n(hi)];
+  }
+  return out;
+}
 
-export default function Companies({ meta, country }: { meta: Meta; country: string | null }) {
+export default function Companies({ meta, country, onCompare }: {
+  meta: Meta; country: string | null; onCompare: (c: Company) => void;
+}) {
   const [f, setF] = useState<Filters>({ ...DEFAULT, iso3: country ?? "" });
   const [q, setQ] = useState("");
-  const [debounced, setDebounced] = useState("");
+  const [rng, setRng] = useState<Record<string, [string, string]>>({});
+  const [debounced, setDebounced] = useState<{ q: string; r: Ranges }>({ q: "", r: {} });
+  const [hideFlagged, setHideFlagged] = useState(true);
   const [sort, setSort] = useState("market_cap_usd");
   const [desc, setDesc] = useState(true);
   const [offset, setOffset] = useState(0);
@@ -55,17 +80,28 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
 
   const countryName = useMemo(() => new Map(meta.countries.map((c) => [c.iso3, c.name])), [meta]);
 
-  // the sidebar country sets the Market filter; Viewer remounts this tab (key) when it changes
-  useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
+  // the sidebar country sets the Market filter; Viewer remounts this tab (key) when it changes.
+  // Typing in search or metric boxes waits 300 ms before asking the API.
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced({ q, r: toRanges(rng) }), 300);
+    return () => clearTimeout(t);
+  }, [q, rng]);
+
+  const query = useMemo(() => {
+    const out: Record<string, string[]> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v ? [v] : []]));
+    // flagged price histories (spike-and-revert, mostly zero volume, stale) stay out unless asked for
+    if (hideFlagged && !f.quality) out.quality = ["Clean", "No prices yet"];
+    if (debounced.q.trim()) out.q = [debounced.q.trim()];
+    return out;
+  }, [f, hideFlagged, debounced.q]);
 
   useEffect(() => {
     let live = true;
-    const fa = asArrays(f, debounced);
-    Promise.all([getCompanyFacets(fa), getCompanies(fa, sort, desc, PAGE, offset)])
+    Promise.all([getCompanyFacets(query, debounced.r), getCompanies(query, sort, desc, PAGE, offset, debounced.r)])
       .then(([fc, page]) => { if (live) { setFacets(fc); setRows(page); setError(null); } })
       .catch((e: Error) => live && setError(e.message));
     return () => { live = false; };
-  }, [f, debounced, sort, desc, offset]);
+  }, [query, debounced.r, sort, desc, offset]);
 
   const priceKey = sel?.has_prices ? `${sel.symbol}|${inr}` : null;
   useEffect(() => {
@@ -82,6 +118,14 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
     const next = { ...f, [k]: v };
     for (const c of CHILDREN[k] ?? []) next[c] = "";
     setF(next);
+    setOffset(0);
+  };
+  const setMetric = (k: string, i: 0 | 1, v: string) => {
+    setRng((cur) => {
+      const pair: [string, string] = [...(cur[k] ?? ["", ""])] as [string, string];
+      pair[i] = v;
+      return { ...cur, [k]: pair };
+    });
     setOffset(0);
   };
 
@@ -123,6 +167,12 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
   };
 
   const active = (Object.keys(EMPTY) as Field[]).filter((k) => f[k]);
+  const activeMetrics = Object.keys(toRanges(rng));
+  const qualityNote = (c: Company) => [
+    c.spikes ? `${c.spikes} spike${c.spikes > 1 ? "s" : ""} that reverted within a week` : "",
+    c.zero_volume_share != null && c.zero_volume_share > 0.5 ? `${Math.round(c.zero_volume_share * 100)}% zero-volume days (3y)` : "",
+    c.quality === "Flagged" && !c.spikes && !(c.zero_volume_share != null && c.zero_volume_share > 0.5) ? "stale prices" : "",
+  ].filter(Boolean).join("; ");
 
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[300px_1fr]">
@@ -133,6 +183,25 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
             {facet(k)}
           </label>
         ))}
+        <label className="flex items-center gap-2 text-[12.5px]">
+          <input type="checkbox" checked={hideFlagged} onChange={(e) => { setHideFlagged(e.target.checked); setOffset(0); }} />
+          Hide flagged price histories
+        </label>
+        <details className="border-t border-line pt-2" open={activeMetrics.length > 0}>
+          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted">Metric filters (min – max)</summary>
+          <div className="mt-2 grid gap-1.5">
+            {METRICS.map(([k, label]) => (
+              <div key={k} className="grid grid-cols-[1fr_64px_64px] items-center gap-1">
+                <span className="text-[11.5px] text-muted">{label}</span>
+                <input inputMode="decimal" aria-label={`${label} minimum`} placeholder="min" value={rng[k]?.[0] ?? ""} onChange={(e) => setMetric(k, 0, e.target.value)} className={INPUT} />
+                <input inputMode="decimal" aria-label={`${label} maximum`} placeholder="max" value={rng[k]?.[1] ?? ""} onChange={(e) => setMetric(k, 1, e.target.value)} className={INPUT} />
+              </div>
+            ))}
+            {activeMetrics.length > 0 && (
+              <button onClick={() => setRng({})} className="justify-self-start text-[11.5px] text-brand hover:underline">Clear metric filters</button>
+            )}
+          </div>
+        </details>
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} placeholder="Search symbol or name"
           className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]" />
         {active.length > 0 && (
@@ -147,9 +216,9 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
           </div>
         )}
         <p className="text-[11.5px] leading-snug text-muted">
-          Universe: Yahoo screener, today&apos;s listed companies only (survivorship bias: delisted firms are missing). Listing
-          type and security type come from rules; hover a row&apos;s listing to see which rule decided it. India comes from
-          the Scraper lake (not loaded here yet).
+          Universe: Yahoo screener, today&apos;s listed companies only (survivorship bias: delisted firms are missing).
+          Metrics come from the stored daily prices (adjusted for dividends and splits) and appear once a market&apos;s
+          prices are fetched and built. India comes from the Scraper lake (not loaded here yet).
         </p>
       </section>
 
@@ -164,12 +233,20 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
               <span className="text-[12.5px] text-muted">
                 {sel.exchange_name ?? sel.exchange} · {sel.currency} · {sel.sector} › {sel.industry} · {sel.security_type} · {sel.size} {usd(sel.market_cap_usd)}
               </span>
-              <button onClick={() => setSel(null)} className="ml-auto text-[12.5px] text-muted hover:text-ink">Close ×</button>
+              <span className="ml-auto flex gap-3">
+                {sel.has_prices && (
+                  <button onClick={() => onCompare(sel)} className="text-[12.5px] font-semibold text-brand hover:underline">Add to Compare →</button>
+                )}
+                <button onClick={() => setSel(null)} className="text-[12.5px] text-muted hover:text-ink">Close ×</button>
+              </span>
             </div>
             {sel.listing_type === "secondary" && (
               <p className="mb-2 text-[12.5px] text-muted">
                 Cross-listing ({sel.listing_rule}).{sel.primary_symbol && <> Primary: <button className="font-mono text-brand hover:underline" onClick={() => { setQ(sel.primary_symbol!); setF(EMPTY); setOffset(0); }}>{sel.primary_symbol}</button></>}
               </p>
+            )}
+            {sel.quality === "Flagged" && (
+              <p className="mb-2 rounded-md bg-surface-2 px-3 py-1.5 text-[12.5px] text-warn">⚠ Flagged price history: {qualityNote(sel)}. Values are shown as stored, not corrected.</p>
             )}
             {!sel.has_prices ? (
               <div className="grid h-[200px] place-items-center text-muted">Prices not fetched yet; the download is still running.</div>
@@ -222,33 +299,48 @@ export default function Companies({ meta, country }: { meta: Meta; country: stri
             <thead className="text-left text-muted">
               <tr className="border-b border-line">
                 <th className="py-1.5 pr-3 font-semibold">Company</th><th className="pr-3 font-semibold">Market</th>
-                <th className="pr-3 font-semibold">Sector › industry</th><th className="pr-3 font-semibold">Type</th>
-                <th className="pr-3 font-semibold">Listing</th><th className="pr-3 text-right font-semibold">Mkt cap (USD)</th>
-                <th className="pr-3 font-semibold">Size</th><th className="pr-3 font-semibold">First trade</th><th className="font-semibold">Prices</th>
+                <th className="pr-3 font-semibold">Sector › industry</th><th className="pr-3 font-semibold">Type · listing</th>
+                <th className="pr-3 text-right font-semibold">Mkt cap</th><th className="pr-3 text-right font-semibold">1Y</th>
+                <th className="pr-3 text-right font-semibold">5Y p.a.</th><th className="pr-3 text-right font-semibold">Vol 1Y</th>
+                <th className="pr-3 text-right font-semibold">Worst DD</th><th className="pr-3 text-right font-semibold">Traded/day</th>
+                <th className="pr-3 text-right font-semibold">Div yld</th><th className="pr-3 font-semibold">From</th>
+                <th className="font-semibold">Prices</th>
               </tr>
             </thead>
             <tbody>
               {rows?.rows.map((c) => (
                 <tr key={c.symbol} onClick={() => setSel(c)}
                   className={`cursor-pointer border-b border-line hover:bg-surface-2 ${sel?.symbol === c.symbol ? "bg-surface-2" : ""}`}>
-                  <td className="max-w-[260px] py-1.5 pr-3">
+                  <td className="max-w-[240px] py-1.5 pr-3">
                     <span className="block truncate">{c.name ?? "—"}</span>
                     <span className="font-mono text-[11px] text-muted">{c.symbol}</span>
                   </td>
-                  <td className="pr-3 text-muted">{c.iso3} · {c.exchange_name ?? c.exchange}</td>
-                  <td className="max-w-[240px] truncate pr-3">{c.sector}<span className="text-muted"> › {c.industry}</span></td>
-                  <td className="pr-3">{c.security_type}</td>
+                  <td className="pr-3 text-muted">{c.iso3}</td>
+                  <td className="max-w-[200px] truncate pr-3">{c.sector}<span className="text-muted"> › {c.industry}</span></td>
                   <td className="pr-3" title={c.listing_rule ?? ""}>
-                    {c.listing_type === "primary" ? "Primary" : <span className="text-muted">Secondary{c.primary_symbol ? ` → ${c.primary_symbol}` : ""}</span>}
+                    {c.security_type}{c.listing_type === "secondary" && <span className="text-muted"> · secondary{c.primary_symbol ? ` → ${c.primary_symbol}` : ""}</span>}
                   </td>
                   <td className="num pr-3 text-right">{usd(c.market_cap_usd)}</td>
-                  <td className="pr-3 text-muted">{c.size.replace(" cap", "")}</td>
-                  <td className="num pr-3 text-muted">{c.first_trade_date ?? "—"}</td>
-                  <td className={c.has_prices ? "text-brand" : "text-muted"}>{c.has_prices ? "✓" : "pending"}</td>
+                  <td className="num pr-3 text-right">{pct(c.ret_1y)}</td>
+                  <td className="num pr-3 text-right">{pct(c.ret_5y)}</td>
+                  <td className="num pr-3 text-right">{pct(c.vol_1y)}</td>
+                  <td className="num pr-3 text-right">{pct(c.max_drawdown)}</td>
+                  <td className="num pr-3 text-right">{usd(c.traded_value_3m_usd)}</td>
+                  <td className="num pr-3 text-right">{pct(c.div_yield_ttm)}</td>
+                  <td className="num pr-3 text-muted">{c.first_year ?? "—"}</td>
+                  <td className="whitespace-nowrap" title={c.quality === "Flagged" ? qualityNote(c) : undefined}>
+                    {c.quality === "Clean" ? <span className="text-brand">✓</span>
+                      : c.quality === "Flagged" ? <span className="text-warn">⚠ flagged</span>
+                      : <span className="text-muted">{c.has_prices ? "not built" : "pending"}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <p className="mt-1 text-[11.5px] text-muted">
+            Returns use the adjusted close in local currency; 5Y is annualised. Traded/day is the median of close × volume
+            over 3 months, in USD. Worst DD is the largest peak-to-trough fall over the whole history.
+          </p>
         </div>
       </section>
     </div>

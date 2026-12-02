@@ -2,15 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getMeta } from "@/lib/api";
-import type { Meta } from "@/lib/types";
+import type { Company, Meta, SeriesMeta } from "@/lib/types";
 import { Logo } from "@/components/Logo";
 import Companies from "./Companies";
+import { companyAsSeries } from "./CompanyPicker";
+import Coverage from "./Coverage";
+import Markets from "./Markets";
 import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
 import QualityTable from "./QualityTable";
 import { AccessTag } from "./AccessTag";
 
-type Tab = "explore" | "companies" | "profile" | "quality";
+// Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality.
+type Tab = "compare" | "screen" | "markets" | "profile" | "coverage" | "quality";
+const TAB_LABEL: Record<Tab, string> = {
+  compare: "Compare", screen: "Screen companies", markets: "Markets", profile: "Country profile",
+  coverage: "Coverage", quality: "Data quality",
+};
 const DEFAULT_PICKS: Pick[] = [
   { code: "USA.IDX.SPX", slot: 0 },
   { code: "IND.IDX.NIFTY", slot: 1 },
@@ -20,8 +28,9 @@ export default function Viewer() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [country, setCountry] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("explore");
+  const [tab, setTab] = useState<Tab>("compare");
   const [picks, setPicks] = useState<Pick[]>(DEFAULT_PICKS);
+  const [eqMeta, setEqMeta] = useState<Record<string, SeriesMeta>>({});
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
@@ -37,6 +46,18 @@ export default function Viewer() {
       return [...cur, { code, slot }];
     });
   }, []);
+
+  /** Put a company on the Compare chart (kept selected if it already is). */
+  const addCompany = useCallback((c: Company) => {
+    const s = companyAsSeries(c);
+    setEqMeta((cur) => ({ ...cur, [s.code]: s }));
+    setPicks((cur) => {
+      if (cur.some((p) => p.code === s.code) || cur.length >= 8) return cur;
+      const used = new Set(cur.map((p) => p.slot));
+      return [...cur, { code: s.code, slot: [0, 1, 2, 3, 4, 5, 6, 7].find((x) => !used.has(x))! }];
+    });
+  }, []);
+  const openScreen = useCallback((iso3: string) => { setCountry(iso3); setTab("screen"); }, []);
 
   const summary = useMemo(() => {
     if (!meta) return "";
@@ -106,18 +127,20 @@ export default function Viewer() {
 
       <main className="min-w-0 px-5 pb-10 pt-3">
         <nav className="mb-4 flex gap-1 border-b border-line" role="tablist">
-          {(["explore", "companies", "profile", "quality"] as Tab[]).map((t) => (
+          {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={`-mb-px border-b-2 px-3 py-2 text-[13.5px] ${tab === t ? "border-brand font-semibold text-ink" : "border-transparent text-muted hover:text-ink"}`}>
-              {t === "explore" ? "Explore series" : t === "companies" ? `Companies${selected ? ` · ${selected.name}` : ""}` : t === "profile" ? `Country profile${selected ? ` · ${selected.name}` : ""}` : "Data quality"}
+              {TAB_LABEL[t]}{(t === "screen" || t === "profile") && selected ? ` · ${selected.name}` : ""}
             </button>
           ))}
         </nav>
-        {tab === "explore" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("companies")} />}
-        {tab === "companies" && <Companies key={country ?? "all"} meta={meta} country={country} />}
+        {tab === "compare" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("screen")} extra={eqMeta} onAddCompany={addCompany} />}
+        {tab === "screen" && <Companies key={country ?? "all"} meta={meta} country={country} onCompare={(c) => { addCompany(c); setTab("compare"); }} />}
+        {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} />}
+        {tab === "coverage" && <Coverage meta={meta} onOpenScreen={openScreen} />}
         {tab === "profile" && (
           <CountryProfile key={country ?? "none"} meta={meta} country={country}
-            onPlot={(code) => { if (!picks.some((p) => p.code === code)) toggle(code); setTab("explore"); }} />
+            onPlot={(code) => { if (!picks.some((p) => p.code === code)) toggle(code); setTab("compare"); }} />
         )}
         {tab === "quality" && <QualityTable meta={meta} country={country} />}
       </main>
