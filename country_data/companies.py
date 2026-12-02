@@ -7,7 +7,9 @@ import pandas as pd
 
 from .equity import equity_dir, price_path
 
-FACETS = ("iso3", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality")
+FACETS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality",
+          "source")
+TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y")
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
            "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year")
@@ -15,7 +17,8 @@ SIZE_ORDER = ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nan
 COLUMNS = ["symbol", "name", "iso3", "exchange", "exchange_name", "currency", "sector", "industry",
            "security_type", "listing_type", "primary_symbol", "listing_rule", "size", "market_cap_usd",
            "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "jumps_50", "zero_volume_share",
-           "last_date", *[m for m in METRICS if m != "market_cap_usd"]]
+           "last_date", "status", "exit_date", "source", "adjustment",
+           *[m for m in METRICS if m != "market_cap_usd"]]
 
 
 class Companies:
@@ -26,6 +29,12 @@ class Companies:
         if len(u) and (d / "classification.parquet").exists():
             c = pd.read_parquet(d / "classification.parquet").drop(columns=["iso3", "exchange"])
             u = u.merge(c, on="symbol", how="left")
+        if len(u):
+            u = u.assign(status="Listed", source="Yahoo", adjustment="Yahoo adjusted close", adjusted=True)
+            from .delisted import load
+            x = load(self.root)
+            if len(x):  # delisted companies from the exchange sources (survivorship fix)
+                u = pd.concat([u, x], ignore_index=True)
         sp = d / "company_stats.parquet"
         if len(u) and sp.exists():
             st = pd.read_parquet(sp).drop(columns=["iso3", "built_from_mtime", "stats_version"], errors="ignore")
@@ -35,6 +44,14 @@ class Companies:
         # data quality: clean, flagged (spike-and-revert, mostly zero volume, stale) or not fetched yet
         qf = u["quality_flag"] if "quality_flag" in u else pd.Series(pd.NA, index=u.index)
         u["quality"] = qf.map({True: "Flagged", False: "Clean"}).fillna("No prices yet")
+        raw = ~u["adjusted"].fillna(True).astype(bool)
+        u.loc[raw & (u["quality"] != "No prices yet"), "quality"] = "Unadjusted"
+        # a delisted company's trailing returns are the years before its exit: blank them so they don't sort
+        # beside today's returns (full-history return, volatility and drawdown stay)
+        gone = u["status"] == "Delisted"
+        for col in TRAILING:
+            if col in u:
+                u.loc[gone, col] = float("nan")
         for col, default in [("sector", "Unclassified"), ("industry", "Unclassified"), ("security_type", "Common"),
                              ("listing_type", "primary"), ("size", "Unknown size")]:
             if col not in u:
@@ -71,7 +88,7 @@ class Companies:
             df = df.sort_values(sort, ascending=not desc, na_position="last")
         rows = df.iloc[offset:offset + limit].copy()
         rows["has_prices"] = [price_path(self.root, i, s).exists() for i, s in zip(rows["iso3"], rows["symbol"])]
-        for col in ("first_trade_date", "last_date", "first_date"):  # dates -> ISO text for JSON
+        for col in ("first_trade_date", "last_date", "first_date", "exit_date"):  # dates -> ISO text for JSON
             if col in rows:
                 rows[col] = rows[col].astype(str).replace({"None": None, "NaT": None, "nan": None})
         return {"total": int(len(df)), "rows": rows.to_dict("records")}

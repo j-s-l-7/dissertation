@@ -11,6 +11,7 @@
   python -m country_data equity status                     companies and price files per market
   python -m country_data equity sectors                    sector and industry per company (Yahoo screener)
   python -m country_data equity classify                   security type, listing type, size (offline rules)
+  python -m country_data equity delisted                   delisted companies from exchange files (survivorship)
   python -m country_data equity build                      company stats, monthly panels, country x sector, coverage
   python -m country_data verify [--workers 6] [--external] data checks in parallel local processes (no Yahoo calls)
   python -m country_data exchange b3 [--years 1986 2026]  Brazil B3 daily files, all stocks incl. delisted
@@ -247,6 +248,12 @@ def cmd_equity(args) -> int:
         print(classify.summary(c).to_string(index=False))
         print(f"\ntotal {len(c)}; primary common stock "
               f"{int(((c.listing_type == 'primary') & (c.security_type == 'Common')).sum())}")
+    elif args.action == "delisted":
+        from . import delisted
+        log = lambda m: print(m, flush=True)
+        delisted.check(args.data_dir, log=log)
+        df = delisted.build(args.data_dir, log=log)
+        print(f"\n{len(df)} delisted companies from exchange sources ({int(df['adjusted'].sum())} adjusted)")
     elif args.action == "build":
         from . import equity_build
         out = equity_build.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
@@ -307,7 +314,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
     e = sub.add_parser("equity")
-    e.add_argument("action", choices=["universe", "prices", "status", "sectors", "classify", "build"])
+    e.add_argument("action", choices=["universe", "prices", "status", "sectors", "classify", "delisted", "build"])
     e.add_argument("--country", nargs="+")
     e.add_argument("--batch", type=int, default=50)
     e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")

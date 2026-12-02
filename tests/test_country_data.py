@@ -310,11 +310,58 @@ class BuildTest(unittest.TestCase):
                           "ret_local": [None, 0.10, None, -0.02], "ret_inr": [None, 0.1, None, -0.02]}).to_parquet(mdir / "GBR.parquet")
             stats = pd.DataFrame({"symbol": ["A", "B"], "quality_flag": [False, False]})
             cls = pd.DataFrame({"symbol": ["A", "B"], "listing_type": "primary", "security_type": "Common",
-                                "sector": "Energy", "market_cap_usd": [1e12, 1e6]})
+                                "sector": "Energy", "market_cap_usd": [1e12, 1e6], "status": "Listed",
+                                "adjusted": True})
             a = equity_build.country_sector(Path(d), stats, cls)
             b = equity_build.country_sector(Path(d), stats, cls.assign(market_cap_usd=[1e6, 1e12]))
             pd.testing.assert_frame_equal(a, b)
-            self.assertAlmostEqual(a["ew_ret_local"].iat[0], 0.04)
+            self.assertAlmostEqual(a.loc[a["sector"] == "Energy", "ew_ret_local"].iat[0], 0.04)
+
+    def test_delisted_count_only_in_the_all_with_delisted_row_and_raw_prices_nowhere(self):
+        from country_data import equity_build
+        with tempfile.TemporaryDirectory() as d:
+            mdir = Path(d) / "curated" / "equity" / "monthly"
+            mdir.mkdir(parents=True)
+            months = pd.to_datetime(["2024-01-31", "2024-02-29"])
+            pd.DataFrame({"symbol": ["A", "A", "G", "G", "R", "R"], "month": list(months) * 3,
+                          "ret_local": [None, 0.10, None, -0.50, None, 5.0],
+                          "ret_inr": [None, 0.1, None, -0.5, None, 5.0]}).to_parquet(mdir / "TWN.parquet")
+            stats = pd.DataFrame({"symbol": ["A", "G", "R"], "quality_flag": [False, False, False]})
+            cls = pd.DataFrame({"symbol": ["A", "G", "R"], "listing_type": "primary", "security_type": "Common",
+                                "sector": ["Energy", "Unclassified", "Unclassified"],
+                                "status": ["Listed", "Delisted", "Delisted"], "adjusted": [True, True, False]})
+            cs = equity_build.country_sector(Path(d), stats, cls).set_index("sector")
+            self.assertAlmostEqual(cs.at[equity_build.ALL_WITH_DELISTED, "ew_ret_local"], -0.20)  # A and G, not R
+            self.assertAlmostEqual(cs.at[equity_build.ALL_LISTED, "ew_ret_local"], 0.10)
+            self.assertNotIn("Unclassified", cs.index)
+
+    def test_placeholder_prices_before_listing_are_trimmed(self):
+        from country_data.equity_build import trim_placeholder, extreme_months
+        p = pd.DataFrame({"date": pd.date_range("2007-10-01", periods=5).astype(str),
+                          "adj_close": [0.005, 0.005, 66.0, 67.0, 70.0], "volume": [0, 0, 100, 5, 9]})
+        self.assertEqual(trim_placeholder(p)["adj_close"].tolist(), [66.0, 67.0, 70.0])
+        old = p.assign(adj_close=[60.0, 60.0, 66.0, 67.0, 70.0])  # old data without volume is kept
+        self.assertEqual(len(trim_placeholder(old)), 5)
+        s = pd.Series([1.0, 1.0, 20.0], index=pd.to_datetime(["2020-01-31", "2020-02-28", "2020-03-31"]))
+        self.assertEqual(extreme_months(s), 1)
+        self.assertEqual(extreme_months(pd.Series([10.0, 0.5], index=s.index[:2])), 0)  # a collapse is not flagged
+
+
+class DelistedTest(unittest.TestCase):
+    def test_chain_takes_dividends_out_of_the_price_jump(self):
+        from country_data.delisted import chain
+        # day 2 goes ex-dividend: previous close 10, reference 9 (1.0 paid), close 9.0 = no change in value
+        adj = chain([10.0, 9.0, 9.9], [float("nan"), 9.0, 9.0])
+        self.assertAlmostEqual(adj[-1], 9.9)
+        self.assertAlmostEqual(adj[1] / adj[0], 1.0)
+        self.assertAlmostEqual(adj[2] / adj[1], 1.1)
+
+    def test_currencies_and_dates(self):
+        from country_data.delisted import chn_currency, _roc, b3_pick
+        self.assertEqual([chn_currency(c) for c in ("sh.600001", "sh.900901", "sz.200011")], ["CNY", "USD", "HKD"])
+        self.assertEqual(_roc("094/07/05"), "2005-07-05")
+        gone = pd.DataFrame({"codneg": ["ABCD3", "ABCD4", "WXYZ4", "WXYZ11"], "days": [10, 500, 50, 300]})
+        self.assertEqual(sorted(b3_pick(gone)["codneg"]), ["ABCD3", "WXYZ11"])  # the common line wins when it exists
 
     def test_incremental_rebuild_only_touches_changed_files(self):
         import os
@@ -323,7 +370,7 @@ class BuildTest(unittest.TestCase):
             root = Path(d)
             for s in ("A.L", "B.L"):
                 equity._write(equity.price_path(root, "GBR", s), _price_frame(s, [1.0 + i / 100 for i in range(300)]))
-            u = pd.DataFrame({"symbol": ["A.L", "B.L"], "currency": "GBP"})
+            u = pd.DataFrame({"symbol": ["A.L", "B.L"], "currency": "GBP", "listed": True})
             empty = pd.DataFrame(columns=["symbol", "iso3", "built_from_mtime"])
             job = lambda old: (str(root), "GBR", u, old, {"GBP": 1.3}, date(2021, 3, 1))
             stats, panel = equity_build._country(job(empty))

@@ -132,7 +132,8 @@ def export(codes: str = Query(...), inr: bool = False):
                     headers={"Content-Disposition": 'attachment; filename="series.csv"'})
 
 
-FILTERS = ("iso3", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality")
+FILTERS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality",
+           "source")
 
 
 def _filters(**kw) -> dict[str, list[str]]:
@@ -141,18 +142,20 @@ def _filters(**kw) -> dict[str, list[str]]:
 
 @app.get("/api/companies")
 def company_list(iso3: str = "", exchange: str = "", sector: str = "", industry: str = "", security_type: str = "",
-                 listing_type: str = "", size: str = "", quality: str = "", q: str = "", ranges: str = "",
-                 sort: str = "market_cap_usd", desc: bool = True, limit: int = Query(100, le=500), offset: int = 0):
+                 listing_type: str = "", size: str = "", quality: str = "", status: str = "", source: str = "",
+                 q: str = "", ranges: str = "", sort: str = "market_cap_usd", desc: bool = True,
+                 limit: int = Query(100, le=500), offset: int = 0):
     f = _filters(iso3=iso3, exchange=exchange, sector=sector, industry=industry, security_type=security_type,
-                 listing_type=listing_type, size=size, quality=quality)
+                 listing_type=listing_type, size=size, quality=quality, status=status, source=source)
     return JSONResponse(_clean(companies().page(f, q, sort, desc, limit, offset, parse_ranges(ranges))))
 
 
 @app.get("/api/companies/facets")
 def company_facets(iso3: str = "", exchange: str = "", sector: str = "", industry: str = "", security_type: str = "",
-                   listing_type: str = "", size: str = "", quality: str = "", q: str = "", ranges: str = ""):
+                   listing_type: str = "", size: str = "", quality: str = "", status: str = "", source: str = "",
+                   q: str = "", ranges: str = ""):
     f = _filters(iso3=iso3, exchange=exchange, sector=sector, industry=industry, security_type=security_type,
-                 listing_type=listing_type, size=size, quality=quality)
+                 listing_type=listing_type, size=size, quality=quality, status=status, source=source)
     return JSONResponse(_clean(companies().facets(f, q, parse_ranges(ranges))))
 
 

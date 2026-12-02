@@ -188,6 +188,51 @@ def twse_day(root: Path, d: date, session=None) -> pd.DataFrame:
     return df
 
 
+TWSE_EVENTS = {
+    # ex-rights / ex-dividend: close before the ex-date and the exchange's reference price for that day (2003+)
+    "TWT49U": {"first": 2003, "date": "資料日期", "code": "股票代號", "name": "股票名稱", "before": "除權息前收盤價",
+               "ref": "除權息參考價", "kind": "dividend or rights"},
+    # capital reductions: last close before the halt and the reference price on resumption (2011+)
+    "TWTAUU": {"first": 2011, "date": "恢復買賣日期", "code": "股票代號", "name": "名稱", "before": "停止買賣前收盤價格",
+               "ref": "恢復買賣參考價", "kind": "capital reduction"},
+}
+
+
+def _roc_date(s: str) -> str | None:
+    """'99年01月14日' or '099/01/14' (Republic of China calendar) -> '2010-01-14'."""
+    import re
+    m = re.fullmatch(r"\s*(\d{2,3})\D(\d{1,2})\D(\d{1,2})\D?\s*", str(s))
+    return f"{int(m[1]) + 1911}-{int(m[2]):02d}-{int(m[3]):02d}" if m else None
+
+
+def twse_events(root: Path, pause: float = 3.0, log=print) -> pd.DataFrame:
+    """TWSE corporate-action reference prices, one request per table and year, saved to exchange/TWN/events.parquet.
+    On an event date the day's return is close / reference price, not close / previous close."""
+    import time
+    rows = []
+    for table, spec in TWSE_EVENTS.items():
+        for year in range(spec["first"], date.today().year + 1):
+            r = requests.get(f"https://www.twse.com.tw/exchangeReport/{table}", headers=UA, timeout=90,
+                             params={"response": "json", "startDate": f"{year}0101", "endDate": f"{year}1231"})
+            j = r.json()
+            fields, data = j.get("fields") or [], j.get("data") or []
+            if j.get("stat") != "OK" or not fields:
+                log(f"TWSE {table} {year}: {j.get('stat')}")
+            for row in data:
+                x = dict(zip(fields, row))
+                rows.append({"table": table, "kind": spec["kind"], "date": _roc_date(x.get(spec["date"], "")),
+                             "code": str(x.get(spec["code"], "")).strip(), "name": x.get(spec["name"]),
+                             "close_before": pd.to_numeric(str(x.get(spec["before"], "")).replace(",", ""), errors="coerce"),
+                             "ref_price": pd.to_numeric(str(x.get(spec["ref"], "")).replace(",", ""), errors="coerce")})
+            log(f"TWSE {table} {year}: {len(data)} events")
+            time.sleep(pause)
+    df = pd.DataFrame(rows).dropna(subset=["date", "ref_price"])
+    out = exchange_dir(root, "TWN") / "events.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out, index=False)
+    return df
+
+
 def twse_delisted(root: Path) -> pd.DataFrame:
     r = requests.get(TWSE_DELISTED, headers=UA, timeout=90)
     df = pd.DataFrame(r.json())

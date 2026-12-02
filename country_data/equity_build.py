@@ -8,12 +8,18 @@
 Rules that keep the tables honest:
 - No look-ahead weights. There is no historical share count, so weighting history by today's market cap would
   use future information. Aggregates are equal-weight and median only.
-- Survivorship. Aggregates use today's listed companies only, so they overstate past returns. The official
+- Survivorship. Yahoo lists today's companies only. Delisted companies from the exchange sources (see delisted.py:
+  China, Taiwan adjusted; Brazil raw) are added, and each market gets two "All sectors" rows: with them and with
+  today's survivors only, so the bias is visible. Raw (unadjusted) prices never enter an aggregate. The official
   indices (stages 1-2) stay the benchmark.
 - Glitches are flagged, not edited. A daily move above 50% alone is not a glitch (small caps do that), but one
   that returns to within 20% of the prior price inside 5 trading days is (bad tick or unadjusted split;
   43% of a 2026-12-02 sample of big movers, mostly nano and micro caps). Mostly zero-volume trading and
   stale prices are flagged too. Flagged companies stay in the stats but are left out of the aggregates.
+- Placeholder prices. Yahoo sometimes carries a flat zero-volume price before a stock's first trade (3591.TW sat at
+  0.005 until it listed at 66 in October 2007). A leading zero-volume run is dropped when the first traded price is
+  more than 10x away from it. A month-end rise above 10x is then flagged (`extreme_months`); falls are not, because
+  real collapses look like that and leaving them out would bias the aggregates up.
 - Incremental: a symbol is recomputed only when its price file is newer than the stats row built from it.
 """
 from __future__ import annotations
@@ -33,7 +39,9 @@ JUMP = 0.5            # a daily adjusted move above 50% is flagged
 ZERO_VOL_SHARE = 0.5  # more than half of the last 3 years with zero volume is flagged
 STALE_DAYS = 10
 REVERT_DAYS, REVERT_BAND = 5, 0.2
-STATS_VERSION = 2  # bump when symbol_stats changes, so every row is recomputed
+STATS_VERSION = 3  # bump when symbol_stats changes, so every row is recomputed
+PLACEHOLDER_RATIO = 10.0  # leading zero-volume prices this far from the first trade are placeholders
+EXTREME_MONTH = 10.0      # a month-end adjusted close more than 10x the previous one is flagged
 YEARS = {"1y": 1, "3y": 3, "5y": 5, "10y": 10}
 
 
@@ -52,8 +60,29 @@ def spikes(adj: np.ndarray) -> int:
     return n
 
 
+def trim_placeholder(prices: pd.DataFrame) -> pd.DataFrame:
+    """Drop a leading run of zero-volume rows whose price is more than PLACEHOLDER_RATIO away from the first
+    traded price (Yahoo's pre-listing placeholder)."""
+    p = prices.sort_values("date").reset_index(drop=True)
+    vol = pd.to_numeric(p["volume"], errors="coerce").fillna(0).to_numpy()
+    traded = np.flatnonzero(vol > 0)
+    if not len(traded) or traded[0] == 0:
+        return p
+    i = int(traded[0])
+    before, first = float(p["adj_close"].iat[i - 1]), float(p["adj_close"].iat[i])
+    if before > 0 and first > 0 and max(first / before, before / first) > PLACEHOLDER_RATIO:
+        return p.iloc[i:].reset_index(drop=True)
+    return p
+
+
+def extreme_months(adj: pd.Series) -> int:
+    """Month-end adjusted closes more than EXTREME_MONTH times the previous month-end (adj indexed by date)."""
+    m = adj.groupby(adj.index.to_period("M")).last()
+    return int((m / m.shift() > EXTREME_MONTH).sum())
+
+
 def symbol_stats(prices: pd.DataFrame, actions: pd.DataFrame | None, usd_rate: float | None,
-                 today: date) -> dict:
+                 today: date, listed: bool = True) -> dict:
     """Metrics for one company from its stored daily prices (major currency units)."""
     p = prices.sort_values("date")
     d = pd.to_datetime(p["date"])
@@ -79,6 +108,7 @@ def symbol_stats(prices: pd.DataFrame, actions: pd.DataFrame | None, usd_rate: f
     daily = s.pct_change().dropna()
     out["jumps_50"] = int((daily.abs() > JUMP).sum())
     out["spikes"] = spikes(s.to_numpy())
+    out["extreme_months"] = extreme_months(s) if len(s) else 0
     recent = p[d > last_date - pd.DateOffset(years=3)]
     vol = pd.to_numeric(recent["volume"], errors="coerce")
     out["zero_volume_share"] = float((vol.fillna(0) == 0).mean()) if len(recent) else float("nan")
@@ -90,8 +120,10 @@ def symbol_stats(prices: pd.DataFrame, actions: pd.DataFrame | None, usd_rate: f
         a = actions[pd.to_datetime(actions["date"]) > last_date - pd.DateOffset(years=1)]
         div = float(a["dividend"].sum())
     out["div_yield_ttm"] = div / out["last_close"] if out["last_close"] > 0 else float("nan")
-    out["stale"] = bool((pd.Timestamp(today) - last_date).days > STALE_DAYS)
-    out["quality_flag"] = bool(out["spikes"] > 0 or out["zero_volume_share"] > ZERO_VOL_SHARE or out["stale"])
+    # a delisted company's prices end at its exit by design: stale only applies to companies still listed
+    out["stale"] = bool(listed and (pd.Timestamp(today) - last_date).days > STALE_DAYS)
+    out["quality_flag"] = bool(out["spikes"] > 0 or out["extreme_months"] > 0
+                               or out["zero_volume_share"] > ZERO_VOL_SHARE or out["stale"])
     return out
 
 
@@ -132,7 +164,7 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
         current = old_stats.iloc[0:0]  # stats from an older version (or none): recompute every symbol
     built = dict(zip(current["symbol"], current["built_from_mtime"])) if len(current) else {}
     rows, panels, changed = [], [], set()
-    for sym, ccy in zip(universe["symbol"], universe["currency"]):
+    for sym, ccy, listed in zip(universe["symbol"], universe["currency"], universe["listed"]):
         path = price_path(root, iso3, sym)
         if not path.exists():
             continue
@@ -143,9 +175,10 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
         prices = pd.read_parquet(path)
         if prices.empty:
             continue
+        prices = trim_placeholder(prices)
         ap = action_path(root, iso3, sym)
         actions = pd.read_parquet(ap) if ap.exists() else None
-        r = symbol_stats(prices, actions, usd_rates.get(ccy), today)
+        r = symbol_stats(prices, actions, usd_rates.get(ccy), today, listed=bool(listed))
         rows.append({"symbol": sym, "iso3": iso3, "built_from_mtime": mtime, "stats_version": STATS_VERSION, **r})
         inr = data.inr_per_unit(ccy, iso3)
         per_usd = data.per_usd(ccy, iso3) if ccy != "USD" else None
@@ -164,25 +197,40 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     return stats, panel
 
 
+ALL_WITH_DELISTED, ALL_LISTED = "All sectors (incl. delisted)", "All sectors (listed today)"
+
+
 def country_sector(root: Path, stats: pd.DataFrame, cls: pd.DataFrame) -> pd.DataFrame:
-    """Equal-weight and median monthly returns of primary common stock, by market and sector. No market-cap
-    weights: there is no historical share count, so today's caps would leak future information."""
-    ok = cls[(cls["listing_type"] == "primary") & (cls["security_type"] == "Common")]
+    """Equal-weight and median monthly returns of primary common stock, by market and sector, plus two "All sectors"
+    rows per market (with and without delisted companies). No market-cap weights: there is no historical share
+    count, so today's caps would leak future information. Unadjusted (raw exchange) prices are left out."""
+    ok = cls[(cls["listing_type"] == "primary") & (cls["security_type"] == "Common") & cls["adjusted"].astype(bool)]
     ok = ok.merge(stats[["symbol", "quality_flag"]], on="symbol")
-    ok = ok[~ok["quality_flag"].astype(bool)][["symbol", "sector"]]
+    ok = ok[~ok["quality_flag"].astype(bool)][["symbol", "sector", "status"]]
     out = []
     for f in sorted((equity_dir(root) / "monthly").glob("*.parquet")):
-        m = pd.read_parquet(f).merge(ok, on="symbol")
+        m = pd.read_parquet(f).merge(ok, on="symbol").dropna(subset=["ret_local"])
         if m.empty:
             continue
-        g = m.dropna(subset=["ret_local"]).groupby(["sector", "month"])
-        agg = g.agg(n=("ret_local", "size"), ew_ret_local=("ret_local", "mean"), median_ret_local=("ret_local", "median"),
-                    ew_ret_inr=("ret_inr", "mean"), median_ret_inr=("ret_inr", "median")).reset_index()
-        out.append(agg.assign(iso3=f.stem))
+        groups = [m[m["status"] == "Listed"],  # sectors: delisted companies have no sector
+                  m.assign(sector=ALL_WITH_DELISTED), m[m["status"] == "Listed"].assign(sector=ALL_LISTED)]
+        for part in groups:
+            if part.empty:
+                continue
+            g = part.groupby(["sector", "month"])
+            agg = g.agg(n=("ret_local", "size"), ew_ret_local=("ret_local", "mean"),
+                        median_ret_local=("ret_local", "median"), ew_ret_inr=("ret_inr", "mean"),
+                        median_ret_inr=("ret_inr", "median")).reset_index()
+            out.append(agg.assign(iso3=f.stem))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
 
 def coverage(root: Path, cls: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
+    from .delisted import us_exits
+    gone = cls[cls["status"] == "Delisted"].merge(stats[["symbol", "n_days"]], on="symbol", how="left")
+    gone = gone[gone["n_days"].notna()].groupby("iso3").agg(
+        delisted_with_prices=("symbol", "size"), delisted_adjusted=("adjusted", "sum"))
+    cls = cls[cls["status"] == "Listed"]
     c = cls.merge(stats[["symbol", "first_date", "n_days"]], on="symbol", how="left")
     c["first_date"] = pd.to_datetime(c["first_date"])  # NaT where no prices yet
     pc = (c["listing_type"] == "primary") & (c["security_type"] == "Common")
@@ -194,7 +242,29 @@ def coverage(root: Path, cls: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame
         "earliest": g["first_date"].min().dt.date,
         "median_first_year": g.apply(lambda x: x.loc[x["pc"], "first_date"].dt.year.median()),
     }).reset_index()
+    out = out.merge(gone.reset_index(), on="iso3", how="left")
+    exits = us_exits(root)
+    out["known_exits_no_prices"] = out["iso3"].map({"USA": len(exits)}).astype("Int64")
+    for col in ("delisted_with_prices", "delisted_adjusted"):
+        out[col] = out[col].fillna(0).astype(int)
     return out.sort_values("primary_common", ascending=False)
+
+
+def universe(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Yahoo's listed companies plus the delisted companies from the exchange sources: (symbol, iso3, currency,
+    listed) and the classification with `status` (Listed/Delisted) and `adjusted`."""
+    from .delisted import load
+    d = equity_dir(root)
+    u = pd.read_parquet(d / "company.parquet")[["symbol", "iso3", "currency"]].assign(listed=True)
+    cls = pd.read_parquet(d / "classification.parquet").assign(status="Listed", adjusted=True)
+    x = load(root)
+    if len(x):
+        u = pd.concat([u, x[["symbol", "iso3", "currency"]].assign(listed=False)], ignore_index=True)
+        xc = x.assign(primary_symbol=x["symbol"], listing_rule="exchange source (delisted)", market_cap_usd=np.nan,
+                      fx_date=None)[[c for c in cls.columns if c in x.columns or c in ("primary_symbol", "listing_rule",
+                                                                                     "market_cap_usd", "fx_date")]]
+        cls = pd.concat([cls, xc], ignore_index=True)
+    return u, cls
 
 
 def build(root: Path, countries: list[str] | None = None, processes: int = 4, today: date | None = None,
@@ -202,13 +272,12 @@ def build(root: Path, countries: list[str] | None = None, processes: int = 4, to
     from .classify import usd_per_unit
     root, today = Path(root), today or date.today()
     d = equity_dir(root)
-    u = pd.read_parquet(d / "company.parquet")
-    cls = pd.read_parquet(d / "classification.parquet")
+    u, cls = universe(root)
     stats_path = d / "company_stats.parquet"
     old = pd.read_parquet(stats_path) if stats_path.exists() else pd.DataFrame(columns=["symbol", "iso3", "built_from_mtime"])
     rates, _ = usd_per_unit(root, today)
     countries = countries or sorted(u["iso3"].unique())
-    jobs = [(str(root), c, u[u["iso3"] == c][["symbol", "currency"]], old[old["iso3"] == c], rates, today)
+    jobs = [(str(root), c, u[u["iso3"] == c][["symbol", "currency", "listed"]], old[old["iso3"] == c], rates, today)
             for c in countries]
     parts = []
     with ProcessPoolExecutor(max_workers=max(1, min(processes, os.cpu_count() or 1))) as ex:
