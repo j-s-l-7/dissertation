@@ -24,6 +24,33 @@ from .equity import equity_dir
 UA = {"User-Agent": "Mozilla/5.0 (country-data research pipeline)"}
 
 
+def download_resume(url: str, path: Path, headers: dict, attempts: int = 8, log=print) -> Path:
+    """Download to `path`, resuming from the partial file after a dropped connection (HTTP Range)."""
+    import time
+    part = path.with_suffix(path.suffix + ".part")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, attempts + 1):
+        have = part.stat().st_size if part.exists() else 0
+        h = dict(headers, **({"Range": f"bytes={have}-"} if have else {}))
+        try:
+            with requests.get(url, headers=h, stream=True, timeout=(30, 300)) as r:
+                if r.status_code == 416:  # nothing left to fetch
+                    break
+                r.raise_for_status()
+                mode = "ab" if have and r.status_code == 206 else "wb"  # 200 = server ignored Range: start over
+                with open(part, mode) as fh:
+                    for chunk in r.iter_content(chunk_size=1 << 22):
+                        fh.write(chunk)
+            break
+        except (requests.RequestException, OSError) as e:
+            log(f"download {path.name}: attempt {attempt} stopped at {part.stat().st_size / 1e6:.0f} MB ({str(e)[:60]}); resuming")
+            time.sleep(min(60, 5 * attempt))
+    else:
+        raise RuntimeError(f"{path.name}: gave up after {attempts} attempts")
+    part.replace(path)
+    return path
+
+
 def exchange_dir(root: Path, iso3: str) -> Path:
     return equity_dir(root) / "exchange" / iso3
 
@@ -75,9 +102,10 @@ def b3_year(root: Path, year: int, log=print) -> int:
     out = exchange_dir(root, "BRA") / f"cotahist_{year}.parquet"
     if out.exists() and year < date.today().year:
         return -1  # past years never change: keep
-    r = requests.get(B3_URL.format(year=year), headers=UA, timeout=600)
-    r.raise_for_status()
-    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+    raw = Path(root) / "raw" / "b3" / f"COTAHIST_A{year}.ZIP"
+    if not raw.exists() or year >= date.today().year:
+        download_resume(B3_URL.format(year=year), raw, UA, log=log)
+    with zipfile.ZipFile(raw) as z:
         with z.open(z.namelist()[0]) as fh:
             df = b3_parse(fh)
     out.parent.mkdir(parents=True, exist_ok=True)

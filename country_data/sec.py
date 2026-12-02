@@ -62,15 +62,8 @@ def out_dir(root: Path) -> Path:
 
 
 def download(root: Path, name: str, log=print) -> Path:
-    path = raw_dir(root) / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with requests.get(BULK[name], headers={"User-Agent": user_agent()}, stream=True, timeout=600) as r:
-        r.raise_for_status()
-        tmp = path.with_suffix(".part")
-        with open(tmp, "wb") as fh:
-            for chunk in r.iter_content(chunk_size=1 << 22):
-                fh.write(chunk)
-        tmp.replace(path)
+    from .exchanges import download_resume
+    path = download_resume(BULK[name], raw_dir(root) / name, {"User-Agent": user_agent()}, log=log)
     log(f"SEC {name}: {path.stat().st_size / 1e9:.2f} GB")
     return path
 
