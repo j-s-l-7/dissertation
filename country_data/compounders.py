@@ -4,7 +4,8 @@ GDP, low volatility of earnings growth).
 
   python -m country_data compounders
 
-Built from exchange/USA/sec_annual.parquet (each figure as first filed). Per company, from its last five fiscal
+Built from exchange/USA/sec_annual.parquet (each figure as first filed), with gaps filled from the face statements
+in sec_annual_checked.parquet when `python -m country_data fsds` has run. Per company, from its last five fiscal
 years:
   roe_5y          mean return on equity: net income / average of opening and closing equity (equity > 0)
   roe_flag        "small or negative equity" when, in any of the five years, average equity was below 5% of total
@@ -75,6 +76,14 @@ def run(root: Path, log=print) -> dict:
     from .viewdata import Data
     usa = equity_dir(root) / "exchange" / "USA"
     a = pd.read_parquet(usa / "sec_annual.parquet")
+    checked = usa / "sec_annual_checked.parquet"
+    if checked.exists():  # companyfacts figures, gaps filled from the face statements (fsds.py)
+        c = pd.read_parquet(checked)
+        c = pd.DataFrame({"cik": c["cik"], "metric": c["metric"], "end": c["end"], "val": c["filled"],
+                          "filed": c["filed_facts"].where(c["filed_facts"].notna(), c["filed_face"])})
+        a = pd.concat([c, a[~a["metric"].isin(c["metric"].unique())][["cik", "metric", "end", "val", "filed"]]],
+                      ignore_index=True)
+        log(f"compounders: using companyfacts with gaps filled from face statements ({len(c):,} rows)")
     data = Data(Path(root))
     g = data.series("USA.MAC.NGDP_USD").dropna() if "USA.MAC.NGDP_USD" in data.codes else pd.Series(dtype=float)
     hurdle = pd.Series(g.to_numpy(), index=pd.DatetimeIndex(g.index).year)
