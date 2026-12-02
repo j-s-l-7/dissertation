@@ -1,21 +1,40 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getCoverage } from "@/lib/api";
-import type { CoverageRow, Meta } from "@/lib/types";
+import { getCoverage, getVerify } from "@/lib/api";
+import type { CoverageRow, Meta, VerifySummary } from "@/lib/types";
 
 const n = (v: number | null | undefined) => (v == null ? "—" : Math.round(v).toLocaleString("en-IN"));
+// Verification checks grouped for the filter; the first matching prefix names the group.
+const GROUPS: [string, string][] = [
+  ["prices:", "Company prices"], ["cross-listing", "Cross-listings vs primary"], ["FX", "FX: Yahoo, BIS, ECB"],
+  ["median company", "Bottom-up vs official index"], ["Yahoo vs TWSE", "External: TWSE"], ["", "Rates and yields"],
+];
+const groupOf = (check: string) => GROUPS.find(([p]) => check.startsWith(p))?.[1] ?? "Rates and yields";
+/** How to read median_diff for each group. */
+const diffLabel = (check: string, v: number | null) => {
+  if (v == null || Number.isNaN(v)) return "—";
+  if (check.startsWith("FX")) return `${(v * 100).toFixed(3)}%`;
+  if (check.startsWith("cross-listing")) return `${(v * 100).toFixed(1)}%`;
+  if (check.startsWith("median company")) return `corr ${v.toFixed(2)}`;
+  if (check.startsWith("Yahoo vs TWSE")) return `${(v * 100).toFixed(1)}% match`;
+  return `${v.toFixed(3)} pp`;
+};
 
 /** What the store holds per market: companies, price coverage and history depth. */
 export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScreen: (iso3: string) => void }) {
   const [rows, setRows] = useState<CoverageRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [verify, setVerify] = useState<VerifySummary | null>(null);
+  const [group, setGroup] = useState("Company prices");
 
   useEffect(() => {
     let live = true;
     getCoverage().then((r) => live && setRows(r)).catch((e: Error) => live && setError(e.message));
+    getVerify().then((v) => live && setVerify(v)).catch(() => undefined);
     return () => { live = false; };
   }, []);
+  const vrows = useMemo(() => verify?.rows.filter((r) => groupOf(r.check) === group) ?? [], [verify, group]);
 
   const name = useMemo(() => new Map(meta.countries.map((c) => [c.iso3, c.name])), [meta]);
   const total = useMemo(() => rows?.reduce((a, r) => ({
@@ -87,6 +106,48 @@ export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScr
           </p>
         </div>
       )}
+
+      <div className="mt-6 border-t border-line pt-4">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h3 className="font-serif text-base">Verification</h3>
+          <select value={group} onChange={(e) => setGroup(e.target.value)} className="rounded-md border border-line bg-surface px-2 py-1 text-[12.5px]">
+            {[...new Set(GROUPS.map(([, g]) => g))].map((g) => <option key={g}>{g}</option>)}
+          </select>
+          {verify?.as_of && <span className="text-[12px] text-muted">run {verify.as_of}</span>}
+        </div>
+        {!verify?.rows.length ? (
+          <p className="text-[12.5px] text-muted">Not run yet: <span className="font-mono">python -m country_data verify --external</span></p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-[12.5px]">
+              <thead className="text-left text-muted">
+                <tr className="border-b border-line">
+                  <th className="py-1.5 pr-3 font-semibold">Market / series</th><th className="pr-3 font-semibold">Check</th>
+                  <th className="pr-3 text-right font-semibold">Checked</th><th className="pr-3 text-right font-semibold">Failed</th>
+                  <th className="text-right font-semibold">Typical difference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {vrows.map((r, i) => (
+                  <tr key={i} className="border-b border-line">
+                    <td className="py-1.5 pr-3">{name.get(r.iso3) ?? r.iso3}</td>
+                    <td className="pr-3 text-muted">{r.check}</td>
+                    <td className="num pr-3 text-right">{n(r.checked)}</td>
+                    <td className={`num pr-3 text-right ${r.failed ? "text-warn" : ""}`}>
+                      {n(r.failed)}{r.checked > 1 && r.failed > 0 ? <span className="text-muted"> ({Math.round((100 * r.failed) / r.checked)}%)</span> : ""}
+                    </td>
+                    <td className="num text-right">{diffLabel(r.check, r.median_diff)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-[11.5px] leading-snug text-muted">
+              Checks run as local processes on stored data (no extra Yahoo traffic), plus a paced sample against TWSE&apos;s own
+              daily files. Results are reported only; they do not change the quality flag or the Markets figures.
+            </p>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

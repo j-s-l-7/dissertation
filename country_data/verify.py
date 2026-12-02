@@ -1,0 +1,452 @@
+"""Data verification: checks that run as local parallel processes and never call Yahoo (more Yahoo traffic
+would only make its throttling worse). One paced external check reads another host (TWSE).
+
+  python -m country_data verify [--workers 6] [--external]
+
+Writes data/curated/verify/:
+  prices_<ISO3>.parquet   per company: sanity counts, unit switches, unrecorded splits, adjustment breaks,
+                          off-calendar days (judged against that market's own trading week, year by year)
+  pairs.parquet           cross-listings: secondary line in the primary's currency, log price ratio stability
+  fx.parquet, series.parquet   country series checked against each other (Yahoo vs BIS vs ECB FX; OECD monthly
+                          10Y yields vs month-averaged daily yields; BIS policy rate vs daily Selic)
+  index_corr.parquet      market median monthly return vs the official index (sanity check, survivor-biased)
+  external_twn.parquet    Yahoo vs TWSE daily returns on sampled dates, with a -1/0/+1 day lag test
+  summary.parquet         market x check: checked, failed, median difference
+
+Results are reported, not acted on: they do not change quality_flag or the Markets aggregates.
+"""
+from __future__ import annotations
+
+import math
+import random
+import re
+import time
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .equity import action_path, equity_dir, price_path
+
+SPLIT_RATIOS = (2, 3, 4, 5, 10)
+UNIT_RATIO = 100.0
+NEAR = 0.02           # within 2% of an exact ratio
+REVERT_DAYS = 5
+ACTION_WINDOW = 3     # days either side of a dividend or split where the adjustment ratio may step
+WEEKDAY_MIN_SHARE = 0.02
+MIN_SPLIT_PRICE = 1.0
+
+
+def verify_dir(root: Path) -> Path:
+    return Path(root) / "curated" / "verify"
+
+
+# ---------------------------------------------------------------- 1. local price checks
+
+def _reverts(v: np.ndarray, i: int) -> bool:
+    """Does the price come back to within 20% of v[i] (the price before the jump) within REVERT_DAYS?"""
+    after = v[i + 2:i + 2 + REVERT_DAYS]
+    return bool(len(after) and np.any(np.abs(after / v[i] - 1) < 0.2))
+
+
+def jump_kinds(close: np.ndarray) -> tuple[int, int]:
+    """(unit switches, unrecorded splits): non-reverting daily close ratios near 100x / 1/100, or near a common
+    split ratio. Yahoo's Close is already split-adjusted, so an exact 2x/3x/... step that holds means a split
+    Yahoo did not adjust, and a 100x step means a pence/pounds (cents/rand, agorot/shekel) unit switch."""
+    v = close[close > 0]
+    if len(v) < 3:
+        return 0, 0
+    r = v[1:] / v[:-1]
+    units = splits = 0
+    for i in np.where((r > 1.9) | (r < 1 / 1.9))[0]:
+        k = r[i] if r[i] >= 1 else 1 / r[i]
+        if _reverts(v, i):
+            continue
+        before = v[max(0, i - REVERT_DAYS):i]  # this move undoes a jump of the last few days: a spike's return leg
+        if len(before) and np.any(np.abs(v[i + 1] / before - 1) < 0.2):
+            continue
+        if abs(k / UNIT_RATIO - 1) < NEAR * 2.5:
+            units += 1
+        elif min(v[i], v[i + 1]) >= MIN_SPLIT_PRICE and any(abs(k / s - 1) < NEAR for s in SPLIT_RATIOS):
+            splits += 1  # below 1 unit of currency a one-tick move is often exactly 2x (0.01 -> 0.02)
+    return units, splits
+
+
+def adjustment_breaks(p: pd.DataFrame, actions: pd.DataFrame | None) -> int:
+    """Days where adj_close/close steps although no dividend or split is within ACTION_WINDOW days."""
+    q = p[(p["close"] > 0) & (p["adj_close"] > 0)]
+    if len(q) < 3:
+        return 0
+    lr = np.log(q["adj_close"].to_numpy() / q["close"].to_numpy())
+    step = np.abs(np.diff(lr)) > 1e-4
+    dates = pd.to_datetime(q["date"]).to_numpy()[1:]
+    if not step.any():
+        return 0
+    if actions is None or actions.empty:
+        return int(step.sum())
+    ad = pd.to_datetime(actions["date"]).to_numpy()
+    win = np.timedelta64(ACTION_WINDOW, "D")
+    n = 0
+    for d in dates[step]:
+        if not np.any(np.abs(ad - d) <= win):
+            n += 1
+    return n
+
+
+def trading_weekdays(all_dates: pd.Series) -> dict[int, set[int]]:
+    """Per year, the weekdays a market actually trades (share >= 2% of that year's rows). Markets change their
+    week (Saudi Sun-Thu; the UAE and Israel moved to Mon-Fri), so this is learned from the data, not assumed."""
+    d = pd.to_datetime(all_dates)
+    df = pd.DataFrame({"y": d.dt.year, "w": d.dt.weekday})
+    share = df.groupby(["y", "w"]).size() / df.groupby("y").size()
+    out: dict[int, set[int]] = {}
+    for (y, w), s in share.items():
+        if s >= WEEKDAY_MIN_SHARE:
+            out.setdefault(int(y), set()).add(int(w))
+    return out
+
+
+def price_checks(p: pd.DataFrame, actions: pd.DataFrame | None, week: dict[int, set[int]]) -> dict:
+    d = pd.to_datetime(p["date"])
+    o, h, lo, c = (pd.to_numeric(p[k], errors="coerce") for k in ("open", "high", "low", "close"))
+    tol = 1e-6
+    bad_ohlc = ((lo > np.fmin(o, c) * (1 + tol)) | (h < np.fmax(o, c) * (1 - tol))).fillna(False)
+    gaps = d.sort_values().diff().dt.days.dropna()
+    off = sum(1 for x in d if x.weekday() not in week.get(x.year, {x.weekday()}))
+    units, splits = jump_kinds(c.to_numpy(dtype=float))
+    out = {
+        "rows": int(len(p)), "duplicate_dates": int(d.duplicated().sum()), "ohlc_inconsistent": int(bad_ohlc.sum()),
+        "non_positive": int((c <= 0).sum()), "negative_volume": int((pd.to_numeric(p["volume"], errors="coerce") < 0).sum()),
+        "max_gap_days": int(gaps.max()) if len(gaps) else 0, "off_calendar_days": int(off),
+        "unit_switches": units, "unrecorded_splits": splits, "adjustment_breaks": adjustment_breaks(p, actions),
+    }
+    out["failed"] = bool(out["duplicate_dates"] or out["non_positive"] or out["negative_volume"] or units or splits
+                         or out["adjustment_breaks"] > 5)
+    # a warning, not a failure: on LSE and HKEX the official close is often outside the traded high-low
+    # (closing auction / computed closing price), which is a vendor convention rather than a broken history
+    out["ohlc_warning"] = bool(out["ohlc_inconsistent"] > 0.01 * len(p))
+    return out
+
+
+def _market_prices(args) -> pd.DataFrame:
+    root, iso3, symbols = args
+    frames = {}
+    for s in symbols:
+        f = price_path(root, iso3, s)
+        if f.exists():
+            frames[s] = pd.read_parquet(f)
+    if not frames:
+        return pd.DataFrame()
+    week = trading_weekdays(pd.concat([x["date"] for x in frames.values()], ignore_index=True))
+    rows = []
+    for s, p in frames.items():
+        ap = action_path(root, iso3, s)
+        rows.append({"symbol": s, "iso3": iso3, **price_checks(p, pd.read_parquet(ap) if ap.exists() else None, week)})
+    out = pd.DataFrame(rows)
+    out.to_parquet(verify_dir(root) / f"prices_{iso3}.parquet", index=False)
+    return out
+
+
+# ---------------------------------------------------------------- 2. cross-listing pairs
+
+def pair_stats(sec_usd: pd.Series, prim_usd: pd.Series) -> dict:
+    """Log price ratio of a cross-listing to its primary, both in USD, on common dates. Depositary receipts can
+    represent several shares, so the level is free; the ratio should be stable. Breaks = days more than 50% off
+    the rolling 21-day median ratio."""
+    both = pd.concat([sec_usd.rename("s"), prim_usd.rename("p")], axis=1, join="inner").dropna()
+    both = both[(both["s"] > 0) & (both["p"] > 0)]
+    if len(both) < 40:
+        return {"common_days": int(len(both))}
+    lr = np.log(both["s"] / both["p"])
+    med = lr.rolling(21, min_periods=10).median()
+    breaks = int(((lr - med).abs() > math.log(1.5)).sum())
+    mad = float((lr - lr.median()).abs().median())
+    recent = lr[lr.index > lr.index[-1] - pd.Timedelta(days=365)]
+    mad_1y = float((recent - recent.median()).abs().median()) if len(recent) > 20 else float("nan")
+    return {"common_days": int(len(both)), "ratio_median": float(math.exp(lr.median())), "log_ratio_mad": mad,
+            # last year off by >10%: a wrong pairing, or a unit/FX error now
+            "failed": bool(mad_1y > 0.1) if not math.isnan(mad_1y) else False,
+            # only the long history disagrees: usually one line never adjusted for a split or ratio change
+            "history_differs": bool(mad > 0.1 and not (mad_1y > 0.1)),
+            "log_ratio_mad_1y": mad_1y,
+            "breaks": breaks}
+
+
+def _pairs(args) -> pd.DataFrame:
+    root, pairs = args
+    from .viewdata import Data
+    data = Data(Path(root))
+
+    def usd_close(iso3: str, sym: str, ccy: str) -> pd.Series | None:
+        f = price_path(root, iso3, sym)
+        if not f.exists():
+            return None
+        p = pd.read_parquet(f, columns=["date", "close"])
+        s = pd.Series(p["close"].to_numpy(dtype=float), index=pd.to_datetime(p["date"]).astype("datetime64[ns]"))
+        if ccy == "USD":
+            return s
+        fx = data.per_usd(ccy, iso3)
+        if fx is None:
+            return None
+        al = pd.merge_asof(s.rename("v").to_frame(), fx.rename("fx").to_frame(), left_index=True, right_index=True,
+                           direction="backward", tolerance=pd.Timedelta(days=7))
+        return (al["v"] / al["fx"]).dropna()
+
+    rows = []
+    for r in pairs.itertuples(index=False):
+        a = usd_close(r.iso3, r.symbol, r.currency)
+        b = usd_close(r.p_iso3, r.primary_symbol, r.p_currency)
+        st = pair_stats(a, b) if a is not None and b is not None else {"common_days": 0}
+        rows.append({"symbol": r.symbol, "iso3": r.iso3, "primary_symbol": r.primary_symbol, "p_iso3": r.p_iso3,
+                     "listing_rule": r.listing_rule, **st})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- 3. country series against each other
+
+def compare(a: pd.Series, b: pd.Series, relative: bool) -> dict:
+    both = pd.concat([a.rename("a"), b.rename("b")], axis=1, join="inner").dropna()
+    if both.empty:
+        return {"common": 0}
+    diff = (both["a"] / both["b"] - 1) if relative else (both["a"] - both["b"])
+    worst = diff.abs().sort_values(ascending=False).head(3)
+    return {"common": int(len(both)), "first": str(both.index.min().date()), "median_abs_diff": float(diff.abs().median()),
+            "p99_abs_diff": float(diff.abs().quantile(0.99)), "worst": "; ".join(f"{d.date()} {v:+.4g}" for d, v in worst.items())}
+
+
+def series_checks(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from .viewdata import Data
+    data = Data(Path(root))
+    cat = data.catalogue
+
+    def ser(code: str) -> pd.Series | None:
+        if code not in data.codes:
+            return None
+        s = data.series(code)
+        s.index = pd.DatetimeIndex(s.index).as_unit("ns")
+        return s
+
+    def per_usd_from(layer: str, ccy: str) -> pd.Series | None:
+        for s in cat.values():
+            if s.layer != layer or s.code not in data.codes:
+                continue
+            m = re.match(r"([A-Z]{3}) per ([A-Z]{3})", s.unit)
+            if not m:
+                continue
+            if m.groups() == (ccy, "USD"):
+                return ser(s.code)
+            if m.groups() == ("USD", ccy):
+                return 1 / ser(s.code)
+        return None
+
+    fx_rows = []
+    usd_per_eur_ecb = ser("USA.FXO.USDEUR")
+    for ccy in sorted({re.match(r"([A-Z]{3}) per", s.unit).group(1) for s in cat.values()
+                       if s.layer == "fx_bis" and re.match(r"([A-Z]{3}) per USD", s.unit)}):
+        bis = per_usd_from("fx_bis", ccy)
+        yahoo = per_usd_from("fx", ccy)
+        if bis is not None and yahoo is not None:
+            fx_rows.append({"currency": ccy, "pair": "Yahoo vs BIS", **compare(yahoo, bis, relative=True)})
+        ecb = None
+        for s in cat.values():  # ECB: CCY per EUR -> CCY per USD with the ECB's own USD per EUR
+            if s.layer == "fx_official" and s.unit == f"{ccy} per EUR" and s.code in data.codes and usd_per_eur_ecb is not None:
+                ecb = ser(s.code) / usd_per_eur_ecb
+        if ccy == "EUR" and usd_per_eur_ecb is not None:
+            ecb = 1 / usd_per_eur_ecb
+        if bis is not None and ecb is not None:
+            fx_rows.append({"currency": ccy, "pair": "ECB vs BIS", **compare(ecb.dropna(), bis, relative=True)})
+
+    ser_rows = []
+    for iso3, daily in (("JPN", "JPN.YLD.10Y_D"), ("CAN", "CAN.YLD.10Y_D"), ("EMU", "EMU.YLD.10Y_AAA")):
+        m, d = ser(f"{iso3}.YLD.10Y"), ser(daily)
+        if m is not None and d is not None:
+            avg = d.groupby(d.index.to_period("M")).mean()
+            avg.index = avg.index.to_timestamp(how="end").normalize().as_unit("ns")
+            ser_rows.append({"check": f"{iso3} OECD monthly 10Y vs month-average of {daily} (pp)", **compare(m, avg, relative=False)})
+    pol, selic = ser("BRA.RATE.POLICY"), ser("BRA.RATE.SELIC_D")
+    if pol is not None and selic is not None:
+        me = selic.groupby(selic.index.to_period("M")).last()
+        me.index = me.index.to_timestamp(how="end").normalize().as_unit("ns")
+        ser_rows.append({"check": "BRA BIS policy rate vs BCB Selic target at month end (pp)", **compare(pol, me, relative=False)})
+    return pd.DataFrame(fx_rows), pd.DataFrame(ser_rows)
+
+
+def index_correlation(root: Path) -> pd.DataFrame:
+    """Median monthly company return per market vs the market's first broad index, over the last 10 years."""
+    from .catalogue import load_series
+    from .viewdata import Data
+    data = Data(Path(root))
+    idx = {}
+    for s in load_series():
+        if s.layer == "indices_broad" and s.country_iso3 not in idx and s.code in data.codes:
+            idx[s.country_iso3] = s.code
+    cls = pd.read_parquet(equity_dir(root) / "classification.parquet")
+    ok = set(cls[(cls.listing_type == "primary") & (cls.security_type == "Common")]["symbol"])
+    rows = []
+    for f in sorted((equity_dir(root) / "monthly").glob("*.parquet")):
+        iso3 = f.stem
+        if iso3 not in idx:
+            continue
+        m = pd.read_parquet(f, columns=["symbol", "month", "ret_local"])
+        med = m[m["symbol"].isin(ok)].groupby("month")["ret_local"].median()
+        med.index = pd.DatetimeIndex(med.index).as_unit("ns")
+        ix = data.series(idx[iso3])
+        ix.index = pd.DatetimeIndex(ix.index).as_unit("ns")
+        ixm = ix.groupby(ix.index.to_period("M")).last().pct_change()
+        ixm.index = ixm.index.to_timestamp(how="end").normalize().as_unit("ns")
+        both = pd.concat([med.rename("m"), ixm.rename("i")], axis=1, join="inner").dropna()
+        both = both[both.index > both.index.max() - pd.DateOffset(years=10)]
+        both = both[both.index < both.index.max()]  # the month in progress is partial
+        rows.append({"iso3": iso3, "index": idx[iso3], "months": int(len(both)),
+                     "correlation": float(both["m"].corr(both["i"])) if len(both) > 12 else float("nan")})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- 5. external: TWSE all-stock daily files
+
+TWSE_URL = "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={d}&type=ALLBUT0999"
+
+
+def parse_twse(j: dict) -> dict[str, float]:
+    """Code -> close from an MI_INDEX response (the stock table is found by its column names)."""
+    tables = j.get("tables") or [{"fields": j.get(k), "data": j.get("data" + k[6:])} for k in j if k.startswith("fields")]
+    for t in tables:
+        fields = t.get("fields") or []
+        if "證券代號" in fields and "收盤價" in fields:
+            ci, pi = fields.index("證券代號"), fields.index("收盤價")
+            out = {}
+            for row in t.get("data") or []:
+                try:
+                    out[str(row[ci]).strip()] = float(str(row[pi]).replace(",", ""))
+                except ValueError:
+                    continue  # "--" when a stock did not trade
+            return out
+    return {}
+
+
+def match_returns(yahoo: pd.DataFrame, exch: pd.DataFrame, tol: float = 0.005) -> dict:
+    """yahoo/exch: rows (symbol, date, ret). Share of exchange returns matched within `tol` by the Yahoo return on
+    the same day (lag 0) and on the previous/next Yahoo trading day (lag -1/+1): a shifted calendar shows up as
+    the best match at a non-zero lag."""
+    y = yahoo.sort_values(["symbol", "date"]).copy()
+    y["prev"] = y.groupby("symbol")["ret"].shift(1)
+    y["next"] = y.groupby("symbol")["ret"].shift(-1)
+    m = exch.merge(y, on=["symbol", "date"], suffixes=("_x", ""))
+    out = {"compared": int(len(m))}
+    for name, col in (("lag0", "ret"), ("lag_minus1", "prev"), ("lag_plus1", "next")):
+        out[f"match_{name}"] = float((abs(m["ret_x"] - m[col]) < tol).mean()) if len(m) else float("nan")
+    return out
+
+
+def external_twn(root: Path, n_dates: int = 40, pause: float = 4.0, seed: int = 7, log=print) -> pd.DataFrame:
+    import requests
+    d = equity_dir(root)
+    u = pd.read_parquet(d / "company.parquet")
+    tw = u[(u["iso3"] == "TWN") & u["symbol"].str.endswith(".TW")]
+    ref = price_path(root, "TWN", "2330.TW")
+    if not ref.exists():
+        return pd.DataFrame()
+    cal = pd.to_datetime(pd.read_parquet(ref, columns=["date"])["date"])
+    cal = cal[cal >= "2004-03-01"].reset_index(drop=True)
+    rng = random.Random(seed)
+    picks = sorted(rng.sample(range(1, len(cal) - 1), n_dates))
+    closes: dict[pd.Timestamp, dict[str, float]] = {}
+    for i in picks:
+        for day in (cal[i - 1], cal[i]):
+            if day in closes:
+                continue
+            try:
+                r = requests.get(TWSE_URL.format(d=day.strftime("%Y%m%d")), headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
+                closes[day] = parse_twse(r.json())
+            except Exception as e:  # noqa: BLE001 - report and move on
+                log(f"TWSE {day.date()}: {str(e)[:80]}")
+                closes[day] = {}
+            time.sleep(pause)
+    ex_rows = []
+    for i in picks:
+        a, b = closes.get(cal[i - 1], {}), closes.get(cal[i], {})
+        for code in set(a) & set(b):
+            if a[code] > 0:
+                ex_rows.append({"symbol": f"{code}.TW", "date": cal[i], "ret": b[code] / a[code] - 1})
+    ex = pd.DataFrame(ex_rows)
+    y_rows = []
+    for sym in set(ex["symbol"]) & set(tw["symbol"]) if len(ex) else []:
+        p = pd.read_parquet(price_path(root, "TWN", sym), columns=["date", "close"])
+        p["date"] = pd.to_datetime(p["date"])
+        p = p.sort_values("date")
+        p["ret"] = p["close"].pct_change()
+        ap = action_path(root, "TWN", sym)
+        if ap.exists():  # leave out days next to dividends and splits (raw exchange prices drop there)
+            acts = pd.to_datetime(pd.read_parquet(ap)["date"])
+            near = p["date"].apply(lambda x: bool(((acts - x).abs() <= pd.Timedelta(days=1)).any()))
+            p = p[~near]
+        y_rows.append(p.assign(symbol=sym)[["symbol", "date", "ret"]])
+    if not y_rows:
+        return pd.DataFrame()
+    res = match_returns(pd.concat(y_rows), ex)
+    out = pd.DataFrame([{"market": "TWN", "source": "TWSE MI_INDEX", "dates": n_dates, **res}])
+    out.to_parquet(verify_dir(root) / "external_twn.parquet", index=False)
+    return out
+
+
+# ---------------------------------------------------------------- run
+
+def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.DataFrame:
+    root = Path(root)
+    verify_dir(root).mkdir(parents=True, exist_ok=True)
+    u = pd.read_parquet(equity_dir(root) / "company.parquet")
+    cls = pd.read_parquet(equity_dir(root) / "classification.parquet")
+    summary = []
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        jobs = {iso3: ex.submit(_market_prices, (str(root), iso3, g["symbol"].tolist()))
+                for iso3, g in u.groupby("iso3")}
+        c = cls.merge(u[["symbol", "currency"]], on="symbol")
+        sec = c[(c["listing_type"] == "secondary") & c["primary_symbol"].notna()]
+        prim = c.set_index("symbol")[["iso3", "currency"]].rename(columns={"iso3": "p_iso3", "currency": "p_currency"})
+        sec = sec.join(prim, on="primary_symbol").dropna(subset=["p_iso3"])
+        chunks = [sec.iloc[i::workers] for i in range(workers)]
+        pair_jobs = [ex.submit(_pairs, (str(root), ch)) for ch in chunks if len(ch)]
+        for iso3, fut in jobs.items():
+            r = fut.result()
+            if len(r):
+                summary.append({"iso3": iso3, "check": "prices: sanity, unit switches, unadjusted splits, adjustment",
+                                "checked": len(r), "failed": int(r["failed"].sum()), "median_diff": float("nan")})
+                summary.append({"iso3": iso3, "check": "prices: close outside high-low on >1% of days (warning)",
+                                "checked": len(r), "failed": int(r["ohlc_warning"].sum()), "median_diff": float("nan")})
+                log(f"{iso3}: {len(r)} price files, {int(r['failed'].sum())} failed")
+        pairs = pd.concat([f.result() for f in pair_jobs], ignore_index=True) if pair_jobs else pd.DataFrame()
+    if len(pairs):
+        pairs.to_parquet(verify_dir(root) / "pairs.parquet", index=False)
+        ok = pairs.dropna(subset=["log_ratio_mad"]) if "log_ratio_mad" in pairs else pairs.iloc[0:0]
+        for iso3, g in ok.groupby("iso3"):
+            summary.append({"iso3": iso3, "check": "cross-listing vs primary, last year (wrong match / unit / FX)", "checked": len(g),
+                            "failed": int(g["failed"].fillna(False).astype(bool).sum()), "median_diff": float(g["log_ratio_mad_1y"].median())})
+            summary.append({"iso3": iso3, "check": "cross-listing vs primary, full history (split not adjusted on one line)",
+                            "checked": len(g), "failed": int(g["history_differs"].fillna(False).astype(bool).sum()),
+                            "median_diff": float(g["log_ratio_mad"].median())})
+        log(f"pairs: {len(ok)} compared, {int(ok['failed'].fillna(False).astype(bool).sum()) if len(ok) else 0} unstable")
+    fx, ser = series_checks(root)
+    fx.to_parquet(verify_dir(root) / "fx.parquet", index=False)
+    ser.to_parquet(verify_dir(root) / "series.parquet", index=False)
+    for r in fx.itertuples(index=False):
+        summary.append({"iso3": r.currency, "check": f"FX {r.pair}", "checked": r.common, "failed": int(r.p99_abs_diff > 0.02) if r.common else 0,
+                        "median_diff": r.median_abs_diff if r.common else float("nan")})
+    for r in ser.itertuples(index=False):
+        summary.append({"iso3": r.check[:3], "check": r.check, "checked": r.common, "failed": int(r.p99_abs_diff > 0.5) if r.common else 0,
+                        "median_diff": r.median_abs_diff if r.common else float("nan")})
+    ic = index_correlation(root)
+    ic.to_parquet(verify_dir(root) / "index_corr.parquet", index=False)
+    for r in ic.itertuples(index=False):
+        summary.append({"iso3": r.iso3, "check": f"median company vs {r.index} (monthly correlation)", "checked": r.months,
+                        "failed": int(not (r.correlation >= 0.6)), "median_diff": r.correlation})
+    ext_path = verify_dir(root) / "external_twn.parquet"
+    tw = external_twn(root, log=log) if external else (pd.read_parquet(ext_path) if ext_path.exists() else pd.DataFrame())
+    if len(tw):
+        for r in tw.itertuples(index=False):
+            summary.append({"iso3": "TWN", "check": "Yahoo vs TWSE daily returns (lag 0 match share)", "checked": r.compared,
+                            "failed": int(r.match_lag0 < 0.95), "median_diff": r.match_lag0})
+    s = pd.DataFrame(summary).assign(as_of=str(date.today()))
+    s.to_parquet(verify_dir(root) / "summary.parquet", index=False)
+    return s

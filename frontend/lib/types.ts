@@ -194,3 +194,6 @@ export const ACCESS_LABELS: Record<string, string> = {
   announced: "Announced",
   indirect: "Via funds",
 };
+
+export type VerifyRow = { iso3: string; check: string; checked: number; failed: number; median_diff: number | null };
+export type VerifySummary = { rows: VerifyRow[]; as_of: string | null };

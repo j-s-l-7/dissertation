@@ -359,3 +359,53 @@ class DeadSymbolTest(unittest.TestCase):
             run2 = equity.fetch_prices(Path(d), universe, ["FRA"], pause=0, backoff_base=0, download=download,
                                        log=lambda m: None, today=date(2026, 12, 2))
             self.assertEqual((run2["skipped_dead"], len(calls)), (6, 2))  # same day: not asked again
+
+
+class VerifyTest(unittest.TestCase):
+    def test_unit_switch_and_unrecorded_split_are_caught_but_spikes_are_not(self):
+        import numpy as np
+        from country_data.verify import jump_kinds
+        pence = np.array([5.0] * 50 + [500.0] * 50)            # pounds -> pence, holds
+        split = np.array([100.0] * 50 + [50.2] * 50)           # 2-for-1 not adjusted, holds
+        spike = np.array([100.0] * 50 + [300.0] + [100.0] * 49)  # bad tick, reverts
+        self.assertEqual(jump_kinds(pence), (1, 0))
+        self.assertEqual(jump_kinds(split), (0, 1))
+        self.assertEqual(jump_kinds(spike), (0, 0))
+        penny = np.array([0.01] * 50 + [0.02] * 50)            # one tick at a cent is exactly 2x: not a split
+        self.assertEqual(jump_kinds(penny), (0, 0))
+
+    def test_adjustment_break_only_away_from_actions(self):
+        from country_data.verify import adjustment_breaks
+        d = pd.bdate_range("2024-01-01", periods=60)
+        close = pd.Series(100.0, index=range(60))
+        adj = close * 0.95
+        adj[:30] = 90.0  # ratio steps at row 30
+        p = pd.DataFrame({"date": d.date, "close": close, "adj_close": adj})
+        acts = pd.DataFrame({"date": [d[30].date()], "dividend": [1.0], "split": [0.0]})
+        self.assertEqual(adjustment_breaks(p, acts), 0)        # a dividend explains the step
+        self.assertEqual(adjustment_breaks(p, acts.iloc[0:0]), 1)  # nothing explains it
+
+    def test_trading_week_is_learned_per_market_and_year(self):
+        from country_data.verify import trading_weekdays
+        sun_thu = pd.Series([x for x in pd.date_range("2021-01-01", "2021-12-31") if x.weekday() in (6, 0, 1, 2, 3)])
+        mon_fri = pd.Series([x for x in pd.date_range("2023-01-01", "2023-12-31") if x.weekday() < 5])
+        week = trading_weekdays(pd.concat([sun_thu, mon_fri]))
+        self.assertEqual(week[2021], {6, 0, 1, 2, 3})
+        self.assertEqual(week[2023], {0, 1, 2, 3, 4})
+
+    def test_return_match_detects_shifted_dates(self):
+        from country_data.verify import match_returns
+        d = pd.bdate_range("2024-01-01", periods=30)
+        rets = [0.01 * ((i % 7) - 3) for i in range(30)]
+        yahoo = pd.DataFrame({"symbol": "X.TW", "date": d, "ret": rets})
+        same = yahoo.iloc[5:25]
+        shifted = yahoo.iloc[5:25].assign(date=lambda x: x["date"] + pd.offsets.BDay(1))  # exchange one day later
+        self.assertEqual(match_returns(yahoo, same)["match_lag0"], 1.0)
+        r = match_returns(yahoo, shifted)
+        self.assertGreater(r["match_lag_minus1"], r["match_lag0"])
+
+    def test_parse_twse_finds_stock_table_by_column_names(self):
+        from country_data.verify import parse_twse
+        j = {"tables": [{"fields": ["指數", "收盤指數"], "data": [["x", "1"]]},
+                        {"fields": ["證券代號", "證券名稱", "收盤價"], "data": [["2330", "台積電", "1,005.00"], ["9999", "x", "--"]]}]}
+        self.assertEqual(parse_twse(j), {"2330": 1005.0})

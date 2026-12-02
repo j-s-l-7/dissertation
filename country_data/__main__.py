@@ -12,6 +12,7 @@
   python -m country_data equity sectors                    sector and industry per company (Yahoo screener)
   python -m country_data equity classify                   security type, listing type, size (offline rules)
   python -m country_data equity build                      company stats, monthly panels, country x sector, coverage
+  python -m country_data verify [--workers 6] [--external] data checks in parallel local processes (no Yahoo calls)
 """
 from __future__ import annotations
 
@@ -252,6 +253,14 @@ def cmd_equity(args) -> int:
     return 0
 
 
+def cmd_verify(args) -> int:
+    from . import verify
+    s = verify.run(args.data_dir, workers=args.workers, external=args.external, log=lambda m: print(m, flush=True))
+    with pd.option_context("display.width", 200, "display.max_colwidth", 70):
+        print(s.drop(columns="as_of").to_string(index=False))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="country_data")
     p.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
@@ -279,9 +288,13 @@ def main(argv=None) -> int:
     e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")
     e.add_argument("--force", action="store_true", help="refetch symbols already fetched today")
     e.add_argument("--workers", type=int, default=1, help="prices: detached parallel processes (by country)")
+    v = sub.add_parser("verify")
+    v.add_argument("--workers", type=int, default=6)
+    v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
-                "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity}
+                "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
+                "verify": cmd_verify}
     return handlers[args.cmd](args) or 0
 
 

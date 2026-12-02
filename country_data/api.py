@@ -13,6 +13,7 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
   GET  /api/coverage                       per market: listed, primary common, with prices, rows, earliest
   GET  /api/markets/heatmap?window=1y&stat=median&ccy=inr   country x sector trailing returns (equal weight/median)
   GET  /api/markets/index?iso3=&sector=    monthly bottom-up index for one market x sector
+  GET  /api/verify                         verification summary (python -m country_data verify)
 """
 from __future__ import annotations
 
@@ -176,3 +177,13 @@ def markets_heatmap(window: str = "1y", stat: str = "median", ccy: str = "inr"):
 @app.get("/api/markets/index")
 def markets_index(iso3: str, sector: str, stat: str = "median", ccy: str = "inr"):
     return JSONResponse(_clean(markets().index(iso3, sector, stat, ccy)))
+
+
+@app.get("/api/verify")
+def verify_summary():
+    path = DATA_DIR / "curated" / "verify" / "summary.parquet"
+    if not path.exists():
+        return {"rows": [], "as_of": None}
+    df = pd.read_parquet(path)
+    return JSONResponse(_clean({"rows": df.drop(columns="as_of").to_dict("records"),
+                                "as_of": str(df["as_of"].iat[0]) if len(df) else None}))

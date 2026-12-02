@@ -1,4 +1,4 @@
-import type { CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Heatmap, MarketIndex, Meta, ObsResponse, Profile } from "./types";
+import type { CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -52,3 +52,4 @@ export const getMarketIndex = (iso3: string, sector: string, stat: string, ccy: 
   api<MarketIndex>(`/markets/index?iso3=${iso3}&sector=${encodeURIComponent(sector)}&stat=${stat}&ccy=${ccy}`);
 export const getCompanyPrices = (symbol: string, inr: boolean) =>
   api<CompanyPrices>(`/company/${encodeURIComponent(symbol)}/prices?inr=${inr}`);
+export const getVerify = () => api<VerifySummary>("/verify");
