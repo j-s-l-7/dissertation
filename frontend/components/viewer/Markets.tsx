@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { getHeatmap, getMarketIndex } from "@/lib/api";
 import { pct, type Pt } from "@/lib/stats";
 import type { Heatmap, MarketIndex, Meta } from "@/lib/types";
+import AskButton from "./AskButton";
+import type { Focus } from "@/lib/focus";
 import LineChart from "./LineChart";
 import Seg from "./Seg";
 
@@ -18,7 +20,7 @@ function cellColour(v: number, domain: number): string {
 }
 
 /** Country x sector returns built bottom-up from company prices: which markets and sectors did well. */
-export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScreen: (iso3: string) => void }) {
+export default function Markets({ meta, onOpenScreen, onAsk }: { meta: Meta; onOpenScreen: (iso3: string) => void; onAsk?: (f: Focus) => void }) {
   const [win, setWin] = useState<Win>("1y");
   const [stat, setStat] = useState<Stat>("median");
   const [ccy, setCcy] = useState<Ccy>("inr");
@@ -124,7 +126,8 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
           <div className="mb-2 flex items-baseline gap-3">
             <h3 className="font-serif text-base">{grid?.name.get(cell.iso3) ?? cell.iso3} · {cell.sector}</h3>
             <span className="text-[12px] text-muted">{stat === "median" ? "median" : "equal-weight"} monthly return, compounded, {ccy === "inr" ? "INR" : "local currency"}, rebased to 100</span>
-            <button onClick={() => setCell(null)} className="ml-auto text-[12.5px] text-muted hover:text-ink">Close ×</button>
+            <AskButton onAsk={onAsk} className="ml-auto" focus={{ kind: "market_sector", id: `${cell.iso3}|${cell.sector}`, label: `${grid?.name.get(cell.iso3) ?? cell.iso3} · ${cell.sector}` }} />
+            <button onClick={() => setCell(null)} className="text-[12.5px] text-muted hover:text-ink">Close ×</button>
           </div>
           {pts.length > 1 && <LineChart lines={[{ code: "idx", label: cell.sector, slot: 0, pts }]} log unit="index" />}
           {index && index.n.length > 0 && (

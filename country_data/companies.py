@@ -71,8 +71,10 @@ class Companies:
         if len(u):
             u = u.assign(status="Listed", source="Yahoo", adjustment="Yahoo adjusted close", adjusted=True)
             from .delisted import load
-            x = load(self.root)
-            if len(x):  # delisted companies from the exchange sources (survivorship fix)
+            from .india_lake import load as load_india
+            # delisted companies from the exchange sources (survivorship fix) and India from the Scraper lake
+            x = pd.concat([load(self.root), load_india(self.root)], ignore_index=True)
+            if len(x):
                 u = pd.concat([u, x], ignore_index=True)
         sp = d / "company_stats.parquet"
         if len(u) and sp.exists():

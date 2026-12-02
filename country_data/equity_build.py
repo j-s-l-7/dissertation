@@ -261,7 +261,8 @@ def universe(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     d = equity_dir(root)
     u = pd.read_parquet(d / "company.parquet")[["symbol", "iso3", "currency"]].assign(listed=True)
     cls = pd.read_parquet(d / "classification.parquet").assign(status="Listed", adjusted=True)
-    x = load(root)
+    from .india_lake import load as load_india
+    x = pd.concat([load(root), load_india(root)], ignore_index=True)
     if len(x):
         u = pd.concat([u, x[["symbol", "iso3", "currency"]].assign(listed=False)], ignore_index=True)
         xc = x.assign(primary_symbol=x["symbol"], listing_rule="exchange source (delisted)", market_cap_usd=np.nan,

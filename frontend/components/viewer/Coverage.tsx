@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCoverage, getVerify } from "@/lib/api";
 import type { CoverageRow, Meta, VerifySummary } from "@/lib/types";
+import type { Focus } from "@/lib/focus";
+import AskButton from "./AskButton";
 
 const n = (v: number | null | undefined) => (v == null ? "—" : Math.round(v).toLocaleString("en-IN"));
 // Verification checks grouped for the filter; the first matching prefix names the group.
@@ -22,7 +24,7 @@ const diffLabel = (check: string, v: number | null) => {
 };
 
 /** What the store holds per market: companies, price coverage and history depth. */
-export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScreen: (iso3: string) => void }) {
+export default function Coverage({ meta, onOpenScreen, onAsk }: { meta: Meta; onOpenScreen: (iso3: string) => void; onAsk?: (f: Focus) => void }) {
   const [rows, setRows] = useState<CoverageRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verify, setVerify] = useState<VerifySummary | null>(null);
@@ -74,6 +76,7 @@ export default function Coverage({ meta, onOpenScreen }: { meta: Meta; onOpenScr
                   <tr key={r.iso3} className="border-b border-line">
                     <td className="py-1.5 pr-3">
                       <button onClick={() => onOpenScreen(r.iso3)} className="hover:underline" title="Screen this market">{name.get(r.iso3) ?? r.iso3}</button>
+                      <AskButton onAsk={onAsk} focus={{ kind: "country", id: r.iso3, label: name.get(r.iso3) ?? r.iso3, scope: "economy" }} />
                     </td>
                     <td className="num pr-3 text-right text-muted">{n(r.listed)}</td>
                     <td className="num pr-3 text-right">{n(r.primary_common)}</td>

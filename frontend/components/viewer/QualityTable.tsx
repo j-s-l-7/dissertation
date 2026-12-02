@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { seriesFlags } from "@/lib/facets";
 import { LAYER_LABELS, type Meta } from "@/lib/types";
+import type { Focus } from "@/lib/focus";
+import AskButton from "./AskButton";
 
 type Key = "code" | "layer" | "source" | "n_obs" | "first_date" | "last_date" | "max_gap_days" | "non_positive";
 const COLS: [Key, string, boolean][] = [
@@ -12,7 +14,7 @@ const COLS: [Key, string, boolean][] = [
 ];
 
 /** Every stored series with its source, licence and the checks run at fetch time. */
-export default function QualityTable({ meta, country }: { meta: Meta; country: string | null }) {
+export default function QualityTable({ meta, country, onAsk }: { meta: Meta; country: string | null; onAsk?: (f: Focus) => void }) {
   const [q, setQ] = useState("");
   const [onlyFlags, setOnlyFlags] = useState(false);
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "layer", dir: 1 });
@@ -57,7 +59,9 @@ export default function QualityTable({ meta, country }: { meta: Meta; country: s
           <tbody>
             {rows.map(({ s, flags }) => (
               <tr key={s.code} className="border-b border-line align-top">
-                <td className="py-1 pr-3"><span className="font-mono text-[11.5px]">{s.code}</span><div className="text-[11.5px] text-muted">{s.name}</div></td>
+                <td className="py-1 pr-3"><span className="font-mono text-[11.5px]">{s.code}</span>
+                  <AskButton onAsk={onAsk} focus={{ kind: "series", id: s.code, label: `${s.name} (${s.code})` }} />
+                  <div className="text-[11.5px] text-muted">{s.name}</div></td>
                 <td className="pr-3">{LAYER_LABELS[s.layer] ?? s.layer}</td>
                 <td className="pr-3">{s.source}<div className="font-mono text-[11px] text-muted">{s.source_code}</div></td>
                 <td className="num pr-3 text-right">{s.n_obs.toLocaleString("en-IN")}</td>

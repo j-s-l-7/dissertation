@@ -5,12 +5,14 @@ import { getProfile } from "@/lib/api";
 import { fmt } from "@/lib/stats";
 import { LAYER_LABELS, type Meta, type Profile } from "@/lib/types";
 import { AccessTag } from "./AccessTag";
+import AskButton from "./AskButton";
+import type { Focus } from "@/lib/focus";
 
 const LAYER_ORDER = ["rates", "rates_daily", "yields", "yields_daily", "credit", "political", "political_monthly",
   "macro", "geographic", "indices_broad", "etf_country", "fx", "fx_official", "indices_sector", "commodities", "commodities_monthly"];
 
-export default function CountryProfile({ meta, country, onPlot }: {
-  meta: Meta; country: string | null; onPlot: (code: string) => void;
+export default function CountryProfile({ meta, country, onPlot, onAsk }: {
+  meta: Meta; country: string | null; onPlot: (code: string) => void; onAsk?: (f: Focus) => void;
 }) {
   // keyed by country, so a late response for a previous country is never shown
   const [loaded, setLoaded] = useState<{ iso: string; profile?: Profile; error?: string } | null>(null);
@@ -52,6 +54,7 @@ export default function CountryProfile({ meta, country, onPlot }: {
       <section className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-baseline gap-3">
           <h2 className="font-serif text-2xl">{name}</h2>
+          {country && <AskButton onAsk={onAsk} focus={{ kind: "country", id: country, label: c?.name ?? country }} />}
           {c && <><AccessTag access={c.access} /><span className="text-[13px] text-muted">Rank {c.rank} · score {c.score} (relevance {c.relevance} × (6 − time-to-data {c.time_to_data}))</span></>}
         </div>
         {c && c.routes.length > 0 && (
@@ -80,7 +83,8 @@ export default function CountryProfile({ meta, country, onPlot }: {
                     const delta = r.last != null && r.year_ago != null ? r.last - r.year_ago : null;
                     return (
                       <tr key={r.code} onClick={() => onPlot(r.code)} className="cursor-pointer border-b border-line hover:bg-surface-2">
-                        <td className="py-1 pr-2">{r.name}<span className="ml-1 text-[11px] text-muted">{r.unit}</span></td>
+                        <td className="py-1 pr-2">{r.name}<span className="ml-1 text-[11px] text-muted">{r.unit}</span>
+                          <AskButton onAsk={onAsk} focus={{ kind: "series", id: r.code, label: `${r.name} (${r.code})` }} /></td>
                         <td className="num pr-2 text-right">{fmt(r.last)}</td>
                         <td className="num pr-2 text-right text-muted" title="Change versus one year earlier">
                           {delta == null ? "" : `${delta >= 0 ? "+" : ""}${fmt(delta)}`}

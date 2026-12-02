@@ -62,7 +62,7 @@ export const resetChat = (sessionId: string) =>
 
 /** Ask a question; each server-sent event is passed to onEvent as it arrives (POST, so fetch + stream reader). */
 export async function streamChat(
-  body: { message: string; session_id: string | null; context?: Record<string, unknown> },
+  body: { message: string; session_id: string | null; context?: Record<string, unknown>; focus?: Record<string, unknown> | null },
   onEvent: (e: ChatEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {

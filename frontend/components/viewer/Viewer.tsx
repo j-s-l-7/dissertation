@@ -14,6 +14,7 @@ import CountryProfile from "./CountryProfile";
 import QualityTable from "./QualityTable";
 import { AccessTag } from "./AccessTag";
 import ChatPanel from "./ChatPanel";
+import type { Focus } from "@/lib/focus";
 
 // Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality.
 type Tab = "compare" | "screen" | "markets" | "scorecard" | "profile" | "coverage" | "quality";
@@ -34,6 +35,8 @@ export default function Viewer() {
   const [picks, setPicks] = useState<Pick[]>(DEFAULT_PICKS);
   const [eqMeta, setEqMeta] = useState<Record<string, SeriesMeta>>({});
   const [chatOpen, setChatOpen] = useState(false);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const ask = useCallback((f: Focus) => { setFocus(f); setChatOpen(true); }, []);
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
@@ -102,7 +105,7 @@ export default function Viewer() {
           </button>
         </div>
       </header>
-      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)}
+      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus}
         context={{ tab, country, codes: tab === "compare" ? picks.map((p) => p.code) : undefined }} />
 
       <aside className="border-line bg-surface px-3 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] lg:overflow-auto lg:border-r">
@@ -145,16 +148,16 @@ export default function Viewer() {
             </button>
           ))}
         </nav>
-        {tab === "compare" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("screen")} extra={eqMeta} onAddCompany={addCompany} />}
-        {tab === "screen" && <Companies key={country ?? "all"} meta={meta} country={country} onCompare={(c) => { addCompany(c); setTab("compare"); }} />}
-        {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} />}
-        {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={openScreen} />}
-        {tab === "coverage" && <Coverage meta={meta} onOpenScreen={openScreen} />}
+        {tab === "compare" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("screen")} extra={eqMeta} onAddCompany={addCompany} onAsk={ask} />}
+        {tab === "screen" && <Companies key={country ?? "all"} meta={meta} country={country} onCompare={(c) => { addCompany(c); setTab("compare"); }} onAsk={ask} />}
+        {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
+        {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
+        {tab === "coverage" && <Coverage meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
         {tab === "profile" && (
-          <CountryProfile key={country ?? "none"} meta={meta} country={country}
+          <CountryProfile key={country ?? "none"} meta={meta} country={country} onAsk={ask}
             onPlot={(code) => { if (!picks.some((p) => p.code === code)) toggle(code); setTab("compare"); }} />
         )}
-        {tab === "quality" && <QualityTable meta={meta} country={country} />}
+        {tab === "quality" && <QualityTable meta={meta} country={country} onAsk={ask} />}
       </main>
     </div>
   );

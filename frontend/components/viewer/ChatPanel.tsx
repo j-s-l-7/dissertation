@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { getChatStatus, resetChat, streamChat } from "@/lib/api";
 import type { ChatEvent, ChatStatus } from "@/lib/types";
+import { SCOPE_LABEL, SCOPE_QUESTIONS, SCOPES_BY_KIND, type Focus } from "@/lib/focus";
 
 /** A tool call Claude made while answering: shown as a chip, so every answer shows where its numbers came from. */
 type Call = { id: string; name: string; summary?: string; ok?: boolean };
@@ -89,8 +90,9 @@ function Markdown({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- panel
 
-export default function ChatPanel({ open, onClose, context }: {
+export default function ChatPanel({ open, onClose, context, focus, setFocus }: {
   open: boolean; onClose: () => void; context: Record<string, unknown>;
+  focus: Focus | null; setFocus: (f: Focus | null) => void;
 }) {
   const [status, setStatus] = useState<ChatStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -141,7 +143,8 @@ export default function ChatPanel({ open, onClose, context }: {
     const ctrl = new AbortController();
     abort.current = ctrl;
     try {
-      await streamChat({ message, session_id: session, context }, apply, ctrl.signal);
+      const scope = focus ? (focus.scope && SCOPES_BY_KIND[focus.kind].includes(focus.scope) ? focus.scope : SCOPES_BY_KIND[focus.kind][0]) : null;
+      await streamChat({ message, session_id: session, context, focus: focus ? { ...focus, scope } : null }, apply, ctrl.signal);
     } catch (e) {
       if (!ctrl.signal.aborted) apply({ type: "error", message: (e as Error).message });
     } finally {
@@ -173,6 +176,36 @@ export default function ChatPanel({ open, onClose, context }: {
         <button onClick={onClose} aria-label="Close" className="rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-ink">✕</button>
       </header>
 
+      {focus && (() => {
+        const rungs = SCOPES_BY_KIND[focus.kind];
+        const scope = focus.scope && rungs.includes(focus.scope) ? focus.scope : rungs[0];
+        const isStock = focus.kind === "price_point" || focus.kind === "company";
+        return (
+          <div className="border-b border-line bg-surface-2 px-4 py-2 text-[12px]">
+            <div className="flex items-center gap-2">
+              <span className="text-muted">Asking about</span>
+              <span className="truncate font-semibold">{focus.label}</span>
+              {isStock && (
+                <input type="date" value={focus.date ?? ""} title="Pick a day to ask about that data point"
+                  onChange={(e) => setFocus(e.target.value
+                    ? { ...focus, kind: "price_point", date: e.target.value, scope: focus.scope === "stock" || !focus.scope ? "point" : focus.scope }
+                    : { ...focus, kind: "company", date: undefined, scope: focus.scope === "point" ? "stock" : focus.scope })}
+                  className="ml-auto rounded border border-line bg-surface px-1 py-0.5 text-[11.5px]" />
+              )}
+              <button onClick={() => setFocus(null)} className={`${isStock ? "" : "ml-auto "}text-muted hover:text-ink`} aria-label="Clear focus">✕</button>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1" role="radiogroup" aria-label="How widely to look">
+              {rungs.map((r) => (
+                <button key={r} role="radio" aria-checked={scope === r} onClick={() => setFocus({ ...focus, scope: r })}
+                  className={`rounded-full border px-2 py-0.5 ${scope === r ? "border-brand bg-surface font-semibold text-brand" : "border-line text-muted hover:text-ink"}`}>
+                  {SCOPE_LABEL[r] ?? r}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="flex-1 overflow-auto px-4 py-3 text-[13px] leading-relaxed">
         {statusError && <p className="rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-bad">Can&apos;t reach the API: {statusError}</p>}
         {status && !status.configured && (
@@ -184,9 +217,11 @@ export default function ChatPanel({ open, onClose, context }: {
         )}
         {turns.length === 0 && status?.configured && (
           <div>
-            <p className="text-muted">Ask about any series, market or company in the store. Every number in an answer comes from a lookup shown under it.</p>
+            <p className="text-muted">{focus
+              ? "Pick how widely to look (from the item itself up to the whole study), then ask. The chat reads the selected data first."
+              : "Ask about any series, market or company in the store, or press Ask next to any item. Every number in an answer comes from a lookup shown under it."}</p>
             <div className="mt-3 grid gap-1.5">
-              {SUGGESTIONS.map((s) => (
+              {(focus ? SCOPE_QUESTIONS[(focus.scope && SCOPES_BY_KIND[focus.kind].includes(focus.scope) ? focus.scope : SCOPES_BY_KIND[focus.kind][0])] ?? SUGGESTIONS : SUGGESTIONS).map((s) => (
                 <button key={s} onClick={() => ask(s)} className="rounded-md border border-line px-3 py-2 text-left text-[12.5px] hover:border-brand hover:bg-surface-2">{s}</button>
               ))}
             </div>

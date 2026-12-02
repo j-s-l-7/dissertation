@@ -6,6 +6,8 @@ import { clip, correlation, fmt, monthEnd, pct, PRICE_KINDS, rebase, stats, toPo
 import { EMPTY_FILTER, matches, type SeriesFilter } from "@/lib/facets";
 import { type Company, type Meta, type ObsSeries, type SeriesMeta } from "@/lib/types";
 import CompanyPicker from "./CompanyPicker";
+import AskButton from "./AskButton";
+import type { Focus } from "@/lib/focus";
 import LineChart, { type Line } from "./LineChart";
 import Seg from "./Seg";
 import SeriesFilters from "./SeriesFilters";
@@ -14,9 +16,9 @@ export type Pick = { code: string; slot: number };
 type Mode = "rebased" | "level";
 const RANGES: [string, number | null][] = [["1Y", 1], ["3Y", 3], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 
-export default function Explore({ meta, country, picks, toggle, onOpenCompanies, extra, onAddCompany }: {
+export default function Explore({ meta, country, picks, toggle, onOpenCompanies, extra, onAddCompany, onAsk }: {
   meta: Meta; country: string | null; picks: Pick[]; toggle: (code: string) => void; onOpenCompanies: () => void;
-  extra: Record<string, SeriesMeta>; onAddCompany: (c: Company) => void;
+  extra: Record<string, SeriesMeta>; onAddCompany: (c: Company) => void; onAsk?: (f: Focus) => void;
 }) {
   const [f, setF] = useState<SeriesFilter>(EMPTY_FILTER);
   const [q, setQ] = useState("");
@@ -165,10 +167,15 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
           {picks.map((p) => {
             const s = byCode.get(p.code);
             return (
-              <button key={p.code} onClick={() => toggle(p.code)} title="Remove" className="text-left hover:underline">
-                <span className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px]" style={{ background: `var(--series-${p.slot + 1})` }} />
-                {s?.name ?? p.code} <span className="font-mono text-[11px] text-muted">{p.code}</span> <span className="text-muted">×</span>
-              </button>
+              <span key={p.code} className="inline-flex items-center">
+                <button onClick={() => toggle(p.code)} title="Remove" className="text-left hover:underline">
+                  <span className="mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px]" style={{ background: `var(--series-${p.slot + 1})` }} />
+                  {s?.name ?? p.code} <span className="font-mono text-[11px] text-muted">{p.code}</span> <span className="text-muted">×</span>
+                </button>
+                <AskButton onAsk={onAsk} focus={p.code.startsWith("EQ:")
+                  ? { kind: "company", id: p.code.slice(3), label: s?.name ?? p.code.slice(3) }
+                  : { kind: "series", id: p.code, label: s?.name ? `${s.name} (${p.code})` : p.code }} />
+              </span>
             );
           })}
         </div>

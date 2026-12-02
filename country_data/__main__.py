@@ -220,7 +220,9 @@ def _equity_workers(args, countries: list[str]) -> int:
 
 def cmd_equity(args) -> int:
     countries = args.country or list(equity.EXCHANGES)
-    unknown = [c for c in countries if c not in equity.EXCHANGES]
+    # India has no Yahoo exchange here but is a market for the steps that read stored prices (Scraper lake)
+    lake_ok = args.action in ("build", "characteristics", "status")
+    unknown = [c for c in countries if c not in equity.EXCHANGES and not (lake_ok and c == "IND")]
     if unknown:
         print(f"no Yahoo exchanges configured for {unknown} (India comes from the Scraper lake)")
         return 2
@@ -345,6 +347,12 @@ def cmd_atlas(args) -> int:
     return 0
 
 
+def cmd_india(args) -> int:
+    from . import india_lake
+    india_lake.run(args.data_dir, args.snapshot, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_bulk(args) -> int:
     from . import bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
@@ -388,6 +396,8 @@ def main(argv=None) -> int:
     sub.add_parser("fsds")
     sub.add_parser("esef")
     sub.add_parser("atlas")
+    ind = sub.add_parser("india")
+    ind.add_argument("--snapshot", help="lake snapshot folder (default: the latest under ~/Ideation-data/snapshots)")
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
@@ -405,7 +415,7 @@ def main(argv=None) -> int:
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
-                "atlas": cmd_atlas}
+                "atlas": cmd_atlas, "india": cmd_india}
     return handlers[args.cmd](args) or 0
 
 

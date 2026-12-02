@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { getCompanies, getCompanyFacets, getCompanyFinancials, getCompanyPrices, type Ranges } from "@/lib/api";
 import { clip, fmt, pct, rebase, stats, type Pt } from "@/lib/stats";
 import type { Company, CompanyFacets, CompanyPrices, FacetValue, Financials, Meta } from "@/lib/types";
+import AskButton from "./AskButton";
+import type { Focus } from "@/lib/focus";
 import LineChart from "./LineChart";
 import Seg from "./Seg";
 
@@ -110,8 +112,8 @@ function toRanges(raw: Record<string, [string, string]>): Ranges {
   return out;
 }
 
-export default function Companies({ meta, country, onCompare }: {
-  meta: Meta; country: string | null; onCompare: (c: Company) => void;
+export default function Companies({ meta, country, onCompare, onAsk }: {
+  meta: Meta; country: string | null; onCompare: (c: Company) => void; onAsk?: (f: Focus) => void;
 }) {
   const [f, setF] = useState<Filters>({ ...DEFAULT, iso3: country ?? "" });
   const [q, setQ] = useState("");
@@ -301,6 +303,7 @@ export default function Companies({ meta, country, onCompare }: {
                 {sel.exchange_name ?? sel.exchange} · {sel.currency} · {sel.sector} › {sel.industry} · {sel.security_type} · {sel.size} {usd(sel.market_cap_usd)}
               </span>
               <span className="ml-auto flex gap-3">
+                <AskButton onAsk={onAsk} focus={{ kind: "company", id: sel.symbol, label: `${sel.name ?? sel.symbol} (${sel.symbol})` }} />
                 {sel.has_prices && (
                   <button onClick={() => onCompare(sel)} className="text-[12.5px] font-semibold text-brand hover:underline">Add to Compare →</button>
                 )}

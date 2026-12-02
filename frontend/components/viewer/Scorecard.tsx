@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { getScorecard, getScorecardBacktest } from "@/lib/api";
 import type { BacktestRow, Meta, Scorecard as Card } from "@/lib/types";
+import type { Focus } from "@/lib/focus";
+import AskButton from "./AskButton";
 
 const fmt = (v: number | null | undefined, d = 1) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(d));
 const signed = (v: number | null | undefined, d = 1) => (v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}`);
@@ -16,7 +18,7 @@ function cellStyle(score: number | null): React.CSSProperties {
 
 /** Countries x rules for one year, in the format of the published "10 rules" for breakout nations, with how
  * each rule has related to later equity returns in this store's own data. */
-export default function Scorecard({ meta, onOpenScreen }: { meta: Meta; onOpenScreen: (iso3: string) => void }) {
+export default function Scorecard({ meta, onOpenScreen, onAsk }: { meta: Meta; onOpenScreen: (iso3: string) => void; onAsk?: (f: Focus) => void }) {
   const [year, setYear] = useState<number | undefined>(undefined);
   const [card, setCard] = useState<Card | null>(null);
   const [bt, setBt] = useState<BacktestRow[]>([]);
@@ -82,13 +84,16 @@ export default function Scorecard({ meta, onOpenScreen }: { meta: Meta; onOpenSc
                 <tr key={t.iso3}>
                   <th className="whitespace-nowrap pr-2 text-left font-normal">
                     <button onClick={() => onOpenScreen(t.iso3)} className="hover:underline" title="Screen this market's companies">{name.get(t.iso3) ?? t.iso3}</button>
+                    <AskButton onAsk={onAsk} focus={{ kind: "country", id: t.iso3, label: name.get(t.iso3) ?? t.iso3 }} />
                   </th>
                   <td className="num px-1 text-center font-semibold" title={`${t.rules_scored} rules scored`}>{signed(t.total, 0)}</td>
                   {card.rules.map((r) => {
                     const c = at.get(`${t.iso3}|${r.id}`);
                     return (
                       <td key={r.id} className="p-0">
-                        <span className="num block h-7 w-[78px] rounded-[4px] pt-1.5 text-center text-[11.5px] text-ink" style={cellStyle(c?.score ?? null)}
+                        <span role={onAsk ? "button" : undefined} tabIndex={onAsk ? 0 : undefined}
+                          onClick={() => onAsk?.({ kind: "scorecard", id: `${t.iso3}|${r.id}|${card.year}`, label: `${name.get(t.iso3) ?? t.iso3} · ${r.title} (${card.year})` })}
+                          className={`num block h-7 w-[78px] rounded-[4px] pt-1.5 text-center text-[11.5px] text-ink ${onAsk ? "cursor-pointer hover:outline hover:outline-1 hover:outline-ink" : ""}`} style={cellStyle(c?.score ?? null)}
                           title={`${name.get(t.iso3) ?? t.iso3} · ${r.title}: ${fmt(c?.value ?? null)} ${r.unit}; score ${c?.score ?? "no data"}`}>
                           {c?.value == null ? "" : fmt(c.value)}
                         </span>
