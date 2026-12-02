@@ -1,0 +1,63 @@
+# Pre-registration for the stock-level model ladder. Committed before any model was fitted (git timestamp is the
+# record). Changing anything here after results exist must be a new, dated entry under [[amendments]], never an edit.
+registered = "2026-12-03"
+
+[lockbox]
+# Rows whose target month (month + 1) falls in or after this year are never used for training, validation, tuning or
+# reporting until `unlock` is set below in a dated amendment. One unlock only.
+first_target_year = 2024
+unlock = false
+
+[held_out]
+# Never used for training. Scored only as a transfer test, once, after the ladder is final.
+# Drawn with numpy default_rng(20261203) from mid-size markets: 2 developed (AUS CAN CHE DEU FRA HKG IRL ISR ITA NLD
+# SGP SWE) and 2 emerging (ARE BRA IDN KOR MEX SAU TWN VNM ZAF). USA, IND, CHN, JPN and GBR were excluded from the draw
+# because the work leans on them. The user may swap these before any result is looked at.
+countries = ["MEX", "SAU", "SGP", "SWE"]
+
+[split]
+# Every row is dated by its target month. For test year Y: train = targets up to December Y-2 (expanding),
+# validation = targets in Y-1 (tuning and early stopping only), test = targets in Y. No target overlaps across sets.
+first_test_year = 2000
+refit = "annual"
+
+[features]
+stock = ["ret_1m", "mom_12_1", "mom_6_1", "vol_3m", "max_ret_1m", "skew_12m", "high52", "zero_ret_3m", "amihud_3m",
+         "spread_cs_1m", "spread_ar_1m", "spread_cs_12m", "spread_ar_12m", "beta_36m", "ivol_36m", "n_missing"]
+market = ["mkt_ret_1m", "mkt_ret_12m"]
+country = ["policy_rate", "yield_10y", "reer", "wui", "gpr", "credit_gap", "dsr", "cpi", "gdp_growth", "milex_gdp",
+           "current_account", "scorecard_total"]
+global = ["vix", "brent_chg12", "gpr_global"]
+# Text features (earnings-release embeddings, tone) join later on (symbol, month) with their own available_from.
+
+[target]
+# Models are trained on next-month return winsorised at the 1st/99th percentile within market-month (placeholder and
+# delisting spikes would otherwise dominate squared-error fits). Reported metrics use both winsorised and raw returns.
+name = "ret_next"
+winsorise = [0.01, 0.99]
+
+[metrics]
+primary = "rank IC: mean monthly Spearman correlation of prediction and next-month return within market, Newey-West t (3 lags)"
+secondary = ["out-of-sample R2 vs a zero forecast (raw and winsorised)",
+             "top-minus-bottom decile, equal weight, gross",
+             "the same excluding the 30% most illiquid stocks by raw Amihud (no point-in-time market cap outside US/India)",
+             "Diebold-Mariano on cross-sectional mean squared-error differences, Newey-West"]
+new_signal_hurdle_t = 3.0
+deflated_sharpe = "computed with the trial count in data/curated/ml/trials.jsonl"
+
+[ladder]
+# Each rung must beat the one below out of sample on the primary metric in a majority of markets.
+rungs = ["zero", "ols3_huber (mom_12_1, ret_1m, vol_3m)", "elastic_net", "lightgbm", "mlp_32_16_8 (3-seed ensemble)",
+         "average of elastic_net, lightgbm, mlp"]
+
+[disclosure]
+# Looks at the data that happened before this registration, including lock-box years:
+prior_looks = ["single-characteristic decile portfolios (equity/characteristic_portfolios.parquet), full history",
+               "US momentum vs French UMD check, full history",
+               "country scorecard backtest (IC +0.17, NW t 2.6), full history",
+               "summary statistics of the panel while building it"]
+
+# [[amendments]]
+# date = ""
+# change = ""
+# reason = ""
