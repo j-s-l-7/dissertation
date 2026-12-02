@@ -158,6 +158,7 @@ INSTRUMENT = {  # kind -> instrument facet
     "spread_pp": "Spread (derived)", "governance_score": "Composite indicator", "uncertainty_index": "Text-based index",
     "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
     "volatility_index": "Index (implied volatility)", "eer_index": "Index (effective exchange rate)",
+    "alt_indicator": "Alternative data estimate",
 }
 OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
 
@@ -206,6 +207,10 @@ def classify_series(s: Series) -> dict:
         cat, sub = COMMODITY[suffix.split(".", 1)[1]]
         extra = {"pricing": "Front-month future, daily" if s.layer == "commodities"
                  else "Benchmark price, monthly (World Bank Pink Sheet)"}
+    elif suffix.startswith("AIS."):
+        dom, cat = D_MACRO, "Trade, ship tracking (IMF PortWatch)"
+        sub = "Chokepoint transits" if suffix.startswith("AIS.CHOKE.") else {
+            "AIS.PORTCALLS": "Port calls", "AIS.IMPORT": "Seaborne imports", "AIS.EXPORT": "Seaborne exports"}[suffix]
     else:
         dom, cat, sub, extra = FIXED[suffix]
         extra = dict(extra)
@@ -217,7 +222,8 @@ def classify_series(s: Series) -> dict:
         "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
         else "Derived" if s.source == "derived"
         else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe"
-        else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst" else "Personal use only (Yahoo)",
+        else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst"
+        else "Publisher terms (IMF PortWatch)" if s.source == "portwatch" else "Personal use only (Yahoo)",
         **extra,
     }
 

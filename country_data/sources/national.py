@@ -233,3 +233,36 @@ def fetch_jst(source_code: str, kind: str = "") -> pd.Series:
     if s.empty:
         raise NoData(f"JST {source_code}: no values")
     return s
+
+
+# ---------------------------------------------------------------- IMF PortWatch (ship tracking)
+
+PORTWATCH_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "portwatch"
+PORTWATCH_LICENCE = ("IMF PortWatch (IMF and University of Oxford, AIS-based estimates): IMF terms of use; research use "
+                     "with attribution, check IMF terms before redistributing")
+
+
+@lru_cache(maxsize=None)
+def _portwatch(name: str) -> pd.DataFrame:
+    import json as _json
+    path = PORTWATCH_DIR / f"{name}.json"
+    if not path.exists():
+        raise NoData(f"no PortWatch file {path.name}: run `python -m country_data bulk portwatch`")
+    df = pd.DataFrame(_json.loads(path.read_text()))
+    if "date" in df:
+        d = df["date"]
+        df["date"] = pd.to_datetime(d, unit="ms") if pd.api.types.is_numeric_dtype(d) else pd.to_datetime(d)
+    return df
+
+
+def fetch_portwatch(source_code: str, kind: str = "") -> pd.Series:
+    """"trade:<ISO3>:<field>" (country daily port calls, import or export tonnes) or "choke:<name>:<field>"."""
+    what, key, field = source_code.split(":", 2)
+    df = _portwatch(f"trade_country_{key}") if what == "trade" else _portwatch("Daily_Chokepoints_Data")
+    if what == "choke":
+        df = df[df["portname"] == key]
+    s = pd.Series(pd.to_numeric(df[field], errors="coerce").to_numpy(), index=pd.DatetimeIndex(df["date"]).normalize())
+    s = s.dropna().groupby(level=0).last()
+    if s.empty:
+        raise NoData(f"PortWatch {source_code}: no values")
+    return s

@@ -364,17 +364,16 @@ def portwatch(root: Path, log=print) -> int:
     (d / "Daily_Chokepoints_Data.json").write_text(_json.dumps(rows))
     log(f"PortWatch chokepoints: {len(rows):,} rows")
     total += len(rows)
-    fields = ["portcalls", "portcalls_container", "portcalls_tanker", "portcalls_dry_bulk", "import", "export",
-              "import_container", "export_container", "import_tanker", "export_tanker"]
-    stats = _json.dumps([{"statisticType": "sum", "onStatisticField": f, "outStatisticFieldName": f} for f in fields])
-    for iso3 in ["USA", "GBR", "FRA", "DEU", "NLD", "ITA", "IRL", "JPN", "HKG", "CHN", "TWN", "AUS", "KOR", "CAN", "BRA",
-                 "MEX", "IDN", "SGP", "SWE", "ISR", "ZAF", "SAU", "ARE", "VNM", "IND", "CHE"]:
+    # country-level daily trade (PortWatch's own country aggregates; server-side statistics are refused)
+    keep = "ISO3,country,date,portcalls,portcalls_container,portcalls_tanker,portcalls_dry_bulk,import,export"
+    for iso3 in ["WLD", "USA", "GBR", "FRA", "DEU", "NLD", "ITA", "IRL", "JPN", "HKG", "CHN", "TWN", "AUS", "KOR", "CAN",
+                 "BRA", "MEX", "IDN", "SGP", "SWE", "ISR", "ZAF", "SAU", "ARE", "VNM", "IND", "CHE"]:
         out, offset = [], 0
         while True:
-            params = {"where": f"ISO3='{iso3}'", "outStatistics": stats, "groupByFieldsForStatistics": "ISO3,date",
-                      "orderByFields": "date", "resultOffset": offset, "resultRecordCount": 1000, "f": "json"}
+            params = {"where": f"ISO3='{iso3}'", "outFields": keep, "orderByFields": "date", "resultOffset": offset,
+                      "resultRecordCount": 1000, "f": "json"}
             try:
-                j = requests.get(base.format("Daily_Ports_Data"), params=params, headers=UA, timeout=180).json()
+                j = requests.get(base.format("Daily_Trade_Data_REG"), params=params, headers=UA, timeout=180).json()
             except Exception as e:  # noqa: BLE001
                 log(f"  {iso3} @ {offset}: {type(e).__name__}")
                 break
@@ -384,7 +383,7 @@ def portwatch(root: Path, log=print) -> int:
                 break
             offset += len(feats)
             time.sleep(0.3)
-        (d / f"ports_country_{iso3}.json").write_text(_json.dumps(out))
+        (d / f"trade_country_{iso3}.json").write_text(_json.dumps(out))
         total += len(out)
         log(f"  {iso3}: {len(out):,} days")
         time.sleep(0.3)

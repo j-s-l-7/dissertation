@@ -19,8 +19,9 @@ FETCHERS = {
     "uncertainty": national.fetch_uncertainty,
     "cboe": national.fetch_cboe,
     "jst": national.fetch_jst,
+    "portwatch": national.fetch_portwatch,
 }
 LICENCES = {"yahoo": yahoo.LICENCE, **official.LICENCES, **national.LICENCES,
             "uncertainty": national.UNCERTAINTY_LICENCE, "cboe": national.CBOE_LICENCE,
-            "jst": national.JST_LICENCE,
+            "jst": national.JST_LICENCE, "portwatch": national.PORTWATCH_LICENCE,
             "derived": "Derived from the input series; inherits their licences"}

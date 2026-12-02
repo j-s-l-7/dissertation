@@ -325,6 +325,12 @@ def cmd_compounders(args) -> int:
     return 0
 
 
+def cmd_fsds(args) -> int:
+    from . import fsds
+    fsds.run(args.data_dir, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_bulk(args) -> int:
     from . import bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
@@ -364,6 +370,7 @@ def main(argv=None) -> int:
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
     sub.add_parser("scorecard")
     sub.add_parser("compounders")
+    sub.add_parser("fsds")
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
@@ -379,7 +386,8 @@ def main(argv=None) -> int:
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
-                "scorecard": cmd_scorecard, "compounders": cmd_compounders}
+                "scorecard": cmd_scorecard, "compounders": cmd_compounders,
+                "fsds": cmd_fsds}
     return handlers[args.cmd](args) or 0
 
 
