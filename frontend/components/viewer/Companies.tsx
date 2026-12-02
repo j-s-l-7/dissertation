@@ -7,16 +7,16 @@ import type { Company, CompanyFacets, CompanyPrices, FacetValue, Financials, Met
 import LineChart from "./LineChart";
 import Seg from "./Seg";
 
-type Field = "iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source";
+type Field = "iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source" | "compounder" | "roe_check";
 type Filters = Record<Field, string>;
-const EMPTY: Filters = { iso3: "", status: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "", quality: "", source: "" };
+const EMPTY: Filters = { iso3: "", status: "", exchange: "", sector: "", industry: "", security_type: "", listing_type: "", size: "", quality: "", source: "", compounder: "", roe_check: "" };
 // The real investable universe: primary listings of common stock. Both chips can be removed.
 const DEFAULT: Filters = { ...EMPTY, security_type: "Common", listing_type: "primary" };
 const CHILDREN: Partial<Record<Field, Field[]>> = { iso3: ["exchange"], sector: ["industry"] };
 const LABELS: Record<Field, string> = {
   iso3: "Market", status: "Listed or delisted", exchange: "Exchange", sector: "Sector", industry: "Industry",
   security_type: "Security type", listing_type: "Listing", size: "Size (USD market cap)", quality: "Price data quality",
-  source: "Price source",
+  source: "Price source", compounder: "Consistent compounder (US, SEC figures)", roe_check: "ROE check (US)",
 };
 const FIN_LABEL: Record<string, string> = {
   revenue: "Revenue", gross_profit: "Gross profit", operating_income: "Operating income", net_income: "Net income",
@@ -71,11 +71,21 @@ const METRICS: [string, string, number][] = [
   ["div_yield_ttm", "Dividend yield, %", 0.01],
   ["market_cap_usd", "Market cap, USD bn", 1e9],
   ["first_year", "Price history from (year)", 1],
+  ["mom_12_1", "Momentum 12-1, %", 0.01],
+  ["beta_36m", "Beta vs market (36m)", 1],
+  ["spread_ar_12m", "Bid-ask spread est. (12m), %", 0.01],
+  ["amihud_3m", "Amihud illiquidity (per USD m)", 1],
+  ["roe_5y", "ROE, 5-year mean, % (US)", 0.01],
+  ["rev_cagr_5y", "Revenue growth 5y, % a year (US)", 0.01],
+  ["insider_net_6m", "Insider net buying, -1 to 1 (US)", 1],
+  ["short_ratio_3m", "Short share of FINRA volume, % (US)", 0.01],
 ];
 const SORTS: [string, string][] = [
   ["market_cap_usd", "Market cap"], ["ret_1y", "1-year return"], ["ret_5y", "5-year return"], ["ret_10y", "10-year return"],
   ["vol_1y", "Volatility"], ["max_drawdown", "Worst drawdown"], ["traded_value_3m_usd", "Traded value"],
-  ["div_yield_ttm", "Dividend yield"], ["first_year", "History start"], ["name", "Name"], ["symbol", "Symbol"],
+  ["div_yield_ttm", "Dividend yield"], ["first_year", "History start"], ["mom_12_1", "Momentum 12-1"],
+  ["beta_36m", "Beta"], ["spread_ar_12m", "Spread estimate"], ["roe_5y", "ROE 5y (US)"], ["rev_cagr_5y", "Revenue growth 5y (US)"],
+  ["name", "Name"], ["symbol", "Symbol"],
 ];
 const RANGES: [string, number | null][] = [["1Y", 1], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 const PAGE = 100;
@@ -367,7 +377,10 @@ export default function Companies({ meta, country, onCompare }: {
                 <th className="pr-3 text-right font-semibold">Mkt cap</th><th className="pr-3 text-right font-semibold">1Y</th>
                 <th className="pr-3 text-right font-semibold">5Y p.a.</th><th className="pr-3 text-right font-semibold">Vol 1Y</th>
                 <th className="pr-3 text-right font-semibold">Worst DD</th><th className="pr-3 text-right font-semibold">Traded/day</th>
-                <th className="pr-3 text-right font-semibold">Div yld</th><th className="pr-3 font-semibold">From</th>
+                <th className="pr-3 text-right font-semibold">Div yld</th>
+                <th className="pr-3 text-right font-semibold" title="Return from month t-12 to t-1 (latest month end)">Mom 12-1</th>
+                <th className="pr-3 text-right font-semibold" title="36-month beta vs the market's equal-weight return">Beta</th>
+                <th className="pr-3 font-semibold">From</th>
                 <th className="font-semibold">Prices</th>
               </tr>
             </thead>
@@ -392,6 +405,8 @@ export default function Companies({ meta, country, onCompare }: {
                   <td className="num pr-3 text-right">{pct(c.max_drawdown)}</td>
                   <td className="num pr-3 text-right">{usd(c.traded_value_3m_usd)}</td>
                   <td className="num pr-3 text-right">{pct(c.div_yield_ttm)}</td>
+                  <td className="num pr-3 text-right">{pct(c.mom_12_1)}</td>
+                  <td className="num pr-3 text-right">{c.beta_36m == null ? "—" : c.beta_36m.toFixed(2)}</td>
                   <td className="num pr-3 text-muted">{c.first_year ?? "—"}</td>
                   <td className="whitespace-nowrap" title={c.quality === "Flagged" ? qualityNote(c) : undefined}>
                     {c.quality === "Clean" ? <span className="text-brand">✓</span>
@@ -405,7 +420,9 @@ export default function Companies({ meta, country, onCompare }: {
           </table>
           <p className="mt-1 text-[11.5px] text-muted">
             Returns use the adjusted close in local currency; 5Y is annualised. Traded/day is the median of close × volume
-            over 3 months, in USD. Worst DD is the largest peak-to-trough fall over the whole history.
+            over 3 months, in USD. Worst DD is the largest peak-to-trough fall over the whole history. Momentum and beta are
+            the latest monthly characteristics (prices only, nothing after each month end). US companies also carry SEC-based
+            ROE, growth and the consistent-compounder screen; ROE is shown as computed and flagged when book equity is small.
           </p>
         </div>
       </section>

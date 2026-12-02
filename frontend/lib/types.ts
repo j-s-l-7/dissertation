@@ -76,13 +76,26 @@ export type Company = {
   div_yield_ttm: number | null;
   spikes: number | null;
   extreme_months: number | null;
+  // latest monthly characteristics (price-based) and US-only extras
+  char_month: string | null;
+  mom_12_1: number | null;
+  beta_36m: number | null;
+  spread_ar_12m: number | null;
+  amihud_3m: number | null;
+  insider_net_6m: number | null;
+  short_ratio_3m: number | null;
+  roe_5y: number | null;
+  roe_min_5y: number | null;
+  rev_cagr_5y: number | null;
+  compounder: string;
+  roe_check: string;
   jumps_50: number | null;
   zero_volume_share: number | null;
 };
 
 export type CompanyPage = { total: number; rows: Company[] };
 export type FacetValue = { value: string; count: number; sector?: string };
-export type CompanyFacets = Record<"iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source", FacetValue[]> & { total: number };
+export type CompanyFacets = Record<"iso3" | "status" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality" | "source" | "compounder" | "roe_check", FacetValue[]> & { total: number };
 
 export type CoverageRow = {
   iso3: string;
