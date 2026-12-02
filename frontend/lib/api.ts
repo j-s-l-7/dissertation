@@ -1,4 +1,4 @@
-import type { CompanyFacets, CompanyPage, CompanyPrices, Meta, ObsResponse, Profile } from "./types";
+import type { CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Heatmap, MarketIndex, Meta, ObsResponse, Profile } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -35,8 +35,20 @@ export const exportUrl = (codes: string[], inr: boolean) =>
 export type CompanyQuery = Record<string, string[]> & { q?: string[] };
 const qs = (f: Record<string, string[]>) =>
   Object.entries(f).filter(([, v]) => v.length).map(([k, v]) => `${k}=${encodeURIComponent(v.join(","))}`).join("&");
-export const getCompanies = (f: Record<string, string[]>, sort: string, desc: boolean, limit: number, offset: number) =>
-  api<CompanyPage>(`/companies?${qs(f)}&sort=${sort}&desc=${desc}&limit=${limit}&offset=${offset}`);
-export const getCompanyFacets = (f: Record<string, string[]>) => api<CompanyFacets>(`/companies/facets?${qs(f)}`);
+/** Numeric screener ranges, e.g. { ret_1y: [0.1, null] } -> "ret_1y:0.1:" */
+export type Ranges = Record<string, [number | null, number | null]>;
+const rq = (r: Ranges) => {
+  const spec = Object.entries(r).filter(([, [lo, hi]]) => lo != null || hi != null)
+    .map(([k, [lo, hi]]) => `${k}:${lo ?? ""}:${hi ?? ""}`).join(",");
+  return spec ? `&ranges=${encodeURIComponent(spec)}` : "";
+};
+export const getCompanies = (f: Record<string, string[]>, sort: string, desc: boolean, limit: number, offset: number, r: Ranges = {}) =>
+  api<CompanyPage>(`/companies?${qs(f)}&sort=${sort}&desc=${desc}&limit=${limit}&offset=${offset}${rq(r)}`);
+export const getCompanyFacets = (f: Record<string, string[]>, r: Ranges = {}) => api<CompanyFacets>(`/companies/facets?${qs(f)}${rq(r)}`);
+export const getCoverage = () => api<CoverageRow[]>("/coverage");
+export const getHeatmap = (window: string, stat: string, ccy: string) =>
+  api<Heatmap>(`/markets/heatmap?window=${window}&stat=${stat}&ccy=${ccy}`);
+export const getMarketIndex = (iso3: string, sector: string, stat: string, ccy: string) =>
+  api<MarketIndex>(`/markets/index?iso3=${iso3}&sector=${encodeURIComponent(sector)}&stat=${stat}&ccy=${ccy}`);
 export const getCompanyPrices = (symbol: string, inr: boolean) =>
   api<CompanyPrices>(`/company/${encodeURIComponent(symbol)}/prices?inr=${inr}`);

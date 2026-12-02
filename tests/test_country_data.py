@@ -281,3 +281,60 @@ class WorkersTest(unittest.TestCase):
         self.assertEqual(sorted(c for g in groups for c in g), sorted(counts))
         loads = [sum(counts[c] for c in g) for g in groups]
         self.assertLess(max(loads) - min(loads), 2700)
+
+
+def _price_frame(sym, closes, start="2020-01-01", volume=1000):
+    d = pd.bdate_range(start, periods=len(closes))
+    return pd.DataFrame({"symbol": sym, "date": d.date, "open": closes, "high": closes, "low": closes,
+                         "close": closes, "adj_close": closes, "volume": volume, "available_from": d.date})
+
+
+class BuildTest(unittest.TestCase):
+    def test_glitch_is_flagged_not_edited(self):
+        from country_data.equity_build import symbol_stats
+        real = [100.0] * 300 + [160.0] * 301          # a real jump that holds: counted, not flagged
+        st = symbol_stats(_price_frame("X", real), None, 1.0, date(2022, 4, 30))
+        self.assertEqual((st["jumps_50"], st["spikes"], st["quality_flag"]), (1, 0, False))
+        spike = [100.0] * 300 + [160.0, 101.0] + [101.0] * 299  # a bad tick that reverts: flagged, not edited
+        st = symbol_stats(_price_frame("X", spike), None, 1.0, date(2022, 4, 30))
+        self.assertEqual((st["spikes"], st["quality_flag"]), (1, True))
+        self.assertAlmostEqual(st["last_close"], 101.0)
+
+    def test_aggregates_ignore_market_cap(self):
+        from country_data import equity_build
+        with tempfile.TemporaryDirectory() as d:
+            mdir = Path(d) / "curated" / "equity" / "monthly"
+            mdir.mkdir(parents=True)
+            months = pd.to_datetime(["2024-01-31", "2024-02-29"])
+            pd.DataFrame({"symbol": ["A", "A", "B", "B"], "month": list(months) * 2,
+                          "ret_local": [None, 0.10, None, -0.02], "ret_inr": [None, 0.1, None, -0.02]}).to_parquet(mdir / "GBR.parquet")
+            stats = pd.DataFrame({"symbol": ["A", "B"], "quality_flag": [False, False]})
+            cls = pd.DataFrame({"symbol": ["A", "B"], "listing_type": "primary", "security_type": "Common",
+                                "sector": "Energy", "market_cap_usd": [1e12, 1e6]})
+            a = equity_build.country_sector(Path(d), stats, cls)
+            b = equity_build.country_sector(Path(d), stats, cls.assign(market_cap_usd=[1e6, 1e12]))
+            pd.testing.assert_frame_equal(a, b)
+            self.assertAlmostEqual(a["ew_ret_local"].iat[0], 0.04)
+
+    def test_incremental_rebuild_only_touches_changed_files(self):
+        import os
+        from country_data import equity, equity_build
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for s in ("A.L", "B.L"):
+                equity._write(equity.price_path(root, "GBR", s), _price_frame(s, [1.0 + i / 100 for i in range(300)]))
+            u = pd.DataFrame({"symbol": ["A.L", "B.L"], "currency": "GBP"})
+            empty = pd.DataFrame(columns=["symbol", "iso3", "built_from_mtime"])
+            job = lambda old: (str(root), "GBR", u, old, {"GBP": 1.3}, date(2021, 3, 1))
+            stats, panel = equity_build._country(job(empty))
+            self.assertEqual(len(stats), 2)
+            stats2, panel2 = equity_build._country(job(stats))
+            self.assertIsNone(panel2)  # nothing changed
+            _, panel_old = equity_build._country(job(stats.drop(columns="stats_version")))
+            self.assertEqual(sorted(panel_old["symbol"].unique()), ["A.L", "B.L"])  # older stats: all recomputed
+            p = equity.price_path(root, "GBR", "B.L")
+            os.utime(p, (p.stat().st_atime, p.stat().st_mtime + 10))
+            stats3, panel3 = equity_build._country(job(stats2))
+            self.assertEqual(sorted(panel3["symbol"].unique()), ["A.L", "B.L"])
+            changed = stats3[stats3["built_from_mtime"] != stats3["symbol"].map(dict(zip(stats2["symbol"], stats2["built_from_mtime"])))]
+            self.assertEqual(changed["symbol"].tolist(), ["B.L"])

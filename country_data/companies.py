@@ -7,11 +7,15 @@ import pandas as pd
 
 from .equity import equity_dir, price_path
 
-FACETS = ("iso3", "exchange", "sector", "industry", "security_type", "listing_type", "size")
+FACETS = ("iso3", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality")
+# numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
+METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
+           "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year")
 SIZE_ORDER = ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nano cap", "Unknown size"]
 COLUMNS = ["symbol", "name", "iso3", "exchange", "exchange_name", "currency", "sector", "industry",
            "security_type", "listing_type", "primary_symbol", "listing_rule", "size", "market_cap_usd",
-           "first_trade_date", "reports_in_foreign_ccy"]
+           "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "jumps_50", "zero_volume_share",
+           "last_date", *[m for m in METRICS if m != "market_cap_usd"]]
 
 
 class Companies:
@@ -22,6 +26,15 @@ class Companies:
         if len(u) and (d / "classification.parquet").exists():
             c = pd.read_parquet(d / "classification.parquet").drop(columns=["iso3", "exchange"])
             u = u.merge(c, on="symbol", how="left")
+        sp = d / "company_stats.parquet"
+        if len(u) and sp.exists():
+            st = pd.read_parquet(sp).drop(columns=["iso3", "built_from_mtime", "stats_version"], errors="ignore")
+            u = u.merge(st, on="symbol", how="left")
+        if "first_date" in u:
+            u["first_year"] = pd.to_datetime(u["first_date"]).dt.year
+        # data quality: clean, flagged (spike-and-revert, mostly zero volume, stale) or not fetched yet
+        qf = u["quality_flag"] if "quality_flag" in u else pd.Series(pd.NA, index=u.index)
+        u["quality"] = qf.map({True: "Flagged", False: "Clean"}).fillna("No prices yet")
         for col, default in [("sector", "Unclassified"), ("industry", "Unclassified"), ("security_type", "Common"),
                              ("listing_type", "primary"), ("size", "Unknown size")]:
             if col not in u:
@@ -33,8 +46,15 @@ class Companies:
         self.u = u[COLUMNS].reset_index(drop=True) if len(u) else pd.DataFrame(columns=COLUMNS)
         self.by_symbol = self.u.set_index("symbol", drop=False) if len(self.u) else None
 
-    def _mask(self, filters: dict[str, list[str]], q: str, skip: str | None = None) -> pd.Series:
+    def _mask(self, filters: dict[str, list[str]], q: str, skip: str | None = None,
+              ranges: dict[str, tuple[float | None, float | None]] | None = None) -> pd.Series:
         m = pd.Series(True, index=self.u.index)
+        for k, (lo, hi) in (ranges or {}).items():
+            col = pd.to_numeric(self.u[k], errors="coerce")
+            if lo is not None:
+                m &= col >= lo
+            if hi is not None:
+                m &= col <= hi
         for k, vals in filters.items():
             if k != skip and vals:
                 m &= self.u[k].isin(vals)
@@ -44,8 +64,9 @@ class Companies:
                   | self.u["name"].fillna("").str.lower().str.contains(needle, regex=False))
         return m
 
-    def page(self, filters: dict, q: str, sort: str, desc: bool, limit: int, offset: int) -> dict:
-        df = self.u[self._mask(filters, q)]
+    def page(self, filters: dict, q: str, sort: str, desc: bool, limit: int, offset: int,
+             ranges: dict | None = None) -> dict:
+        df = self.u[self._mask(filters, q, ranges=ranges)]
         if sort in df.columns:
             df = df.sort_values(sort, ascending=not desc, na_position="last")
         rows = df.iloc[offset:offset + limit].copy()
@@ -53,10 +74,10 @@ class Companies:
         rows["first_trade_date"] = rows["first_trade_date"].astype(str).replace({"None": None, "NaT": None})
         return {"total": int(len(df)), "rows": rows.to_dict("records")}
 
-    def facets(self, filters: dict, q: str) -> dict:
+    def facets(self, filters: dict, q: str, ranges: dict | None = None) -> dict:
         out = {}
         for k in FACETS:
-            counts = self.u[self._mask(filters, q, skip=k)][k].value_counts()
+            counts = self.u[self._mask(filters, q, skip=k, ranges=ranges)][k].value_counts()
             vals = [{"value": v, "count": int(n)} for v, n in counts.items()]
             if k == "size":
                 vals.sort(key=lambda x: SIZE_ORDER.index(x["value"]) if x["value"] in SIZE_ORDER else 99)
@@ -65,7 +86,7 @@ class Companies:
                 for x in vals:
                     x["sector"] = sector_of.get(x["value"], "Unclassified")
             out[k] = vals
-        out["total"] = int(self._mask(filters, q).sum())
+        out["total"] = int(self._mask(filters, q, ranges=ranges).sum())
         return out
 
     def prices(self, symbol: str, data=None) -> dict | None:
@@ -95,3 +116,59 @@ class Companies:
                 "close": [round(float(v), 6) for v in p["close"]],
                 "adj_close": [round(float(v), 6) for v in p["adj_close"]],
                 "volume": [None if pd.isna(v) else int(v) for v in p["volume"]]}
+
+
+def parse_ranges(spec: str) -> dict[str, tuple[float | None, float | None]]:
+    """"ret_1y:0.1:,vol_1y::0.4" -> {"ret_1y": (0.1, None), "vol_1y": (None, 0.4)}; unknown fields are ignored."""
+    out = {}
+    for part in filter(None, spec.split(",")):
+        name, _, rest = part.partition(":")
+        lo, _, hi = rest.partition(":")
+        if name in METRICS:
+            out[name] = (float(lo) if lo else None, float(hi) if hi else None)
+    return out
+
+
+WINDOWS = {"1y": 12, "3y": 36, "5y": 60, "10y": 120}
+
+
+class Markets:
+    """Country x sector views from equity/country_sector.parquet (equal-weight and median monthly returns of
+    primary common stock without data-quality flags; today's survivors only)."""
+
+    def __init__(self, root: Path):
+        d = equity_dir(Path(root))
+        self.cs = pd.read_parquet(d / "country_sector.parquet") if (d / "country_sector.parquet").exists() else pd.DataFrame()
+        self.coverage = pd.read_parquet(d / "coverage.parquet") if (d / "coverage.parquet").exists() else pd.DataFrame()
+        if len(self.cs):
+            self.cs["month"] = pd.to_datetime(self.cs["month"])
+            self.last_month = self.cs["month"].max()
+
+    def heatmap(self, window: str, stat: str, ccy: str) -> dict:
+        """Compounded (annualised beyond 1 year) return per country x sector over the trailing window."""
+        if self.cs.empty:
+            return {"cells": [], "as_of": None}
+        col = f"{'ew' if stat == 'ew' else 'median'}_ret_{'inr' if ccy == 'inr' else 'local'}"
+        months = WINDOWS.get(window, 12)
+        # the last month is usually incomplete: end the window at the last complete month
+        end = self.last_month - pd.offsets.MonthEnd(1)
+        w = self.cs[(self.cs["month"] > end - pd.offsets.MonthEnd(months)) & (self.cs["month"] <= end)]
+        cells = []
+        for (iso3, sector), g in w.groupby(["iso3", "sector"]):
+            r = g[col].dropna()
+            if len(r) < months * 0.9:
+                continue  # too short a history for this window
+            total = float((1 + r).prod() - 1)
+            ann = total if months <= 12 else (1 + total) ** (12 / months) - 1
+            cells.append({"iso3": iso3, "sector": sector, "value": ann, "n": int(g["n"].iloc[-1]),
+                          "months": int(len(r))})
+        return {"cells": cells, "as_of": end.date().isoformat(), "window": window, "stat": stat, "ccy": ccy}
+
+    def index(self, iso3: str, sector: str, stat: str, ccy: str) -> dict:
+        """Monthly equal-weight (or median) index, rebased to 100, with the company count per month."""
+        col = f"{'ew' if stat == 'ew' else 'median'}_ret_{'inr' if ccy == 'inr' else 'local'}"
+        g = self.cs[(self.cs["iso3"] == iso3) & (self.cs["sector"] == sector)].sort_values("month")
+        g = g.dropna(subset=[col])
+        level = 100 * (1 + g[col]).cumprod()
+        return {"dates": [d.date().isoformat() for d in g["month"]], "values": [round(float(v), 4) for v in level],
+                "n": [int(x) for x in g["n"]]}

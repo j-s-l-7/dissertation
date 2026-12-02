@@ -54,11 +54,44 @@ export type Company = {
   first_trade_date: string | null;
   reports_in_foreign_ccy: boolean | null;
   has_prices: boolean;
+  // company_stats.parquet (null until prices are fetched and built)
+  quality: "Clean" | "Flagged" | "No prices yet";
+  last_date: string | null;
+  n_days: number | null;
+  first_year: number | null;
+  ret_1y: number | null;
+  ret_3y: number | null;
+  ret_5y: number | null;
+  ret_10y: number | null;
+  ret_full_ann: number | null;
+  vol_1y: number | null;
+  vol_5y: number | null;
+  max_drawdown: number | null;
+  traded_value_3m_usd: number | null;
+  div_yield_ttm: number | null;
+  spikes: number | null;
+  jumps_50: number | null;
+  zero_volume_share: number | null;
 };
 
 export type CompanyPage = { total: number; rows: Company[] };
 export type FacetValue = { value: string; count: number; sector?: string };
-export type CompanyFacets = Record<"iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size", FacetValue[]> & { total: number };
+export type CompanyFacets = Record<"iso3" | "exchange" | "sector" | "industry" | "security_type" | "listing_type" | "size" | "quality", FacetValue[]> & { total: number };
+
+export type CoverageRow = {
+  iso3: string;
+  listed: number;
+  primary_common: number;
+  with_prices: number;
+  primary_common_with_prices: number;
+  daily_rows: number;
+  earliest: string | null;
+  median_first_year: number | null;
+};
+
+export type HeatCell = { iso3: string; sector: string; value: number; n: number; months: number };
+export type Heatmap = { cells: HeatCell[]; as_of: string | null; window: string; stat: string; ccy: string };
+export type MarketIndex = { dates: string[]; values: number[]; n: number[] };
 export type CompanyPrices = {
   symbol: string;
   name: string | null;
