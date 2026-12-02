@@ -8,12 +8,13 @@ import pandas as pd
 from .equity import equity_dir, price_path
 
 FACETS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality",
-          "source")
+          "source", "compounder", "roe_check")
 # latest monthly characteristics (characteristics_latest.parquet) shown in the screener
 CHARS = ("mom_12_1", "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", "amihud_3m", "spread_ar_12m",
          "spread_cs_12m", "zero_ret_3m")
 # US only: insider net purchase ratio over 6 months of filings, FINRA short share of volume over 3 months
-US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m")
+US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y", "roe_min_5y", "rev_cagr_5y",
+             "ni_cagr_5y", "growth_vol_5y")
 TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y", *CHARS, *US_EXTRAS)
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
@@ -23,7 +24,7 @@ COLUMNS = ["symbol", "name", "iso3", "exchange", "exchange_name", "currency", "s
            "security_type", "listing_type", "primary_symbol", "listing_rule", "size", "market_cap_usd",
            "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "extreme_months", "jumps_50",
            "zero_volume_share",
-           "last_date", "status", "exit_date", "source", "adjustment", "char_month",
+           "last_date", "status", "exit_date", "source", "adjustment", "char_month", "compounder", "roe_check", "fund_fy",
            *[m for m in METRICS if m != "market_cap_usd"]]
 
 
@@ -43,6 +44,13 @@ def _extras(root: Path) -> pd.DataFrame:
         tot = g["b"] + g["s"]
         g["insider_net_6m"] = (g["b"] - g["s"]) / tot.where(tot > 0)
         out = out.merge(g[["insider_net_6m", "insider_buys_6m"]].reset_index(), on="symbol", how="outer")
+    if (usa / "compounders_us.parquet").exists():
+        c = pd.read_parquet(usa / "compounders_us.parquet").dropna(subset=["symbol"])
+        c = c.drop_duplicates("symbol", keep="last")
+        c["compounder"] = c["compounder"].map({True: "Consistent compounder (US)", False: "Not a compounder (US)"})
+        c["roe_check"] = c["roe_flag"].map({"ok": "ROE reliable", "small or negative equity": "ROE flagged: small or negative equity"})
+        out = out.merge(c[["symbol", "fy", "roe_5y", "roe_min_5y", "rev_cagr_5y", "ni_cagr_5y", "growth_vol_5y",
+                           "compounder", "roe_check"]].rename(columns={"fy": "fund_fy"}), on="symbol", how="outer")
     if (usa / "finra_short_monthly.parquet").exists():
         f = pd.read_parquet(usa / "finra_short_monthly.parquet")
         f = f[pd.to_datetime(f["month"]) > pd.Timestamp.today() - pd.DateOffset(months=3)]
@@ -85,6 +93,8 @@ class Companies:
         for col in TRAILING:
             if col in u:
                 u.loc[gone, col] = float("nan")
+        for col in ("compounder", "roe_check"):
+            u[col] = u[col].fillna("No SEC five-year figures") if col in u else "No SEC five-year figures"
         for col, default in [("sector", "Unclassified"), ("industry", "Unclassified"), ("security_type", "Common"),
                              ("listing_type", "primary"), ("size", "Unknown size")]:
             if col not in u:

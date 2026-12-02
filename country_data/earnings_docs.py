@@ -6,8 +6,9 @@ For each earnings 8-K in exchange/USA/sec_earnings_events.parquet (from `exchang
 company in the price universe, the filing's EX-99 exhibits are fetched: EX-99.1 is usually the press release,
 EX-99.2 often CFO commentary, prepared remarks or slides as text. Each filing is stored once as
 data/raw/sec_earnings/<cik>/<accession>.json.gz (text with the acceptance time), so reruns only add new filings.
-Order: largest companies first, newest filings first, then older years. Paced at about 4 requests a second with
-the SEC User-Agent from config/local.toml.
+Order: newest year first, largest companies first within a year, back to March 2003 (Item 12, then Item 2.02 from
+August 2004). Each exhibit's complete text is stored. Paced at about 5 requests a second with the SEC User-Agent
+from config/local.toml (the SEC's limit is 10).
 
 Not collected: earnings-call transcripts. They are written and owned by transcript services (no free, licensed
 bulk source); the commentary companies file themselves is what this module keeps.
@@ -26,7 +27,8 @@ import requests
 
 from .equity import equity_dir
 
-PAUSE = 0.25
+PAUSE = 0.1
+TOTAL_RATE = 8.0  # requests a second across all workers (the SEC allows 10 per machine)
 ROW = re.compile(r'<td scope="row">([^<]*)</td>\s*<td scope="row"><a href="([^"]+)">([^<]+)</a></td>\s*'
                  r'<td scope="row">([^<]*)</td>', re.S)
 
@@ -55,14 +57,29 @@ def exhibits(index_html: str) -> list[tuple[str, str]]:
     return out
 
 
-def fetch_filing(cik: str, accession: str, headers: dict, session=None) -> dict:
+class Throttle:
+    """At most `rate` requests a second from this process."""
+
+    def __init__(self, rate: float):
+        self.gap, self.last = 1.0 / rate, 0.0
+
+    def wait(self):
+        now = time.monotonic()
+        if now - self.last < self.gap:
+            time.sleep(self.gap - (now - self.last))
+        self.last = time.monotonic()
+
+
+def fetch_filing(cik: str, accession: str, headers: dict, session=None, throttle: Throttle | None = None) -> dict:
     s = session or requests
+    throttle = throttle or Throttle(1 / PAUSE)
     base = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}"
+    throttle.wait()
     r = s.get(f"{base}/{accession}-index.htm", headers=headers, timeout=60)
     r.raise_for_status()
     docs = []
     for typ, href in exhibits(r.text):
-        time.sleep(PAUSE)
+        throttle.wait()
         d = s.get(f"https://www.sec.gov{href}", headers=headers, timeout=60)
         if d.status_code == 200:
             docs.append({"type": typ, "name": href.rsplit("/", 1)[-1], "text": html_to_text(d.text)})
@@ -83,10 +100,17 @@ def queue(root: Path, since: str | None = None) -> pd.DataFrame:
     return ev.sort_values(["year", "market_cap", "filed"], ascending=[False, False, False])
 
 
-def run(root: Path, since: str | None = None, limit: int | None = None, log=print) -> dict:
+def run(root: Path, since: str | None = None, limit: int | None = None, worker: int = 0, workers: int = 1,
+        log=print) -> dict:
+    """Worker `worker` of `workers` takes the filings whose accession hashes to it, and paces itself at
+    TOTAL_RATE / workers requests a second, so all workers together stay under the SEC limit."""
+    import zlib
     from .sec import user_agent
     h = {"User-Agent": user_agent()}
     q = queue(root, since)
+    if workers > 1:
+        q = q[q["accession"].map(lambda a: zlib.crc32(a.encode()) % workers) == worker]
+    throttle = Throttle(TOTAL_RATE / workers)
     out_root = raw_dir(root)
     session = requests.Session()
     done = fetched = failed = 0
@@ -98,7 +122,7 @@ def run(root: Path, since: str | None = None, limit: int | None = None, log=prin
         if limit is not None and fetched >= limit:
             break
         try:
-            doc = fetch_filing(row.cik, row.accession, h, session)
+            doc = fetch_filing(row.cik, row.accession, h, session, throttle)
         except requests.RequestException as e:
             failed += 1
             log(f"{row.symbol} {row.accession}: {type(e).__name__}")
@@ -110,9 +134,8 @@ def run(root: Path, since: str | None = None, limit: int | None = None, log=prin
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(doc, f)
         fetched += 1
-        if fetched % 200 == 0:
+        if fetched % 500 == 0:
             log(f"{fetched:,} filings fetched ({done:,} already stored, {failed} failed); last {row.symbol} {row.filed}")
-        time.sleep(PAUSE)
     log(f"earnings docs: {fetched:,} fetched, {done:,} already stored, {failed} failed, {len(q):,} in the queue")
     return {"fetched": fetched, "stored_before": done, "failed": failed, "queue": len(q)}
 

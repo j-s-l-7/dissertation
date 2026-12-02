@@ -307,10 +307,13 @@ def _8k_part(job: tuple) -> int:
 
 
 def earnings_events(k8: pd.DataFrame) -> pd.DataFrame:
-    """8-K filings with Item 2.02 (results of operations), timed in New York: a release accepted before 09:30
+    """8-K earnings releases (Item 2.02, or Item 12 before 23 Aug 2004), timed in New York: a release accepted before 09:30
     reaches the market that day, one after 16:00 the next weekday. `event_day` is that first trading day (weekends
     skipped; exchange holidays are not, so a holiday event day rolls to the next priced day downstream)."""
-    e = k8[k8["items"].fillna("").str.split(",").apply(lambda x: "2.02" in [s.strip() for s in x])].copy()
+    codes = k8["items"].fillna("").str.split(",").apply(lambda x: {s.strip() for s in x})
+    # Item 2.02 from 23 Aug 2004; before that, Item 12 "Results of Operations and Financial Condition" (Mar 2003+)
+    e = k8[codes.apply(lambda c: "2.02" in c) | (codes.apply(lambda c: "12" in c) & (k8["filed"] < "2004-08-23"))].copy()
+    e["item"] = codes.loc[e.index].apply(lambda c: "2.02" if "2.02" in c else "12")
     ts = pd.to_datetime(e["accepted"], utc=True, errors="coerce").dt.tz_convert("America/New_York")
     hm = ts.dt.hour * 60 + ts.dt.minute
     e["accepted_et"] = ts.dt.strftime("%Y-%m-%d %H:%M")
@@ -344,4 +347,17 @@ def write_8k(root: Path, workers: int = 6, chunks: int = 48, log=print) -> pd.Da
     ev.to_parquet(out / "sec_earnings_events.parquet", index=False)
     log(f"SEC 8-K: {len(k8):,} filings; {len(ev):,} earnings releases (Item 2.02) from {ev['cik'].nunique():,} "
         f"filers, {ev['filed'].min()} to {ev['filed'].max()}; timing {ev['timing'].value_counts().to_dict()}")
+    return ev
+
+
+def rebuild_events(root: Path, log=print) -> pd.DataFrame:
+    """Earnings events again from the stored sec_8k.parquet (no re-parse of submissions.zip)."""
+    out = out_dir(root)
+    ev = earnings_events(pd.read_parquet(out / "sec_8k.parquet"))
+    cik_to_ticker = {}
+    for t, c in ticker_ciks(root).items():
+        cik_to_ticker.setdefault(c, t)
+    ev["ticker_now"] = ev["cik"].map(cik_to_ticker)
+    ev.to_parquet(out / "sec_earnings_events.parquet", index=False)
+    log(f"SEC earnings events: {len(ev):,} ({ev['item'].value_counts().to_dict()}), {ev['filed'].min()} to {ev['filed'].max()}")
     return ev

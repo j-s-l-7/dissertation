@@ -42,6 +42,8 @@ SYSTEM = """You answer questions about a local research database through the too
 - Monthly price-based characteristics per company (momentum, reversal, volatility, beta, idiosyncratic volatility,
   52-week high, max return, Amihud illiquidity, Corwin-Schultz and Abdi-Ranaldo spreads) and country long-short
   decile returns for several signals. No historical size/value/turnover: there are no point-in-time share counts.
+- US "consistent compounder" screen from SEC figures: 5-year mean and minimum ROE, revenue growth vs the nominal
+  GDP hurdle, growth volatility (facet compounder; thresholds are this store's).
 - US only: SEC annual financials (as first filed), insider open-market trades (Forms 3/4/5, 2006+), earnings
   release dates from 8-K Item 2.02 with before-open/after-close timing, FINRA daily short-sale volume (2018+).
 - A country scorecard per year in the format of the published "10 rules" for breakout nations (growth, people,
@@ -141,18 +143,20 @@ def _thin(points: list, n: int) -> list:
 # ---------------------------------------------------------------- tools
 
 FACET_FIELDS = ["iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size",
-                "quality", "source"]
+                "quality", "source", "compounder", "roe_check"]
 SCREEN_COLUMNS = ["symbol", "name", "iso3", "status", "exit_date", "sector", "industry", "size", "market_cap_usd",
                   "ret_1y", "ret_5y", "ret_full_ann", "vol_1y", "max_drawdown", "div_yield_ttm",
                   "traded_value_3m_usd", "mom_12_1", "beta_36m", "spread_ar_12m", "char_month", "insider_net_6m",
-                  "short_ratio_3m", "first_date", "last_date", "quality", "source"]
+                  "short_ratio_3m", "roe_5y", "roe_min_5y", "rev_cagr_5y", "compounder", "roe_check", "first_date", "last_date",
+                  "quality", "source"]
 FIN_METRICS = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted", "operating_cash_flow",
                "capex", "dividends_paid", "rnd", "total_assets", "total_liabilities", "equity", "cash",
                "long_term_debt"]
 RANGE_METRICS = ["market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
                  "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year", "mom_12_1",
                  "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", "amihud_3m", "spread_ar_12m",
-                 "spread_cs_12m", "zero_ret_3m", "insider_net_6m", "insider_buys_6m", "short_ratio_3m"]
+                 "spread_cs_12m", "zero_ret_3m", "insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y",
+                 "roe_min_5y", "rev_cagr_5y", "ni_cagr_5y", "growth_vol_5y"]
 _str = {"type": "string"}
 _strs = {"type": "array", "items": _str, "maxItems": 40}
 
