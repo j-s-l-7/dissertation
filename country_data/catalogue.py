@@ -21,7 +21,7 @@ STAGES: dict[int, tuple[str, list[str]]] = {
     6: ("Political environment", ["political", "political_monthly", "uncertainty_q", "uncertainty_m"]),
     7: ("Geography", ["geographic"]),
     8: ("Economy and demographics", ["macro", "macro_ext", "fin_cycle", "macro_longrun",
-                                         "trade_ais"]),
+                                         "trade_ais", "defence"]),
 }
 LAYERS = [layer for _, layers in STAGES.values() for layer in layers]
 ROW_FIELDS = ("code", "country_iso3", "source", "source_code", "name", "unit", "currency", "kind")

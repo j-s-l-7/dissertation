@@ -146,6 +146,8 @@ def cmd_run_all(args) -> int:
     log_dir = Path(args.data_dir) / "logs" / f"{pd.Timestamp.now():%Y%m%d-%H%M%S}"
     log_dir.mkdir(parents=True, exist_ok=True)
     phase1, phase2 = _jobs(list(text.NAMES))
+    if getattr(args, "no_wikipedia", False):
+        phase1 = [j for j in phase1 if j[0] not in ("geofacts", "leaders")]
     results = []
     for phase, jobs in (("phase 1", phase1), ("phase 2", phase2)):
         print(f"{phase}: {len(jobs)} scrapers, up to {args.parallel} at once (logs: {log_dir})", flush=True)
@@ -337,6 +339,12 @@ def cmd_esef(args) -> int:
     return 0
 
 
+def cmd_atlas(args) -> int:
+    from . import knowledge
+    knowledge.build_atlas(args.data_dir, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_bulk(args) -> int:
     from . import bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
@@ -360,6 +368,7 @@ def main(argv=None) -> int:
     t.add_argument("--country", nargs="+")
     r = sub.add_parser("run-all")
     r.add_argument("--parallel", type=int, default=18)
+    r.add_argument("--no-wikipedia", action="store_true", help="skip the Wikidata leader and geography jobs")
     sub.add_parser("status")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
@@ -378,6 +387,7 @@ def main(argv=None) -> int:
     sub.add_parser("compounders")
     sub.add_parser("fsds")
     sub.add_parser("esef")
+    sub.add_parser("atlas")
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
@@ -394,7 +404,8 @@ def main(argv=None) -> int:
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
-                "fsds": cmd_fsds, "esef": cmd_esef}
+                "fsds": cmd_fsds, "esef": cmd_esef,
+                "atlas": cmd_atlas}
     return handlers[args.cmd](args) or 0
 
 

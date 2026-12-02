@@ -231,6 +231,7 @@ class ChatRequest(BaseModel):
     message: str
     session_id: str | None = None
     context: dict | None = None
+    focus: dict | None = None  # {kind: series|company|country|market_sector|scorecard|view, id, mode: isolation|context, label}
 
 
 class ChatReset(BaseModel):
@@ -252,7 +253,7 @@ def chat_stream(req: ChatRequest):
     tools, sessions = _chat_parts()
 
     def events():
-        for ev in chat(sessions, tools, req.session_id, req.message, req.context):
+        for ev in chat(sessions, tools, req.session_id, req.message, req.context, focus=req.focus):
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -277,6 +277,26 @@ TOOL_SPECS: list[dict] = [
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["ticker"], "properties": {
          "ticker": _str, "n": {"type": "integer", "minimum": 1, "maximum": 3},
          "max_chars": {"type": "integer", "minimum": 2000, "maximum": 20000}}}},
+    {"name": "related_data",
+     "description": "Data linked to one item, for reading it in the broader picture: for a series, the same "
+                    "country's key indicators, the same indicator in other countries, and correlations; for a company, "
+                    "its country card, same-industry peers, sector index and return correlations; for a country, its "
+                    "card next to every other country's card and global drivers.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["kind", "id"], "properties": {
+         "kind": {"type": "string", "enum": ["series", "company", "country"]}, "id": _str}}},
+    {"name": "correlations",
+     "description": "Pairwise correlations of monthly data for up to 12 items: series codes, or companies written "
+                    "EQ:<symbol>. transform 'change' (default) uses % changes for positive series and differences "
+                    "otherwise; 'level' uses levels. At least 24 overlapping months. Correlation is association only.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["items"], "properties": {
+         "items": {"type": "array", "items": _str, "maxItems": 12}, "start": _str,
+         "transform": {"type": "string", "enum": ["change", "level"]}}}},
+    {"name": "country_card",
+     "description": "One country's latest key readings in one place: equity index returns (local and INR), currency "
+                    "vs USD, policy rate, 10y yield, inflation, growth, credit gap, debt service, REER vs its 10-year "
+                    "mean, uncertainty, geopolitical risk, port calls, and the scorecard total and rules.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["iso3"],
+                      "properties": {"iso3": _str}}},
     {"name": "data_coverage",
      "description": "Coverage per equity market (listed, primary common, with prices, earliest date, delisted "
                     "companies, US exits without prices) and the latest verification checks.",
@@ -538,6 +558,19 @@ class Tools:
         return {"ticker": ticker.upper(), "releases": docs,
                 "note": "Text as filed with the SEC; numbers in it are the company's own (unaudited release)."}
 
+    def related_data(self, kind: str, id: str):
+        from .knowledge import related
+        return related(self, kind, id)
+
+    def correlations(self, items: list[str], start: str | None = None, transform: str = "change"):
+        from .knowledge import correlations
+        return correlations(self.data(), items, start, transform)
+
+    def country_card(self, iso3: str):
+        from .knowledge import card
+        sc = self.root / "curated" / "scorecard" / "scorecard.parquet"
+        return card(self.data(), iso3.upper(), pd.read_parquet(sc) if sc.exists() else None)
+
     def data_coverage(self):
         cov = self.markets().coverage
         path = self.root / "curated" / "verify" / "summary.parquet"
@@ -629,10 +662,14 @@ def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
     """One streamed Messages API call: Claude Opus 5.5, adaptive thinking (always on for this model), effort set
     explicitly, server-side refusal fallback, the tools and system prompt cached."""
     defs = tools.definitions()
+    from .knowledge import load_atlas
+    atlas = load_atlas(tools.root)
+    system = SYSTEM + ("\n\nThe store atlas below summarises everything held and the latest picture; use it to "
+                       "orient, and the tools for exact values and dates.\n\n" + atlas if atlas else "")
 
     def step(messages: list) -> Iterator[dict]:
         with client.beta.messages.stream(
-            model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, tools=defs, messages=messages,
+            model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=defs, messages=messages,
             thinking={"type": "adaptive"}, output_config={"effort": EFFORT},
             betas=[FALLBACK_BETA], fallbacks="default", cache_control={"type": "ephemeral"},
         ) as stream:
@@ -650,7 +687,7 @@ def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
 
 
 def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, context: dict | None = None,
-         client=None) -> Iterator[dict]:
+         client=None, focus: dict | None = None) -> Iterator[dict]:
     """Events for one question: session, status, tool_start, tool_result, text, done or error."""
     import anthropic
     key = api_key()
@@ -662,7 +699,12 @@ def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, conte
     sid, messages = sessions.get(sid)
     yield {"type": "session", "id": sid}
     client = client or anthropic.Anthropic(api_key=key)
-    messages.append({"role": "user", "content": _context_line(context) + question.strip()[:4000]})
+    brief = ""
+    if focus and focus.get("kind"):
+        from .knowledge import scoped_brief
+        yield {"type": "status", "text": f"Reading the selected data ({focus.get('scope') or 'item'})"}
+        brief = scoped_brief(tools, focus)
+    messages.append({"role": "user", "content": brief + _context_line(context) + question.strip()[:4000]})
     started = time.time()
     try:
         yield from run_turn(messages, tools, claude_step(client, tools))
