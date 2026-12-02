@@ -201,6 +201,27 @@ def yahoo_download(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[st
     return out, errors
 
 
+def missing_path(data_dir: Path) -> Path:
+    return equity_dir(data_dir) / "missing.json"
+
+
+def load_missing(data_dir: Path, today: date) -> dict[str, str]:
+    """Symbols that failed today with an explicit Yahoo error (bad period, no data): skipped until tomorrow."""
+    p = missing_path(data_dir)
+    if not p.exists():
+        return {}
+    m = json.loads(p.read_text())
+    return {k: v["error"] for k, v in m.items() if v.get("date") == today.isoformat()}
+
+
+def save_missing(data_dir: Path, new: dict[str, str], today: date) -> None:
+    p = missing_path(data_dir)
+    m = json.loads(p.read_text()) if p.exists() else {}
+    m.update({k: {"date": today.isoformat(), "error": v} for k, v in new.items()})
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(m, indent=0))
+
+
 def is_fresh(path: Path, today: date) -> bool:
     return path.exists() and datetime.fromtimestamp(path.stat().st_mtime).date() >= today
 
@@ -252,6 +273,8 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "countries": countries, "requested": 0, "skipped_fresh": 0, "stored": 0, "rows": 0, "missing": {}}
     stopped = None
+    dead = {} if force else load_missing(data_dir, today)
+    run["skipped_dead"] = 0
     for iso3 in countries:
         u = universe[universe["iso3"] == iso3]
         for ex, g in u.groupby("exchange", sort=False):
@@ -259,6 +282,8 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
             todo = [s for s in g["symbol"] if force or not is_fresh(price_path(data_dir, iso3, s), today)]
             run["requested"] += len(g)
             run["skipped_fresh"] += len(g) - len(todo)
+            run["skipped_dead"] += sum(s in dead for s in todo)
+            todo = [s for s in todo if s not in dead]
             for i in range(0, len(todo), batch):
                 chunk = todo[i:i + batch]
                 got, errors, backoff, stored_now = {}, {}, 0, set()
@@ -271,7 +296,8 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
                             g2, e2 = download(ask)
                             # Yahoo also throttles silently: a whole batch of listed symbols comes back empty
                             # with no error (seen 2026-12-02). Only the first, full-batch attempt is judged.
-                            if attempt == 0 and not g2 and len(ask) >= 5:
+                            # ...unless Yahoo named a reason for most of them (dead lines, rights, bad period)
+                            if attempt == 0 and not g2 and len(ask) >= 5 and len(e2) < len(ask) / 2:
                                 raise RateLimited(f"empty batch of {len(ask)} symbols (silent throttling)")
                             break
                         except RateLimited as e:
@@ -304,6 +330,9 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
                 for sym in chunk:
                     if sym not in stored_now:
                         run["missing"][sym] = errors.get(sym, "no rows returned")
+                explained = {s: errors[s] for s in chunk if s not in stored_now and s in errors}
+                if explained:
+                    save_missing(data_dir, explained, today)
                 done = min(i + batch, len(todo))
                 log(f"{iso3} {ex} {done}/{len(todo)} fetched; stored {run['stored']}, missing {len(run['missing'])}")
                 time.sleep(pause)

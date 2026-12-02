@@ -155,8 +155,8 @@ class EquityTest(unittest.TestCase):
             self.assertEqual(run["missing"], {"C.L": "delisted"})
             calls.clear()
             run2 = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=download, log=lambda m: None)
-            self.assertEqual(calls, [["C.L"], ["C.L"]])  # A.L and B.L were fetched today: skipped
-            self.assertEqual(run2["skipped_fresh"], 2)
+            self.assertEqual(calls, [])  # A.L, B.L fetched today; C.L failed with a named error today
+            self.assertEqual((run2["skipped_fresh"], run2["skipped_dead"]), (2, 1))
 
 
 class ClassifyTest(unittest.TestCase):
@@ -338,3 +338,24 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(sorted(panel3["symbol"].unique()), ["A.L", "B.L"])
             changed = stats3[stats3["built_from_mtime"] != stats3["symbol"].map(dict(zip(stats2["symbol"], stats2["built_from_mtime"])))]
             self.assertEqual(changed["symbol"].tolist(), ["B.L"])
+
+
+class DeadSymbolTest(unittest.TestCase):
+    def test_all_dead_batch_is_not_throttling_and_is_skipped_later(self):
+        from country_data import equity
+        syms = [f"D{i}.PA" for i in range(6)]
+        universe = pd.DataFrame({"symbol": syms, "iso3": "FRA", "exchange": "PAR", "price_scale": 1.0})
+        calls = []
+
+        def download(symbols):  # Yahoo names a reason for every symbol: not throttling
+            calls.append(len(symbols))
+            return {}, {s: "Period 'max' is invalid" for s in symbols}
+
+        with tempfile.TemporaryDirectory() as d:
+            run = equity.fetch_prices(Path(d), universe, ["FRA"], pause=0, backoff_base=0, download=download,
+                                      log=lambda m: None, today=date(2026, 12, 2))
+            self.assertIsNone(run["stopped"])
+            self.assertEqual(calls, [6, 6])  # first pass + the usual one retry, no backoff loop
+            run2 = equity.fetch_prices(Path(d), universe, ["FRA"], pause=0, backoff_base=0, download=download,
+                                       log=lambda m: None, today=date(2026, 12, 2))
+            self.assertEqual((run2["skipped_dead"], len(calls)), (6, 2))  # same day: not asked again
