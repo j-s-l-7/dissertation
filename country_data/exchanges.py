@@ -201,3 +201,96 @@ def twse_run(root: Path, start: date = TWSE_FIRST, end: date | None = None, paus
             log(f"TWSE {d}: {done}/{len(todo)} days, {len(df)} stocks that day")
         time.sleep(pause)
     return done
+
+
+# ---------------------------------------------------------------- China: BaoStock (A-shares from 1990, delisted included)
+
+BS_FIELDS = "date,open,high,low,close,preclose,volume,amount,turn,tradestatus,pctChg,isST"
+
+
+def bs_rows(rs) -> list[list[str]]:
+    out = []
+    while rs.error_code == "0" and rs.next():
+        out.append(rs.get_row_data())
+    if rs.error_code != "0":
+        raise ConnectionError(f"baostock {rs.error_code}: {rs.error_msg}")
+    return out
+
+
+def baostock_listing(root: Path) -> pd.DataFrame:
+    """Every A-share BaoStock knows (type 1 = stock), with listing date, exit date and status (0 = delisted)."""
+    import baostock as bs
+    bs.login()
+    try:
+        rs = bs.query_stock_basic()
+        df = pd.DataFrame(bs_rows(rs), columns=rs.fields)
+    finally:
+        bs.logout()
+    df = df[df["type"] == "1"].rename(columns={"code_name": "name", "ipoDate": "ipo_date", "outDate": "out_date"})
+    df["delisted"] = df["status"] == "0"
+    out = exchange_dir(root, "CHN") / "listing.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out, index=False)
+    return df
+
+
+def _bs_worker(args) -> tuple[int, int]:
+    """One BaoStock session: raw daily prices and adjustment factors for its share of codes (resumable)."""
+    root, codes, worker = args
+    import time
+    import baostock as bs
+    ddir, adir = exchange_dir(root, "CHN") / "daily", exchange_dir(root, "CHN") / "adjust"
+    ddir.mkdir(parents=True, exist_ok=True)
+    adir.mkdir(parents=True, exist_ok=True)
+    log = exchange_dir(root, "CHN") / f"worker{worker}.log"
+    done = failed = 0
+    bs.login()
+    for code, start, end in codes:
+        path = ddir / f"{code}.parquet"
+        if path.exists():
+            continue
+        for attempt in range(3):
+            try:
+                rs = bs.query_history_k_data_plus(code, BS_FIELDS, start_date=start or "1990-01-01",
+                                                  end_date=end or date.today().isoformat(), frequency="d", adjustflag="3")
+                df = pd.DataFrame(bs_rows(rs), columns=BS_FIELDS.split(","))
+                ra = bs.query_adjust_factor(code=code, start_date="1990-01-01", end_date=date.today().isoformat())
+                adj = pd.DataFrame(bs_rows(ra), columns=ra.fields)
+                for c in ("open", "high", "low", "close", "preclose", "volume", "amount", "turn", "pctChg"):
+                    df[c] = pd.to_numeric(df[c], errors="coerce")
+                adj.to_parquet(adir / f"{code}.parquet", index=False)
+                df.to_parquet(path.with_suffix(".tmp"), index=False)
+                path.with_suffix(".tmp").replace(path)
+                done += 1
+                break
+            except Exception as e:  # noqa: BLE001 - connection resets are common: log in again and retry
+                with open(log, "a") as fh:
+                    fh.write(f"{code} attempt {attempt + 1}: {str(e)[:120]}\n")
+                time.sleep(10 * (attempt + 1))
+                try:
+                    bs.logout()
+                except Exception:  # noqa: BLE001
+                    pass
+                bs.login()
+        else:
+            failed += 1
+        if (done + failed) % 25 == 0:
+            with open(log, "a") as fh:
+                fh.write(f"{date.today()} {done} done, {failed} failed\n")
+    bs.logout()
+    return done, failed
+
+
+def baostock_run(root: Path, workers: int = 3, log=print) -> pd.DataFrame:
+    """All A-shares, delisted first (Yahoo has none of them), split across `workers` BaoStock sessions."""
+    from concurrent.futures import ProcessPoolExecutor
+    listing = baostock_listing(root)
+    listing = listing.sort_values(["delisted", "ipo_date"], ascending=[False, True])
+    todo = [(c, s, e or None) for c, s, e in zip(listing["code"], listing["ipo_date"], listing["out_date"])
+            if not (exchange_dir(root, "CHN") / "daily" / f"{c}.parquet").exists()]
+    log(f"BaoStock: {len(listing)} A-shares ({int(listing['delisted'].sum())} delisted), {len(todo)} to fetch, {workers} sessions")
+    chunks = [todo[i::workers] for i in range(workers)]
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        res = list(ex.map(_bs_worker, [(str(root), ch, i + 1) for i, ch in enumerate(chunks)]))
+    log(f"BaoStock: {sum(d for d, _ in res)} stored, {sum(f for _, f in res)} failed")
+    return listing

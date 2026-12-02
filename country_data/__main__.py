@@ -15,6 +15,8 @@
   python -m country_data verify [--workers 6] [--external] data checks in parallel local processes (no Yahoo calls)
   python -m country_data exchange b3 [--years 1986 2026]  Brazil B3 daily files, all stocks incl. delisted
   python -m country_data exchange twse                    Taiwan TWSE all-stock daily files from 2004, delisted list
+  python -m country_data exchange baostock --workers 3    China A-shares from 1990 incl. delisted (BaoStock)
+  python -m country_data exchange sec                     US filers, delistings and financial facts (SEC EDGAR)
 """
 from __future__ import annotations
 
@@ -262,6 +264,11 @@ def cmd_exchange(args) -> int:
         first, last = (args.years + [None])[:2] if args.years else (1986, None)
         out = exchanges.b3_run(args.data_dir, first, last, log=log)
         print(f"\nB3 listing: {len(out):,} tickers, {int((~out['traded_recently']).sum()):,} no longer trading")
+    elif args.source == "sec":
+        from . import sec
+        sec.run(args.data_dir, log=log)
+    elif args.source == "baostock":
+        exchanges.baostock_run(args.data_dir, workers=args.workers, log=log)
     elif args.source == "twse":
         n = exchanges.twse_run(args.data_dir, log=log)
         print(f"TWSE: {n} days fetched")
@@ -307,7 +314,8 @@ def main(argv=None) -> int:
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
     x = sub.add_parser("exchange")
-    x.add_argument("source", choices=["b3", "twse"])
+    x.add_argument("source", choices=["b3", "twse", "baostock", "sec"])
+    x.add_argument("--workers", type=int, default=3, help="baostock: parallel sessions")
     x.add_argument("--years", nargs="+", type=int, help="first [last] year")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,

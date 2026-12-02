@@ -456,3 +456,30 @@ class TwseTest(unittest.TestCase):
         self.assertEqual(df["close"].iat[0], 1005.0)
         self.assertEqual(df["volume"].iat[0], 1234)
         self.assertTrue(pd.isna(df["close"].iat[1]))
+
+
+class SecTest(unittest.TestCase):
+    def test_parse_submissions_and_facts(self):
+        import json, zipfile
+        from country_data import sec
+        with tempfile.TemporaryDirectory() as d:
+            sub = Path(d) / "submissions.zip"
+            with zipfile.ZipFile(sub, "w") as z:
+                z.writestr("CIK0000000001.json", json.dumps({
+                    "name": "Gone Corp", "tickers": [], "exchanges": [], "sic": "2834", "sicDescription": "Pharma",
+                    "formerNames": [{"name": "Old Gone Inc"}],
+                    "filings": {"recent": {"form": ["10-K", "25-NSE"], "filingDate": ["2019-03-01", "2020-06-01"],
+                                           "reportDate": ["2018-12-31", ""], "accessionNumber": ["a", "b"]}}}))
+                z.writestr("CIK0000000001-submissions-001.json", json.dumps({
+                    "form": ["10-K"], "filingDate": ["2005-03-01"], "reportDate": ["2004-12-31"], "accessionNumber": ["c"]}))
+            companies, events = sec.parse_submissions(sub)
+            row = companies.iloc[0]
+            self.assertEqual((row["cik"], row["first_filing"], row["annual_reports"]), ("0000000001", "2005-03-01", 2))
+            self.assertEqual(events["form"].tolist(), ["25-NSE"])
+            facts = Path(d) / "companyfacts.zip"
+            with zipfile.ZipFile(facts, "w") as z:
+                z.writestr("CIK0000000001.json", json.dumps({"cik": 1, "facts": {"us-gaap": {
+                    "Assets": {"units": {"USD": [{"end": "2018-12-31", "val": 5e9, "fy": 2018, "fp": "FY", "form": "10-K", "filed": "2019-03-01"}]}},
+                    "SomethingElse": {"units": {"USD": [{"end": "2018-12-31", "val": 1}]}}}}}))
+            f = sec.parse_facts(facts)
+            self.assertEqual(f[["concept", "val", "filed"]].values.tolist(), [["Assets", 5e9, "2019-03-01"]])
