@@ -57,7 +57,12 @@ prior_looks = ["single-characteristic decile portfolios (equity/characteristic_p
                "country scorecard backtest (IC +0.17, NW t 2.6), full history",
                "summary statistics of the panel while building it"]
 
-# [[amendments]]
-# date = ""
-# change = ""
-# reason = ""
+[[amendments]]
+date = "2026-12-03"
+change = "Evaluation returns (rank IC, decile portfolios, screened R2) use the Ince and Porter (2006) screen: a monthly return above 300% that reverses in the adjacent month (two-month compound below +50%) is treated as a data error. Raw-return R2 and raw decile spreads are still reported."
+reason = "Canary before any model fit: raw next-month returns hold data-error spikes (US maximum +85,800%); the US momentum decile spread correlated 0.43 with the stored portfolio on raw returns and 0.945 on winsorised returns. No model had been fitted."
+
+[[amendments]]
+date = "2026-12-03"
+change = "Evaluation universe = stocks with some traded volume in the 63 trading days before formation (point-in-time). Headline decile portfolio returns use the winsorised target (1st/99th percentile within market-month); screened raw-return portfolios are reported alongside. Rank IC uses screened returns."
+reason = "Canary before any model fit: a no-volume stock with a stale placeholder price (US HYFT, +85,800% in a month) does not reverse, so the Ince-Porter screen misses it; among traded stocks the raw-return momentum spread still correlated only 0.78 with the stored portfolio (which uses full-history quality flags) against 0.948 on winsorised returns. No model had been fitted."

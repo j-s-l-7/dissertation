@@ -347,6 +347,15 @@ def cmd_atlas(args) -> int:
     return 0
 
 
+def cmd_ml(args) -> int:
+    from . import ml_models
+    log = lambda m: print(m, flush=True)
+    if args.action == "canaries":
+        return 0 if ml_models.canaries(args.data_dir, log=log) else 1
+    ml_models.run(args.data_dir, args.models, tuple(args.years) if args.years else None, args.threads, args.markets, log=log)
+    return 0
+
+
 def cmd_ml_panel(args) -> int:
     from . import ml_panel
     ml_panel.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
@@ -402,6 +411,12 @@ def main(argv=None) -> int:
     sub.add_parser("fsds")
     sub.add_parser("esef")
     sub.add_parser("atlas")
+    ml = sub.add_parser("ml")
+    ml.add_argument("action", choices=["canaries", "run"])
+    ml.add_argument("--models", nargs="+", choices=["zero", "ols3", "enet", "lgbm", "mlp", "avg"])
+    ml.add_argument("--years", nargs=2, type=int, metavar=("FIRST", "LAST"))
+    ml.add_argument("--markets", nargs="+")
+    ml.add_argument("--threads", type=int, default=3)
     mp = sub.add_parser("ml-panel")
     mp.add_argument("--country", nargs="+")
     ind = sub.add_parser("india")
@@ -424,7 +439,7 @@ def main(argv=None) -> int:
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
                 "atlas": cmd_atlas, "india": cmd_india,
-                "ml-panel": cmd_ml_panel}
+                "ml-panel": cmd_ml_panel, "ml": cmd_ml}
     return handlers[args.cmd](args) or 0
 
 
