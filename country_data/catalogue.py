@@ -17,7 +17,7 @@ STAGES: dict[int, tuple[str, list[str]]] = {
     3: ("Commodities (global)", ["commodities", "commodities_monthly"]),
     4: ("Interest rates", ["rates", "rates_daily"]),
     5: ("Bond yields and credit spreads", ["yields", "yields_daily", "credit"]),
-    6: ("Political environment", ["political", "political_monthly"]),
+    6: ("Political environment", ["political", "political_monthly", "uncertainty_q", "uncertainty_m"]),
     7: ("Geography", ["geographic"]),
     8: ("Economy and demographics", ["macro", "fin_cycle"]),
 }

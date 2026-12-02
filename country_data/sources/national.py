@@ -15,6 +15,8 @@ import time
 from datetime import date
 from functools import lru_cache
 
+from pathlib import Path
+
 import pandas as pd
 import requests
 
@@ -129,3 +131,52 @@ def fetch_pinksheet(source_code: str, kind: str = "") -> pd.Series:
     out = df[cols[0]].dropna()
     out.attrs["source_name"] = cols[0]
     return out
+
+
+# ---------------------------------------------------------------- uncertainty indices (author-published files)
+
+UNCERTAINTY_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "uncertainty"
+UNCERTAINTY_LICENCE = ("Free with citation: Ahir, Bloom and Furceri, World Uncertainty Index (worlduncertaintyindex.com); "
+                       "Caldara and Iacoviello, Geopolitical Risk and Trade Policy Uncertainty (matteoiacoviello.com)")
+
+
+def _uncertainty_file(pattern: str) -> Path:
+    files = sorted(UNCERTAINTY_DIR.glob(pattern))
+    if not files:
+        from ..bulkfetch import uncertainty
+        uncertainty(UNCERTAINTY_DIR.parents[1])
+        files = sorted(UNCERTAINTY_DIR.glob(pattern))
+    if not files:
+        raise NoData(f"no file matching {pattern} in {UNCERTAINTY_DIR}")
+    return files[-1]  # versioned names (e.g. WUI_M_dataset_2026_10) sort by date
+
+
+@lru_cache(maxsize=None)
+def _uncertainty_sheet(kind: str) -> pd.DataFrame:
+    """Wide table indexed by period end: wui_q (sheet T2, 143 countries, quarterly from the 1950s),
+    wui_m (sheet T1, 71 countries, monthly from 2008), gpr (monthly, GPR and GPRC_<ISO3> from 1985), tpu (monthly)."""
+    if kind == "wui_q":
+        df = pd.read_excel(_uncertainty_file("wui__WUI_Data.xlsx"), sheet_name="T2")
+        idx = pd.PeriodIndex(df["year"].astype(str).str.upper().str.replace("Q", "-Q"), freq="Q")
+    elif kind == "wui_m":
+        df = pd.read_excel(_uncertainty_file("wui__WUI_M_dataset_*.xlsx"), sheet_name="T1")
+        idx = pd.PeriodIndex(pd.to_datetime(df["date"]), freq="M")
+    elif kind == "gpr":
+        df = pd.read_excel(_uncertainty_file("gpr__data_gpr_export.xls"))
+        idx = pd.PeriodIndex(pd.to_datetime(df["month"]), freq="M")
+    elif kind == "tpu":
+        df = pd.read_excel(_uncertainty_file("tpu__tpu_web_latest.xlsx"), sheet_name="TPU_MONTHLY")
+        idx = pd.PeriodIndex(pd.to_datetime(df["DATE"]), freq="M")
+    else:
+        raise ValueError(kind)
+    df.index = idx.to_timestamp(how="end").normalize()
+    return df
+
+
+def fetch_uncertainty(source_code: str, kind: str = "") -> pd.Series:
+    """source_code "<sheet>:<column>": "wui_q:IND", "wui_m:IND", "gpr:GPRC_IND", "gpr:GPR", "tpu:TPU"."""
+    sheet, col = source_code.split(":", 1)
+    df = _uncertainty_sheet(sheet)
+    if col not in df:
+        raise NoData(f"{col} not in {sheet}")
+    return pd.to_numeric(df[col], errors="coerce").dropna()
