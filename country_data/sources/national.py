@@ -202,3 +202,34 @@ def fetch_cboe(source_code: str, kind: str = "") -> pd.Series:
     s = pd.Series(pd.to_numeric(df[col], errors="coerce").to_numpy(),
                   index=pd.to_datetime(df["DATE"], format="%m/%d/%Y")).dropna()
     return s[s > 0]
+
+
+# ---------------------------------------------------------------- Jorda-Schularick-Taylor Macrohistory Database
+
+JST_PATH = Path(__file__).resolve().parents[2] / "data" / "raw" / "macro_history" / "JSTdatasetR6.xlsx"
+JST_LICENCE = ("Jorda-Schularick-Taylor Macrohistory Database R6 (macrohistory.net): CC BY-NC-SA 4.0, "
+               "non-commercial use with attribution")
+
+
+@lru_cache(maxsize=None)
+def _jst() -> pd.DataFrame:
+    if not JST_PATH.exists():
+        from ..bulkfetch import macro_history
+        macro_history(JST_PATH.parents[2])
+    return pd.read_excel(JST_PATH)
+
+
+def fetch_jst(source_code: str, kind: str = "") -> pd.Series:
+    """source_code "<ISO3>:<column>", or "<ISO3>:<num>/<den>" for a ratio (e.g. tloans/gdp). Annual, year end."""
+    iso, col = source_code.split(":", 1)
+    df = _jst()
+    df = df[df["iso"] == iso]
+    if "/" in col:
+        a, b = col.split("/")
+        v = pd.to_numeric(df[a], errors="coerce") / pd.to_numeric(df[b], errors="coerce") * 100
+    else:
+        v = pd.to_numeric(df[col], errors="coerce")
+    s = pd.Series(v.to_numpy(), index=pd.to_datetime(df["year"].astype(int).astype(str) + "-12-31")).dropna()
+    if s.empty:
+        raise NoData(f"JST {source_code}: no values")
+    return s

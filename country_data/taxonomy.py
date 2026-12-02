@@ -135,6 +135,17 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "EER.REAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Real, broad basket", {}),
     "EER.NOMINAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Nominal, broad basket", {}),
     "FIN.RPP_REAL": (D_MACRO, "Property prices (BIS)", "Residential, real", {}),
+    "LR.RGDPPC": (D_MACRO, "Long-run history (JST, 1870+)", "Real GDP per capita", {}),
+    "LR.CPI": (D_MACRO, "Long-run history (JST, 1870+)", "Consumer price index", {}),
+    "LR.STIR": (D_MACRO, "Long-run history (JST, 1870+)", "Short-term interest rate", {}),
+    "LR.LTRATE": (D_MACRO, "Long-run history (JST, 1870+)", "Long-term interest rate", {}),
+    "LR.HPNOM": (D_MACRO, "Long-run history (JST, 1870+)", "House prices, nominal index", {}),
+    "LR.CREDIT_GDP": (D_MACRO, "Long-run history (JST, 1870+)", "Bank loans to non-financial private sector, % of GDP", {}),
+    "LR.DEBT_GDP": (D_MACRO, "Long-run history (JST, 1870+)", "Public debt, % of GDP", {}),
+    "LR.EQ_TR": (D_MACRO, "Long-run history (JST, 1870+)", "Equity total return, nominal", {}),
+    "LR.BOND_TR": (D_MACRO, "Long-run history (JST, 1870+)", "Government bond total return, nominal", {}),
+    "LR.HOUSING_TR": (D_MACRO, "Long-run history (JST, 1870+)", "Housing total return, nominal", {}),
+    "LR.CRISIS": (D_MACRO, "Long-run history (JST, 1870+)", "Systemic banking crisis start", {}),
     "FIN.CREDIT_GAP": (D_RATES, "Credit cycle (BIS)", "Credit-to-GDP gap", {}),
     "FIN.CREDIT_GDP": (D_RATES, "Credit cycle (BIS)", "Private credit, % of GDP", {}),
     "FIN.DSR": (D_RATES, "Credit cycle (BIS)", "Debt service ratio, private sector", {}),
@@ -205,7 +216,8 @@ def classify_series(s: Series) -> dict:
         "region": reg.get("region", "Unassigned"), "sub_region": reg.get("sub_region", "Unassigned"),
         "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
         else "Derived" if s.source == "derived"
-        else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe" else "Personal use only (Yahoo)",
+        else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe"
+        else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst" else "Personal use only (Yahoo)",
         **extra,
     }
 

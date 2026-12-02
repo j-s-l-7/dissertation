@@ -18,7 +18,9 @@ FETCHERS = {
     "pinksheet": national.fetch_pinksheet,
     "uncertainty": national.fetch_uncertainty,
     "cboe": national.fetch_cboe,
+    "jst": national.fetch_jst,
 }
 LICENCES = {"yahoo": yahoo.LICENCE, **official.LICENCES, **national.LICENCES,
             "uncertainty": national.UNCERTAINTY_LICENCE, "cboe": national.CBOE_LICENCE,
+            "jst": national.JST_LICENCE,
             "derived": "Derived from the input series; inherits their licences"}

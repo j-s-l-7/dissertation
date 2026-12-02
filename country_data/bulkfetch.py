@@ -266,10 +266,15 @@ def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", 
     d = raw(root, "esef")
     meta, url, pages = [], "https://filings.xbrl.org/api/filings?page%5Bsize%5D=200", 0
     while url:
-        try:
-            j = requests.get(url, headers={"User-Agent": "country-data-research-pipeline/0.1"}, timeout=120).json()
-        except Exception as e:  # noqa: BLE001
-            log(f"  index page {pages}: {type(e).__name__}")
+        j = None
+        for attempt in range(4):  # the API sometimes answers a page with a non-JSON error: wait and retry
+            try:
+                j = requests.get(url, headers={"User-Agent": "country-data-research-pipeline/0.1"}, timeout=120).json()
+                break
+            except Exception as e:  # noqa: BLE001
+                log(f"  index page {pages}: {type(e).__name__} (attempt {attempt + 1})")
+                time.sleep(30 * (attempt + 1))
+        if j is None:
             break
         for item in j.get("data", []):
             a = item.get("attributes", {})
@@ -340,29 +345,50 @@ def twse_margin(root: Path, start: date = date(2001, 1, 2), log=print) -> int:
 
 
 def portwatch(root: Path, log=print) -> int:
-    """IMF PortWatch daily chokepoint transits and daily port calls/trade (ArcGIS REST, 1,000 rows per call)."""
+    """IMF PortWatch (ArcGIS REST, keyless): daily chokepoint transits, and daily port calls, imports and exports
+    summed by country on the server (Daily_Ports_Data grouped by ISO3 and date), so no port-level download."""
     import json as _json
     base = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/{}/FeatureServer/0/query"
     d, total = raw(root, "portwatch"), 0
-    for layer in ("Daily_Chokepoints_Data", "Daily_Trade_Data"):
-        rows, offset = [], 0
+    rows, offset = [], 0
+    while True:
+        params = {"where": "1=1", "outFields": "*", "f": "json", "resultOffset": offset, "resultRecordCount": 1000,
+                  "orderByFields": "ObjectId"}
+        j = requests.get(base.format("Daily_Chokepoints_Data"), params=params, headers=UA, timeout=120).json()
+        feats = j.get("features") or []
+        rows += [f.get("attributes", {}) for f in feats]
+        if len(feats) < 1000:
+            break
+        offset += len(feats)
+        time.sleep(0.3)
+    (d / "Daily_Chokepoints_Data.json").write_text(_json.dumps(rows))
+    log(f"PortWatch chokepoints: {len(rows):,} rows")
+    total += len(rows)
+    fields = ["portcalls", "portcalls_container", "portcalls_tanker", "portcalls_dry_bulk", "import", "export",
+              "import_container", "export_container", "import_tanker", "export_tanker"]
+    stats = _json.dumps([{"statisticType": "sum", "onStatisticField": f, "outStatisticFieldName": f} for f in fields])
+    for iso3 in ["USA", "GBR", "FRA", "DEU", "NLD", "ITA", "IRL", "JPN", "HKG", "CHN", "TWN", "AUS", "KOR", "CAN", "BRA",
+                 "MEX", "IDN", "SGP", "SWE", "ISR", "ZAF", "SAU", "ARE", "VNM", "IND", "CHE"]:
+        out, offset = [], 0
         while True:
-            params = {"where": "1=1", "outFields": "*", "f": "json", "resultOffset": offset, "resultRecordCount": 1000,
-                      "orderByFields": "ObjectId"}
+            params = {"where": f"ISO3='{iso3}'", "outStatistics": stats, "groupByFieldsForStatistics": "ISO3,date",
+                      "orderByFields": "date", "resultOffset": offset, "resultRecordCount": 1000, "f": "json"}
             try:
-                j = requests.get(base.format(layer), params=params, headers=UA, timeout=120).json()
+                j = requests.get(base.format("Daily_Ports_Data"), params=params, headers=UA, timeout=180).json()
             except Exception as e:  # noqa: BLE001
-                log(f"  {layer} @ {offset}: {type(e).__name__}")
+                log(f"  {iso3} @ {offset}: {type(e).__name__}")
                 break
             feats = j.get("features") or []
-            rows += [f.get("attributes", {}) for f in feats]
-            if not feats or not j.get("exceededTransferLimit", len(feats) == 1000):
+            out += [f.get("attributes", {}) for f in feats]
+            if len(feats) < 1000:
                 break
             offset += len(feats)
             time.sleep(0.3)
-        (d / f"{layer}.json").write_text(_json.dumps(rows))
-        log(f"PortWatch {layer}: {len(rows):,} rows")
-        total += len(rows)
+        (d / f"ports_country_{iso3}.json").write_text(_json.dumps(out))
+        total += len(out)
+        log(f"  {iso3}: {len(out):,} days")
+        time.sleep(0.3)
+    log(f"PortWatch: {total:,} rows")
     return total
 
 
