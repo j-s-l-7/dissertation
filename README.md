@@ -259,3 +259,46 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
     (Mauro et al.); none for SGP.
   - No EPU for NLD, CHE, EMU, TWN or HKG.
   - No BIS daily FX for VND (monthly from 1983 only).
+
+## Extension layers (built 2026-12-03)
+
+```bash
+../venv/bin/python -m country_data bulk <job ...>        # raw downloads: sec_insider sec_fsds sec_13f esef gleif bis_fin
+                                                          # bis_more cboe_vol cboe_more finra_short sfc_short twse_margin
+                                                          # portwatch macro_history factors_more uncertainty benchmarks
+../venv/bin/python -m country_data equity characteristics # monthly price-based characteristics + long-short checks
+../venv/bin/python -m country_data scorecard              # country scorecard (10-rules format) + backtest
+../venv/bin/python -m country_data compounders            # US consistent-compounder screen (SEC figures)
+../venv/bin/python -m country_data fsds                   # SEC face-statement figures: check and fill companyfacts
+../venv/bin/python -m country_data esef                   # EU/UK annual IFRS figures (ESEF), linked by LEI and name
+../venv/bin/python -m country_data exchange sec-8k        # 8-K events: earnings release dates and timing
+../venv/bin/python -m country_data exchange earnings-docs --workers 4 --worker K   # release texts, 8 req/s shared
+../venv/bin/python -m country_data exchange insider       # SEC Forms 3/4/5 transactions and monthly aggregates
+../venv/bin/python -m country_data exchange short         # FINRA monthly short share, SFC weekly positions
+```
+
+- **Characteristics** (all markets, monthly, prices up to each month end only): momentum 12-1 and 6-1, reversal,
+  volatility, max return, skewness, 52-week high, zero-return days, Amihud (USD), Corwin-Schultz and Abdi-Ranaldo
+  spreads, 36-month beta and idiosyncratic volatility. No historical size/value/turnover (no point-in-time share
+  counts). Check: the US momentum long-short correlates 0.84 with Ken French's UMD (636 months). The long-short
+  universe drops stocks with today's quality flag (computed over each stock's full history), so treat those
+  portfolios as calculation checks, not tradable backtests.
+- **Country scorecard**: growth plus the published "10 rules" (people, political cycle, billionaires (no free
+  data), state, geography/trade, factories, inflation, currency, debt, hype), thresholds ours, year t dated
+  30 June of t+1. Backtest vs official indices in INR: total score rank correlation +0.17 at 3 years (Newey-West
+  t 2.6) and +0.23 at 5 years. In-sample, with today's data vintages, country list and group split; inflation and
+  hype (as scored) point the wrong way and are left as specified. The political rule uses leader tenure from
+  Wikidata.
+- **US compounder screen**: 5-year mean and minimum ROE, revenue growth vs nominal GDP, growth volatility. ROE is
+  kept as computed and flagged (`roe_check`) when book equity is small or negative; a flagged company can still
+  pass the screen, so filter on `roe_check` when that matters.
+- **New country layers**: BIS credit-to-GDP gaps, private credit, debt service ratios, real house prices and
+  effective exchange rates; World Uncertainty Index, Geopolitical Risk, Trade Policy Uncertainty; Cboe volatility
+  indices; extra World Bank indicators; Jorda-Schularick-Taylor long-run history from 1870 (CC BY-NC-SA); IMF
+  PortWatch daily port calls, seaborne trade and chokepoint transits (2019+).
+- **US disclosures**: insider transactions (2006+), 8-K earnings events (449k, Item 12 from 2003 and Item 2.02
+  from 2004, timed before open / after close), the release texts (EX-99 exhibits, complete text; companies in
+  today's universe, newest first), FINRA short volume (2018+). Earnings-call transcripts are not collected (no
+  free licensed source).
+- **Not built / blocked**: Brazil CVM fundamentals (403 to scripted requests), AQR and GMD (pages load links with
+  JavaScript), JODI and UCDP (download failures); Germany and Ireland are absent from filings.xbrl.org.

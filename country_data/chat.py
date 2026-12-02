@@ -45,7 +45,8 @@ SYSTEM = """You answer questions about a local research database through the too
 - US "consistent compounder" screen from SEC figures: 5-year mean and minimum ROE, revenue growth vs the nominal
   GDP hurdle, growth volatility (facet compounder; thresholds are this store's).
 - US only: SEC annual financials (as first filed), insider open-market trades (Forms 3/4/5, 2006+), earnings
-  release dates from 8-K Item 2.02 with before-open/after-close timing, FINRA daily short-sale volume (2018+).
+  release dates from 8-K Item 2.02 with before-open/after-close timing, the release texts themselves (being
+  downloaded), FINRA daily short-sale volume (2018+).
 - A country scorecard per year in the format of the published "10 rules" for breakout nations (growth, people,
   political cycle, state, geography/trade, factories, inflation, currency, debt, hype; billionaires has no free
   data), with each rule's backtest against later equity returns. Thresholds are this store's, not any firm's.
@@ -268,6 +269,14 @@ TOOL_SPECS: list[dict] = [
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
          "year": {"type": "integer", "minimum": 1995, "maximum": 2100}, "countries": _strs,
          "include_backtest": {"type": "boolean"}}}},
+    {"name": "earnings_release",
+     "description": "Text of a US company's most recent earnings releases as filed with the SEC (8-K Item 2.02/12 "
+                    "exhibits: press release, often CFO commentary or prepared remarks), with acceptance time and "
+                    "whether it came before the open or after the close. Only filings already downloaded are "
+                    "available (the backfill is running). Transcripts of calls are not collected.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["ticker"], "properties": {
+         "ticker": _str, "n": {"type": "integer", "minimum": 1, "maximum": 3},
+         "max_chars": {"type": "integer", "minimum": 2000, "maximum": 20000}}}},
     {"name": "data_coverage",
      "description": "Coverage per equity market (listed, primary common, with prices, earliest date, delisted "
                     "companies, US exits without prices) and the latest verification checks.",
@@ -469,7 +478,9 @@ class Tools:
                          "median_stocks_per_month": int(g["n"].median())})
         out = {"signal": signal, "by_market": rows,
                "note": "Equal-weight decile spread, formed at month end t, return in t+1; survivor-tilted outside "
-                       "China and Taiwan."}
+                       "China and Taiwan. The universe excludes stocks with today's data-quality flag, which is computed "
+                       "over each stock's full history, so the universe itself has some look-ahead: use these as checks "
+                       "of the calculations, not as tradable backtests."}
         chk = d / "characteristic_checks.parquet"
         if signal == "mom_12_1" and chk.exists():
             out["check_vs_french_umd"] = pd.read_parquet(chk).to_dict("records")
@@ -518,6 +529,14 @@ class Tools:
         if include_backtest and (d / "scorecard_backtest.parquet").exists():
             out["backtest"] = pd.read_parquet(d / "scorecard_backtest.parquet").to_dict("records")
         return out
+
+    def earnings_release(self, ticker: str, n: int = 1, max_chars: int = 12000):
+        from .earnings_docs import latest
+        docs = latest(self.root, ticker, n=n, max_chars=max_chars)
+        if not docs:
+            raise LookupError(f"no stored earnings release for {ticker} yet (download still running, or not a US filer)")
+        return {"ticker": ticker.upper(), "releases": docs,
+                "note": "Text as filed with the SEC; numbers in it are the company's own (unaudited release)."}
 
     def data_coverage(self):
         cov = self.markets().coverage
