@@ -32,7 +32,7 @@ class Series:
     source_code: str   # the source's own id, e.g. ^GSPC
     unit: str
     currency: str
-    freq: str          # D, M or A
+    freq: str          # D, M, Q or Y
     kind: str          # price_index | total_return_index | fx_rate | commodity_price | rate_pct | spread_bp ...
     licence: str
 

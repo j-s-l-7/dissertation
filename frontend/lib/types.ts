@@ -1,4 +1,4 @@
-export type Freq = "D" | "M" | "Y";
+export type Freq = "D" | "M" | "Q" | "Y";
 
 export type SeriesMeta = {
   code: string;

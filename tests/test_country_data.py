@@ -607,3 +607,37 @@ class ChatTest(unittest.TestCase):
         with mock.patch.object(chat, "api_key", return_value=None):
             events = list(chat.chat(chat.Sessions(), self._tools(), None, "hi"))
         self.assertEqual(events[0]["code"], "no_key")
+
+
+class CharacteristicsTest(unittest.TestCase):
+    def test_spread_estimators_recover_a_known_spread(self):
+        import numpy as np
+        from country_data.characteristics import corwin_schultz, abdi_ranaldo
+        rng = np.random.default_rng(1)
+        spread, days, steps = 0.02, 2000, 390
+        mid = 100 * np.exp(np.cumsum(rng.normal(0, 0.01 / np.sqrt(steps), days * steps)))
+        trade = mid * (1 + spread / 2 * rng.choice([-1, 1], size=mid.size))  # bid-ask bounce
+        t = trade.reshape(days, steps)
+        h, l, c = t.max(1), t.min(1), t[:, -1]
+        self.assertAlmostEqual(abdi_ranaldo(h, l, c), spread, delta=0.004)
+        self.assertAlmostEqual(corwin_schultz(h, l, c), spread, delta=0.008)
+
+    def test_momentum_skips_the_last_month_and_beta_is_recovered(self):
+        import numpy as np
+        from country_data.characteristics import symbol_chars, add_betas
+        days = pd.bdate_range("2015-01-01", "2019-12-31")
+        adj = pd.Series(np.linspace(1, 2, len(days)), index=days)
+        p = pd.DataFrame({"date": days.date.astype(str), "open": adj.values, "high": adj.values * 1.01,
+                          "low": adj.values * 0.99, "close": adj.values, "adj_close": adj.values, "volume": 1000.0})
+        c = symbol_chars(p, 1.0).set_index("month")
+        m = adj.groupby(adj.index.to_period("M")).last()
+        dec18 = pd.Timestamp("2018-12-31")
+        # end of t-1 (Nov 2018) over end of t-12 (Dec 2017): the eleven months before the skipped month
+        self.assertAlmostEqual(c.at[dec18, "mom_12_1"], m[pd.Period("2018-11")] / m[pd.Period("2017-12")] - 1)
+        # beta: a stock whose monthly return is exactly 2x the market's
+        months = pd.date_range("2015-01-31", periods=48, freq="ME")
+        mkt = pd.Series(np.random.default_rng(2).normal(0, 0.05, 48), index=months)
+        panel = pd.DataFrame({"symbol": "X", "month": months, "ret_1m": 2 * mkt.values})
+        b = add_betas(panel, mkt)
+        self.assertAlmostEqual(b["beta_36m"].iloc[-1], 2.0, places=6)
+        self.assertTrue(np.isnan(b["beta_36m"].iloc[10]))  # fewer than 24 months

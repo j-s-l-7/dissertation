@@ -1,7 +1,7 @@
 import type { SeriesMeta } from "./types";
 
 /** Fetch-time checks shown in Data quality and used by the Quality filter. */
-export const STALE_DAYS = { D: 10, M: 95, Y: 800 } as const;
+export const STALE_DAYS = { D: 10, M: 95, Q: 280, Y: 800 } as const;
 
 export function staleDays(s: SeriesMeta): number | null {
   return s.last_date ? Math.round((Date.now() - Date.parse(s.last_date)) / 86_400_000) : null;
@@ -12,7 +12,7 @@ export function seriesFlags(s: SeriesMeta): string[] {
   return [
     s.non_positive > 0 && `${s.non_positive} non-positive values`,
     stale != null && stale > STALE_DAYS[s.freq] && `stale ${stale} days`,
-    (s.max_gap_days ?? 0) > (s.freq === "D" ? 30 : s.freq === "M" ? 70 : 800) && `gap of ${s.max_gap_days} days`,
+    (s.max_gap_days ?? 0) > (s.freq === "D" ? 30 : s.freq === "M" ? 70 : s.freq === "Q" ? 200 : 800) && `gap of ${s.max_gap_days} days`,
   ].filter(Boolean) as string[];
 }
 
@@ -78,7 +78,7 @@ export function facetCounts(series: SeriesMeta[], f: SeriesFilter, country: stri
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-export const FREQ_LABELS: Record<string, string> = { D: "Daily", M: "Monthly", Y: "Annual" };
+export const FREQ_LABELS: Record<string, string> = { D: "Daily", M: "Monthly", Q: "Quarterly", Y: "Annual" };
 export const SOURCE_LABELS: Record<string, string> = {
   yahoo: "Yahoo Finance", bis: "BIS", oecd: "OECD", ecb: "ECB", worldbank: "World Bank", imf: "IMF",
   mof_jp: "Japan MoF", boc: "Bank of Canada", bcb: "Banco Central do Brasil", epu: "Policy Uncertainty (BBD)",

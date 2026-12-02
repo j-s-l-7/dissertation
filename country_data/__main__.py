@@ -36,8 +36,8 @@ from .sources import FETCHERS
 from .store import Store, now_utc
 
 # A series is flagged for a look when it is short, stale or has impossible values, per frequency.
-MIN_OBS = {"D": 250, "M": 24, "Y": 5}
-MAX_STALE_DAYS = {"D": 10, "M": 95, "Y": 800}
+MIN_OBS = {"D": 250, "M": 24, "Q": 12, "Y": 5}
+MAX_STALE_DAYS = {"D": 10, "M": 95, "Q": 280, "Y": 800}  # BIS quarterly data lag about two quarters
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
 
 
@@ -254,6 +254,10 @@ def cmd_equity(args) -> int:
         delisted.check(args.data_dir, log=log)
         df = delisted.build(args.data_dir, log=log)
         print(f"\n{len(df)} delisted companies from exchange sources ({int(df['adjusted'].sum())} adjusted)")
+    elif args.action == "characteristics":
+        from . import characteristics
+        out = characteristics.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
+        print(f"\n{out['latest']:,} companies with characteristics, {out['portfolio_rows']:,} portfolio rows")
     elif args.action == "build":
         from . import equity_build
         out = equity_build.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
@@ -293,6 +297,12 @@ def cmd_verify(args) -> int:
     return 0
 
 
+def cmd_bulk(args) -> int:
+    from . import bulkfetch
+    bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="country_data")
     p.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
@@ -314,7 +324,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=8000)
     e = sub.add_parser("equity")
-    e.add_argument("action", choices=["universe", "prices", "status", "sectors", "classify", "delisted", "build"])
+    e.add_argument("action", choices=["universe", "prices", "status", "sectors", "classify", "delisted", "build",
+                                        "characteristics"])
     e.add_argument("--country", nargs="+")
     e.add_argument("--batch", type=int, default=50)
     e.add_argument("--pause", type=float, default=2.0, help="seconds between batches")
@@ -323,6 +334,8 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
+    b = sub.add_parser("bulk")
+    b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
     x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted"])
     x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
@@ -331,7 +344,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
-                "verify": cmd_verify, "exchange": cmd_exchange}
+                "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk}
     return handlers[args.cmd](args) or 0
 
 

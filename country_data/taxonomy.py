@@ -112,6 +112,10 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "MAC.FISCAL": (D_MACRO, "Public finance", "Fiscal balance", {"gov_level": "Central government"}),
     "MAC.GGBAL": (D_MACRO, "Public finance", "Fiscal balance", {"gov_level": "General government"}),
     "MAC.PRIMBAL_LR": (D_MACRO, "Public finance", "Primary balance", {"gov_level": "Public sector, long run (mixed)"}),
+    "FIN.CREDIT_GAP": (D_RATES, "Credit cycle (BIS)", "Credit-to-GDP gap", {}),
+    "FIN.CREDIT_GDP": (D_RATES, "Credit cycle (BIS)", "Private credit, % of GDP", {}),
+    "FIN.DSR": (D_RATES, "Credit cycle (BIS)", "Debt service ratio, private sector", {}),
+    "FIN.DSR_HH": (D_RATES, "Credit cycle (BIS)", "Debt service ratio, households", {}),
 }
 INSTRUMENT = {  # kind -> instrument facet
     "price_index": "Index (price)", "total_return_index": "Index (total return)",
@@ -120,7 +124,7 @@ INSTRUMENT = {  # kind -> instrument facet
     "spread_pp": "Spread (derived)", "governance_score": "Composite indicator", "uncertainty_index": "Text-based index",
     "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
 }
-OPEN_LICENCE = {"bis", "bisxru", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
+OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
 
 
 @lru_cache(maxsize=None)

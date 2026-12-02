@@ -9,12 +9,15 @@ source_code formats:
   bisxru     "D:IN" / "M:IN"              BIS WS_XRU national currency per USD: daily (D) or monthly average (M)
   imf        "FRA:CG_DEBT_GDP"            IMF DataMapper indicator, annual: Global Debt Database (CG_/GG_DEBT_GDP),
                                           WEO (GGXWDG_NGDP, GGXCNL_NGDP), Public Finances in Modern History (d, pb)
+  bisbulk    "WS_DSR:Q.US.P"              one series of a BIS bulk file (data.bis.org/bulkdownload), keyed by the
+                                          file's own dimension codes in column order (frequency first)
 """
 from __future__ import annotations
 
 import io
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -28,6 +31,7 @@ LICENCES = {
     "ecb": "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)",
     "worldbank": "World Bank: CC BY 4.0 unless the dataset states otherwise",
     "bisxru": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
+    "bisbulk": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
     "imf": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
             "(imf.org/en/About/copyright-and-terms, read 2026-12-02)"),
 }
@@ -100,6 +104,38 @@ def _series(df: pd.DataFrame, period_col: str, value_col: str, freq: str, what: 
         raise NoData(f"no rows for {what}")
     s = pd.Series(pd.to_numeric(df[value_col], errors="coerce").to_numpy(), index=_to_dates(df[period_col], freq))
     return s.dropna()
+
+
+BIS_BULK_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "bis"
+BIS_META = {"STRUCTURE", "STRUCTURE_ID", "ACTION"}
+
+
+@lru_cache(maxsize=None)
+def _bis_bulk(flow: str) -> pd.DataFrame:
+    """A whole BIS bulk file as KEY, TIME_PERIOD, OBS_VALUE. KEY joins the codes of the dimension columns that sit
+    between ACTION and TIME_PERIOD ("Q: Quarterly" -> "Q"), in file order."""
+    import zipfile
+    path = BIS_BULK_DIR / f"{flow}_csv_flat.zip"
+    if not path.exists():
+        from ..exchanges import download_resume
+        download_resume(f"https://data.bis.org/static/bulk/{flow}_csv_flat.zip", path, HEADERS)
+    with zipfile.ZipFile(path) as z:
+        df = pd.read_csv(z.open(z.namelist()[0]), low_memory=False)
+    cols = list(df.columns)
+    tp = next(c for c in cols if c.split(":")[0] == "TIME_PERIOD")
+    dims = [c for c in cols[:cols.index(tp)] if c.split(":")[0] not in BIS_META]
+    key = df[dims[0]].astype(str).str.split(":").str[0]
+    for c in dims[1:]:
+        key = key + "." + df[c].astype(str).str.split(":").str[0]
+    val = next(c for c in cols if c.split(":")[0] == "OBS_VALUE")
+    return pd.DataFrame({"KEY": key, "TIME_PERIOD": df[tp].astype(str), "OBS_VALUE": df[val]})
+
+
+def fetch_bisbulk(source_code: str, kind: str = "") -> pd.Series:
+    flow, key = source_code.split(":", 1)
+    df = _bis_bulk(flow)
+    freq = {"A": "Y"}.get(key[0], key[0])
+    return _series(df[df["KEY"] == key], "TIME_PERIOD", "OBS_VALUE", freq, f"BIS {source_code}")
 
 
 def fetch_bis(source_code: str, kind: str = "") -> pd.Series:
