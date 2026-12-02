@@ -268,7 +268,9 @@ def cmd_exchange(args) -> int:
         from . import sec
         sec.run(args.data_dir, log=log)
     elif args.source == "baostock":
-        exchanges.baostock_run(args.data_dir, workers=args.workers, log=log)
+        exchanges.baostock_run(args.data_dir, workers=args.workers, everything=args.everything, log=log)
+    elif args.source == "finmind-delisted":
+        exchanges.finmind_delisted(args.data_dir, log=log)
     elif args.source == "twse":
         n = exchanges.twse_run(args.data_dir, log=log)
         print(f"TWSE: {n} days fetched")
@@ -314,7 +316,8 @@ def main(argv=None) -> int:
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
     x = sub.add_parser("exchange")
-    x.add_argument("source", choices=["b3", "twse", "baostock", "sec"])
+    x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted"])
+    x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
     x.add_argument("--workers", type=int, default=3, help="baostock: parallel sessions")
     x.add_argument("--years", nargs="+", type=int, help="first [last] year")
     args = p.parse_args(argv)

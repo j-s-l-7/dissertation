@@ -309,16 +309,65 @@ def _bs_worker(args) -> tuple[int, int]:
     return done, failed
 
 
-def baostock_run(root: Path, workers: int = 3, log=print) -> pd.DataFrame:
-    """All A-shares, delisted first (Yahoo has none of them), split across `workers` BaoStock sessions."""
+def yahoo_gaps(root: Path, listing: pd.DataFrame) -> set[str]:
+    """Listed A-shares Yahoo lacks, or whose Yahoo history starts more than 30 days after listing."""
+    stats = equity_dir(root) / "company_stats.parquet"
+    if not stats.exists():
+        return set(listing["code"])
+    first = dict(pd.read_parquet(stats, columns=["symbol", "first_date"]).itertuples(index=False))
+    out = set()
+    for code, ipo in zip(listing["code"], listing["ipo_date"]):
+        ex, num = code.split(".")
+        f = first.get(f"{num}.SS" if ex == "sh" else f"{num}.SZ" if ex == "sz" else "")
+        if f is None or pd.Timestamp(f) > pd.Timestamp(ipo) + pd.Timedelta(days=30):
+            out.add(code)
+    return out
+
+
+def baostock_run(root: Path, workers: int = 3, everything: bool = False, log=print) -> pd.DataFrame:
+    """Delisted A-shares (Yahoo has none) plus listed ones Yahoo lacks or starts late. Yahoo already covers
+    5,181 of 5,224 listed A-shares from their listing day (2026-12-02), so fetching those again from BaoStock
+    (20-70 s a stock from India) only duplicates; everything=True does it anyway, for verification."""
     from concurrent.futures import ProcessPoolExecutor
     listing = baostock_listing(root)
+    if not everything:
+        gaps = yahoo_gaps(root, listing[~listing["delisted"]])
+        listing = listing[listing["delisted"] | listing["code"].isin(gaps)]
     listing = listing.sort_values(["delisted", "ipo_date"], ascending=[False, True])
     todo = [(c, s, e or None) for c, s, e in zip(listing["code"], listing["ipo_date"], listing["out_date"])
             if not (exchange_dir(root, "CHN") / "daily" / f"{c}.parquet").exists()]
-    log(f"BaoStock: {len(listing)} A-shares ({int(listing['delisted'].sum())} delisted), {len(todo)} to fetch, {workers} sessions")
+    log(f"BaoStock: {len(listing)} A-shares selected ({int(listing['delisted'].sum())} delisted), {len(todo)} to fetch, {workers} sessions")
     chunks = [todo[i::workers] for i in range(workers)]
     with ProcessPoolExecutor(max_workers=workers) as ex:
         res = list(ex.map(_bs_worker, [(str(root), ch, i + 1) for i, ch in enumerate(chunks)]))
     log(f"BaoStock: {sum(d for d, _ in res)} stored, {sum(f for _, f in res)} failed")
     return listing
+
+
+# ---------------------------------------------------------------- Taiwan: FinMind for delisted stocks
+
+FINMIND = "https://api.finmindtrade.com/api/v4/data"
+
+
+def finmind_delisted(root: Path, pause: float = 13.0, log=print) -> int:
+    """Daily prices of TWSE-delisted stocks from FinMind (free: 300 requests an hour, so 13 s apart). FinMind
+    has recent delistings back to about 2012; older ones come back empty and stay covered by TWSE daily files."""
+    import time
+    d = twse_delisted(root)
+    out_dir = exchange_dir(root, "TWN") / "finmind"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    got = empty = 0
+    for code, when in zip(d["Code"].astype(str), d["DelistingDate"].astype(str)):
+        path = out_dir / f"{code}.parquet"
+        if path.exists():
+            continue
+        r = requests.get(FINMIND, params={"dataset": "TaiwanStockPrice", "data_id": code, "start_date": "1990-01-01"},
+                         headers=UA, timeout=90)
+        rows = (r.json() or {}).get("data") or []
+        pd.DataFrame(rows).assign(delisting_date=when).to_parquet(path, index=False)
+        got, empty = got + bool(rows), empty + (not rows)
+        if (got + empty) % 25 == 0:
+            log(f"FinMind delisted: {got + empty}/{len(d)} asked, {got} with prices")
+        time.sleep(pause)
+    log(f"FinMind delisted: {got} with prices, {empty} empty (older delistings)")
+    return got
