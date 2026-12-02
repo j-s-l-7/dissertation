@@ -178,7 +178,7 @@ export default function ChatPanel({ open, onClose, context }: {
         {status && !status.configured && (
           <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px]">
             <p className="font-semibold">No Anthropic API key yet</p>
-            <p className="mt-1 text-muted">Add this line to <span className="font-mono">dissertation/config/local.toml</span> (git-ignored), then restart the API:</p>
+            <p className="mt-1 text-muted">Add this line to <span className="font-mono">dissertation/config/local.toml</span> (git-ignored), then reopen this panel:</p>
             <p className="mt-2 rounded-md bg-surface px-2 py-1.5 font-mono text-[12px]">anthropic_api_key = &quot;sk-ant-…&quot;</p>
           </div>
         )}

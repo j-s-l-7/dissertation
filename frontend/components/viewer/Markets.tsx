@@ -66,7 +66,7 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
     <section className="min-w-0 rounded-lg border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Seg value={win} onChange={setWin} options={[["1y", "1 year"], ["3y", "3 years p.a."], ["5y", "5 years p.a."], ["10y", "10 years p.a."]]} />
-        <Seg value={stat} onChange={setStat} options={[["median", "Median company"], ["ew", "Equal weight"]]} />
+        <Seg value={stat} onChange={setStat} options={[["median", "Median monthly return"], ["ew", "Equal weight"]]} />
         <Seg value={ccy} onChange={setCcy} options={[["inr", "INR"], ["local", "Local currency"]]} />
         <span className="flex-1" />
         {heat?.as_of && <span className="text-[12px] text-muted">to month end {heat.as_of}</span>}
@@ -136,9 +136,11 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
       <p className="mt-4 text-[11.5px] leading-snug text-muted">
         Built bottom-up from primary common stocks without flagged price histories. Equal weight and median only:
         there are no historical share counts, so weighting the past by today&apos;s market cap would use future information.
-        Sectors cover today&apos;s listed companies. &ldquo;All sectors (incl. delisted)&rdquo; adds the delisted companies
-        from exchange files (China, Taiwan; Brazil&apos;s are raw and left out); comparing it with &ldquo;All sectors (listed
-        today)&rdquo; shows the survivorship gap. Elsewhere survivors still overstate past returns; use the official
+        &ldquo;Median monthly return&rdquo; compounds each month&apos;s median across companies: it is not what the median
+        company earned over the window, and over long windows it runs well below equal weight. Sectors cover
+        today&apos;s listed companies. &ldquo;All sectors (incl. delisted)&rdquo; appears only for China and Taiwan, where
+        delisted companies were added from exchange files (Brazil&apos;s are raw and left out); comparing it with
+        &ldquo;All sectors (listed today)&rdquo; shows the survivorship gap. Elsewhere survivors still overstate past returns; use the official
         indices in Compare as the benchmark. Cells need 90% of the window&apos;s months and at least 5 companies; returns
         beyond one year are annualised; the month in progress is left out.
       </p>

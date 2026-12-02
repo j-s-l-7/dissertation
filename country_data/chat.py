@@ -202,16 +202,21 @@ TOOL_SPECS: list[dict] = [
          "years": {"type": "integer", "minimum": 1, "maximum": 18}}}},
     {"name": "market_returns",
      "description": "Trailing returns per market x sector (compounded, annualised beyond 1 year) from monthly "
-                    "equal-weight ('ew') or median returns of primary common stock without quality flags. Sector "
-                    "'All sectors (incl. delisted)' and 'All sectors (listed today)' show the survivorship gap. "
-                    "Cells with fewer than 5 companies are left out.",
+                    "equal-weight ('ew') or median returns of primary common stock without quality flags. 'median' "
+                    "compounds each month's cross-company median: it is NOT the return of the median company over "
+                    "the window and runs well below equal weight over long windows; describe it that way. Sector "
+                    "'All sectors (incl. delisted)' exists only where delisted companies were added (China, Taiwan); "
+                    "compare it with 'All sectors (listed today)' for the survivorship gap. Cells with fewer than 5 "
+                    "companies are left out.",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
          "window": {"type": "string", "enum": ["1y", "3y", "5y", "10y"]},
          "stat": {"type": "string", "enum": ["median", "ew"]}, "ccy": {"type": "string", "enum": ["inr", "local"]},
          "countries": _strs, "sectors": _strs}}},
     {"name": "market_index",
      "description": "Monthly bottom-up index (rebased to 100) for one market x sector, with calendar-year returns "
-                    "and the company count. Use sector 'All sectors (incl. delisted)' for the whole market.",
+                    "and the company count. Use sector 'All sectors (listed today)' for the whole market, or 'All "
+                    "sectors (incl. delisted)' for China and Taiwan. With stat 'median' the index compounds each "
+                    "month's cross-company median, not the median company's return.",
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["iso3", "sector"],
                       "properties": {"iso3": _str, "sector": _str,
                                      "stat": {"type": "string", "enum": ["median", "ew"]},
@@ -489,7 +494,7 @@ def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, conte
     if client is None and not key:
         yield {"type": "error", "code": "no_key",
                "message": "No Anthropic API key: add anthropic_api_key = \"...\" to config/local.toml "
-                          "(git-ignored), then restart the API."}
+                          "(git-ignored). It is read on each question, so no restart is needed."}
         return
     sid, messages = sessions.get(sid)
     yield {"type": "session", "id": sid}

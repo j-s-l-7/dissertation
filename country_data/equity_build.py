@@ -214,8 +214,10 @@ def country_sector(root: Path, stats: pd.DataFrame, cls: pd.DataFrame) -> pd.Dat
         m = pd.read_parquet(f).merge(ok, on="symbol").dropna(subset=["ret_local"])
         if m.empty:
             continue
-        groups = [m[m["status"] == "Listed"],  # sectors: delisted companies have no sector
-                  m.assign(sector=ALL_WITH_DELISTED), m[m["status"] == "Listed"].assign(sector=ALL_LISTED)]
+        listed = m[m["status"] == "Listed"]
+        groups = [listed, listed.assign(sector=ALL_LISTED)]  # sectors: delisted companies have no sector
+        if (m["status"] == "Delisted").any():  # only where adjusted delisted companies exist (China, Taiwan)
+            groups.append(m.assign(sector=ALL_WITH_DELISTED))
         for part in groups:
             if part.empty:
                 continue

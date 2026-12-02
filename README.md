@@ -170,7 +170,7 @@ The tabs follow what you do with the data:
     medium effort, server-side refusal fallback). Conversations stay in the API's memory; the question and
     the tool results Claude reads are sent to Anthropic's API. No tool can read files, run code or go online.
   - Needs the `anthropic` package (`../venv/bin/python -m pip install anthropic`) and a key: add `anthropic_api_key = "sk-ant-..."` to `config/local.toml` (git-ignored) or set
-    `ANTHROPIC_API_KEY`, then restart `serve`. Without one the panel says so.
+    `ANTHROPIC_API_KEY` (the file is read on each question, no restart). Without one the panel says so.
 
 The browser never loads raw panels. `equity build` precomputes per-company stats, monthly panels and the
 market × sector table, and recomputes only symbols whose price file changed.
@@ -233,8 +233,10 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
       days) of days, against 23% and 2.8% for raw closes.
     - The delisting return itself (takeover cash, bankruptcy loss) is not in the data.
     - US exits (SEC Forms 25/15) are dates only; other markets still miss their delisted firms.
-  - Markets shows "All sectors (incl. delisted)" next to "All sectors (listed today)", so the survivorship
-    gap is visible per market.
+  - For China and Taiwan, Markets shows "All sectors (incl. delisted)" next to "All sectors (listed today)",
+    so the survivorship gap is visible.
+  - Markets' median is each month's cross-company median, compounded: not the median company's return over
+    the window, and well below equal weight over long windows.
   - Yahoo pre-listing placeholder prices (a flat zero-volume price far from the first trade) are trimmed,
     and month-end rises above 10x are flagged.
   - Most non-US price histories start around 2000.

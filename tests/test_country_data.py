@@ -334,6 +334,9 @@ class BuildTest(unittest.TestCase):
             self.assertAlmostEqual(cs.at[equity_build.ALL_WITH_DELISTED, "ew_ret_local"], -0.20)  # A and G, not R
             self.assertAlmostEqual(cs.at[equity_build.ALL_LISTED, "ew_ret_local"], 0.10)
             self.assertNotIn("Unclassified", cs.index)
+            # a market with no adjusted delisted company gets no "incl. delisted" row (it would repeat listed)
+            listed_only = equity_build.country_sector(Path(d), stats, cls[cls["symbol"] == "A"])
+            self.assertNotIn(equity_build.ALL_WITH_DELISTED, set(listed_only["sector"]))
 
     def test_placeholder_prices_before_listing_are_trimmed(self):
         from country_data.equity_build import trim_placeholder, extreme_months
