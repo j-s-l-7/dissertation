@@ -21,6 +21,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute  # noqa: F401  (pa.compute)
@@ -275,3 +276,72 @@ def ticker_ciks(root: Path) -> dict[str, str]:
             if t:
                 out.setdefault(t.upper(), cik)
     return out
+
+
+# ---------------------------------------------------------------- 8-K events (earnings release dates)
+
+EIGHT_K_SCHEMA = pa.schema([("cik", pa.string()), ("accession", pa.string()), ("form", pa.string()),
+                            ("filed", pa.string()), ("accepted", pa.string()), ("items", pa.string())])
+
+
+def _8k_part(job: tuple) -> int:
+    path, names, out = job
+    cols = {f.name: [] for f in EIGHT_K_SCHEMA}
+    with zipfile.ZipFile(path) as z:
+        for name in names:
+            j = json.loads(z.read(name))
+            block = j if "-submissions-" in name else j.get("filings", {}).get("recent", {})
+            forms = block.get("form") or []
+            for i, form in enumerate(forms):
+                if form not in ("8-K", "8-K/A"):
+                    continue
+                cols["cik"].append(name[3:13])
+                cols["form"].append(form)
+                for k, src in (("accession", "accessionNumber"), ("filed", "filingDate"),
+                               ("accepted", "acceptanceDateTime"), ("items", "items")):
+                    v = block.get(src) or []
+                    cols[k].append(v[i] if i < len(v) else None)
+    t = pa.Table.from_pydict(cols, schema=EIGHT_K_SCHEMA)
+    pq.write_table(t, out)
+    return t.num_rows
+
+
+def earnings_events(k8: pd.DataFrame) -> pd.DataFrame:
+    """8-K filings with Item 2.02 (results of operations), timed in New York: a release accepted before 09:30
+    reaches the market that day, one after 16:00 the next weekday. `event_day` is that first trading day (weekends
+    skipped; exchange holidays are not, so a holiday event day rolls to the next priced day downstream)."""
+    e = k8[k8["items"].fillna("").str.split(",").apply(lambda x: "2.02" in [s.strip() for s in x])].copy()
+    ts = pd.to_datetime(e["accepted"], utc=True, errors="coerce").dt.tz_convert("America/New_York")
+    hm = ts.dt.hour * 60 + ts.dt.minute
+    e["accepted_et"] = ts.dt.strftime("%Y-%m-%d %H:%M")
+    e["timing"] = np.select([hm < 570, hm >= 960], ["before open", "after close"], "during trading")
+    day = ts.dt.tz_localize(None).dt.normalize()
+    day = day.where(e["timing"] != "after close", day + pd.offsets.BDay(1))
+    e["event_day"] = (day + pd.offsets.BDay(0)).dt.date  # a weekend acceptance rolls to Monday
+    return e.drop(columns=["items"])
+
+
+def write_8k(root: Path, workers: int = 6, chunks: int = 48, log=print) -> pd.DataFrame:
+    from concurrent.futures import ProcessPoolExecutor
+    path = raw_dir(root) / "submissions.zip"
+    names = _json_names(path)
+    out = out_dir(root)
+    parts = out / "sec_8k_parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    jobs = [(str(path), names[i::chunks], str(parts / f"part-{i:03d}.parquet")) for i in range(chunks)]
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        n = sum(ex.map(_8k_part, jobs))
+    k8 = pd.concat([pd.read_parquet(j[2]) for j in jobs], ignore_index=True).drop_duplicates("accession")
+    for j in jobs:
+        Path(j[2]).unlink()
+    parts.rmdir()
+    k8.to_parquet(out / "sec_8k.parquet", index=False)
+    ev = earnings_events(k8)
+    cik_to_ticker = {}
+    for t, c in ticker_ciks(root).items():
+        cik_to_ticker.setdefault(c, t)
+    ev["ticker_now"] = ev["cik"].map(cik_to_ticker)
+    ev.to_parquet(out / "sec_earnings_events.parquet", index=False)
+    log(f"SEC 8-K: {len(k8):,} filings; {len(ev):,} earnings releases (Item 2.02) from {ev['cik'].nunique():,} "
+        f"filers, {ev['filed'].min()} to {ev['filed'].max()}; timing {ev['timing'].value_counts().to_dict()}")
+    return ev

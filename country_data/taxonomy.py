@@ -116,6 +116,13 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "POL.WUI_M": (D_POL, "Policy uncertainty", "World Uncertainty Index (EIU reports)", {}),
     "POL.TPU": (D_POL, "Policy uncertainty", "Trade Policy Uncertainty (news-based)", {}),
     "POL.GPR": (D_POL, "Geopolitical risk", "Geopolitical Risk index (news-based)", {}),
+    "VOL.VIX": (D_EQ, "Implied volatility index", "S&P 500, 30-day", {}),
+    "VOL.VIX9D": (D_EQ, "Implied volatility index", "S&P 500, 9-day", {}),
+    "VOL.VIX3M": (D_EQ, "Implied volatility index", "S&P 500, 3-month", {}),
+    "VOL.VVIX": (D_EQ, "Implied volatility index", "Volatility of VIX", {}),
+    "VOL.VXEEM": (D_EQ, "Implied volatility index", "Emerging markets (ETF)", {}),
+    "VOL.OVX": (D_CMD, "Implied volatility index", "Crude oil (ETF)", {}),
+    "VOL.GVZ": (D_CMD, "Implied volatility index", "Gold (ETF)", {}),
     "FIN.CREDIT_GAP": (D_RATES, "Credit cycle (BIS)", "Credit-to-GDP gap", {}),
     "FIN.CREDIT_GDP": (D_RATES, "Credit cycle (BIS)", "Private credit, % of GDP", {}),
     "FIN.DSR": (D_RATES, "Credit cycle (BIS)", "Debt service ratio, private sector", {}),
@@ -127,6 +134,7 @@ INSTRUMENT = {  # kind -> instrument facet
     "commodity_price": "Commodity price", "rate_pct": "Interest rate", "yield_pct": "Bond yield",
     "spread_pp": "Spread (derived)", "governance_score": "Composite indicator", "uncertainty_index": "Text-based index",
     "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
+    "volatility_index": "Index (implied volatility)",
 }
 OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
 
@@ -184,7 +192,8 @@ def classify_series(s: Series) -> dict:
         "instrument": INSTRUMENT[s.kind],
         "region": reg.get("region", "Unassigned"), "sub_region": reg.get("sub_region", "Unassigned"),
         "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
-        else ("Derived" if s.source == "derived" else "Personal use only (Yahoo)"),
+        else "Derived" if s.source == "derived"
+        else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe" else "Personal use only (Yahoo)",
         **extra,
     }
 

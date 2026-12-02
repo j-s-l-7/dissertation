@@ -1291,3 +1291,15 @@ rows = [
   ["WLD.POL.GPR", "WLD", "uncertainty", "gpr:GPR", "Geopolitical Risk index, global (1985-2019 = 100)", "index", "", "uncertainty_index"],
   ["USA.POL.TPU", "USA", "uncertainty", "tpu:TPU", "Trade Policy Uncertainty, US newspapers (1985-2010 = 100)", "index", "", "uncertainty_index"],
 ]
+
+# Cboe volatility indices (history CSVs, read 2026-12-03). Daily close, annualised percent.
+[layers.vol_indices]
+rows = [
+  ["USA.VOL.VIX", "USA", "cboe", "VIX", "Cboe VIX: S&P 500 30-day implied volatility", "pct (annualised)", "", "volatility_index"],
+  ["USA.VOL.VIX9D", "USA", "cboe", "VIX9D", "Cboe VIX9D: S&P 500 9-day implied volatility", "pct (annualised)", "", "volatility_index"],
+  ["USA.VOL.VIX3M", "USA", "cboe", "VIX3M", "Cboe VIX3M: S&P 500 3-month implied volatility", "pct (annualised)", "", "volatility_index"],
+  ["USA.VOL.VVIX", "USA", "cboe", "VVIX", "Cboe VVIX: volatility of VIX", "pct (annualised)", "", "volatility_index"],
+  ["WLD.VOL.VXEEM", "WLD", "cboe", "VXEEM", "Cboe VXEEM: emerging-markets ETF implied volatility", "pct (annualised)", "", "volatility_index"],
+  ["WLD.VOL.OVX", "WLD", "cboe", "OVX", "Cboe OVX: crude oil ETF implied volatility", "pct (annualised)", "", "volatility_index"],
+  ["WLD.VOL.GVZ", "WLD", "cboe", "GVZ", "Cboe GVZ: gold ETF implied volatility", "pct (annualised)", "", "volatility_index"],
+]

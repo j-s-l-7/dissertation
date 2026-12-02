@@ -66,8 +66,9 @@ class CatalogueTest(unittest.TestCase):
 
     def test_plan_keeps_reference_rows_and_filters_countries(self):
         p = plan(1, self.series, self.countries, only={"USA"})
-        self.assertEqual({s.country_iso3 for s in p}, {"USA", "IND"})
-        self.assertEqual(p[0].country_iso3, "IND")  # USD/INR and Nifty first: needed by every country
+        # references (IND, and WLD for the global volatility indices) always come along with the filtered country
+        self.assertEqual({s.country_iso3 for s in p}, {"USA", "IND", "WLD"})
+        self.assertIn(p[0].country_iso3, {"IND", "WLD"})  # references first: needed by every country
 
     def test_derived_spreads_come_after_their_inputs(self):
         p = plan(5, self.series, self.countries)

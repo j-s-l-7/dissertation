@@ -180,3 +180,25 @@ def fetch_uncertainty(source_code: str, kind: str = "") -> pd.Series:
     if col not in df:
         raise NoData(f"{col} not in {sheet}")
     return pd.to_numeric(df[col], errors="coerce").dropna()
+
+
+# ---------------------------------------------------------------- Cboe volatility indices
+
+CBOE_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "cboe"
+CBOE_LICENCE = ("Cboe index history files (cdn-api.cboe.com): furnished for convenience without accuracy guarantee; "
+                "personal research use, do not redistribute")
+
+
+def fetch_cboe(source_code: str, kind: str = "") -> pd.Series:
+    """source_code is the Cboe index name ("VIX"): the daily close (or the single value column)."""
+    path = CBOE_DIR / f"{source_code}_History.csv"
+    if not path.exists():
+        from ..bulkfetch import cboe_vol
+        cboe_vol(CBOE_DIR.parents[1])
+    if not path.exists():
+        raise NoData(f"no Cboe file for {source_code}")
+    df = pd.read_csv(path)
+    col = "CLOSE" if "CLOSE" in df else [c for c in df.columns if c != "DATE"][0]
+    s = pd.Series(pd.to_numeric(df[col], errors="coerce").to_numpy(),
+                  index=pd.to_datetime(df["DATE"], format="%m/%d/%Y")).dropna()
+    return s[s > 0]
