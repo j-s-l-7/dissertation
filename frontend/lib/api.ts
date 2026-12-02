@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
+import type { BacktestRow, Scorecard, ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -86,3 +86,6 @@ export async function streamChat(
     }
   }
 }
+
+export const getScorecard = (year?: number) => api<Scorecard>(`/scorecard${year ? `?year=${year}` : ""}`);
+export const getScorecardBacktest = () => api<{ rows: BacktestRow[] }>("/scorecard/backtest");

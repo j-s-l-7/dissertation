@@ -259,3 +259,33 @@ def chat_stream(req: ChatRequest):
 def chat_reset(req: ChatReset):
     _chat_parts()[1].drop(req.session_id)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- country scorecard (scorecard.py)
+
+def _scorecard_dir() -> Path:
+    return DATA_DIR / "curated" / "scorecard"
+
+
+@app.get("/api/scorecard")
+def scorecard(year: int | None = None):
+    from .scorecard import RULES, TITLES, UNITS
+    d = _scorecard_dir()
+    if not (d / "scorecard_long.parquet").exists():
+        return {"years": [], "rules": [], "cells": [], "totals": []}
+    long = pd.read_parquet(d / "scorecard_long.parquet")
+    sc = pd.read_parquet(d / "scorecard.parquet")
+    years = sorted(int(y) for y in sc["year"].unique())
+    y = year if year in years else years[-1]
+    cells = long[long["year"] == y][["iso3", "rule", "value", "score"]].to_dict("records")
+    totals = sc[sc["year"] == y][["iso3", "total", "rules_scored", "as_of", "fwd_1y", "fwd_3y", "fwd_5y"]].copy()
+    totals["as_of"] = totals["as_of"].astype(str)
+    return JSONResponse(_clean({"year": y, "years": years, "as_of": str(totals["as_of"].iat[0]) if len(totals) else None,
+                                "rules": [{"id": r, "title": TITLES[r], "unit": UNITS[r]} for r in RULES],
+                                "cells": cells, "totals": totals.sort_values("total", ascending=False).to_dict("records")}))
+
+
+@app.get("/api/scorecard/backtest")
+def scorecard_backtest():
+    p = _scorecard_dir() / "scorecard_backtest.parquet"
+    return JSONResponse(_clean({"rows": pd.read_parquet(p).to_dict("records") if p.exists() else []}))

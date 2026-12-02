@@ -44,6 +44,9 @@ SYSTEM = """You answer questions about a local research database through the too
   decile returns for several signals. No historical size/value/turnover: there are no point-in-time share counts.
 - US only: SEC annual financials (as first filed), insider open-market trades (Forms 3/4/5, 2006+), earnings
   release dates from 8-K Item 2.02 with before-open/after-close timing, FINRA daily short-sale volume (2018+).
+- A country scorecard per year in the format of the published "10 rules" for breakout nations (growth, people,
+  political cycle, state, geography/trade, factories, inflation, currency, debt, hype; billionaires has no free
+  data), with each rule's backtest against later equity returns. Thresholds are this store's, not any firm's.
 - Country series also include BIS credit-to-GDP gaps and debt service ratios (quarterly), World Uncertainty Index,
   Geopolitical Risk and Trade Policy Uncertainty, and Cboe implied volatility indices (VIX from 1990).
 
@@ -253,6 +256,14 @@ TOOL_SPECS: list[dict] = [
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["signal"], "properties": {
          "signal": {"type": "string", "enum": ["mom_12_1", "rev", "vol_3m", "beta_36m", "amihud_3m", "high52"]},
          "countries": _strs, "start": _str}}},
+    {"name": "country_scorecard",
+     "description": "Country scorecard for one year: per rule the raw value and a +1/0/-1 score, the total, and the "
+                    "equity index return in INR over the next 1/3/5 years where already known; plus the backtest of "
+                    "each rule (mean rank correlation with later returns, t-stats with and without the overlap "
+                    "adjustment). Year t is scored as of 30 June of t+1.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "year": {"type": "integer", "minimum": 1995, "maximum": 2100}, "countries": _strs,
+         "include_backtest": {"type": "boolean"}}}},
     {"name": "data_coverage",
      "description": "Coverage per equity market (listed, primary common, with prices, earliest date, delisted "
                     "companies, US exits without prices) and the latest verification checks.",
@@ -480,6 +491,29 @@ class Tools:
                 "level_monthly": _thin([[d, v] for d, v in zip(ix["dates"], ix["values"])], 120),
                 "companies_last_month": ix["n"][-1] if ix["n"] else None,
                 "note": "Year returns use the December level; the first year is partial."}
+
+    def country_scorecard(self, year: int | None = None, countries: list[str] | None = None,
+                          include_backtest: bool = True):
+        d = self.root / "curated" / "scorecard"
+        if not (d / "scorecard.parquet").exists():
+            raise LookupError("scorecard not built: python -m country_data scorecard")
+        sc = pd.read_parquet(d / "scorecard.parquet")
+        long = pd.read_parquet(d / "scorecard_long.parquet")
+        y = year if year and year in set(sc["year"]) else int(sc["year"].max())
+        sc, long = sc[sc["year"] == y], long[long["year"] == y]
+        if countries:
+            cs = [c.upper() for c in countries]
+            sc, long = sc[sc["iso3"].isin(cs)], long[long["iso3"].isin(cs)]
+        rules = {r: g.set_index("iso3")[["value", "score"]].to_dict("index") for r, g in long.groupby("rule")}
+        out = {"year": y, "as_of": str(sc["as_of"].iat[0]) if len(sc) else None,
+               "totals": sc.sort_values("total", ascending=False)[["iso3", "total", "rules_scored", "fwd_1y", "fwd_3y",
+                                                                    "fwd_5y"]].to_dict("records"),
+               "rules": rules,
+               "note": "Scores +1 favourable / -1 unfavourable; thresholds are this store's reading of the published "
+                       "rules. Forward returns: official index in INR, % a year (mostly price indices)."}
+        if include_backtest and (d / "scorecard_backtest.parquet").exists():
+            out["backtest"] = pd.read_parquet(d / "scorecard_backtest.parquet").to_dict("records")
+        return out
 
     def data_coverage(self):
         cov = self.markets().coverage

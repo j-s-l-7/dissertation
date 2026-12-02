@@ -229,3 +229,12 @@ export const ACCESS_LABELS: Record<string, string> = {
 
 export type VerifyRow = { iso3: string; check: string; checked: number; failed: number; median_diff: number | null };
 export type VerifySummary = { rows: VerifyRow[]; as_of: string | null };
+
+/** Country scorecard (GET /api/scorecard). */
+export type ScoreRule = { id: string; title: string; unit: string };
+export type ScoreCell = { iso3: string; rule: string; value: number | null; score: number | null };
+export type ScoreTotal = { iso3: string; total: number | null; rules_scored: number; as_of: string;
+  fwd_1y: number | null; fwd_3y: number | null; fwd_5y: number | null };
+export type Scorecard = { year: number; years: number[]; as_of: string | null; rules: ScoreRule[]; cells: ScoreCell[]; totals: ScoreTotal[] };
+export type BacktestRow = { rule: string; horizon_years: number; dates: number; mean_rank_corr: number; t_stat: number | null;
+  t_stat_nw: number | null; share_positive: number; top_minus_bottom_third_pct_pa: number | null };
