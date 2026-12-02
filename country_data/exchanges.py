@@ -197,19 +197,50 @@ def twse_delisted(root: Path) -> pd.DataFrame:
     return df
 
 
-def twse_run(root: Path, start: date = TWSE_FIRST, end: date | None = None, pause: float = 4.0,
-             max_backoffs: int = 4, log=print) -> int:
-    """Every weekday from `start` to `end`, one paced request each, oldest first; cached days are skipped."""
-    import time
-    end = end or date.today()
-    days = [d.date() for d in pd.bdate_range(start, end)]
-    todo = [d for d in days if not twse_day_path(root, d).exists()]
-    log(f"TWSE: {len(days)} weekdays, {len(todo)} to fetch (about {len(todo) * (pause + 7) / 3600:.1f} h)")
-    s, done, backoff = requests.Session(), 0, 0
+def twse_todo(root: Path, start: date = TWSE_FIRST, end: date | None = None) -> list[date]:
+    return [d.date() for d in pd.bdate_range(start, end or date.today()) if not twse_day_path(root, d.date()).exists()]
+
+
+def _twse_worker(args) -> int:
+    root, days, pause = args
+    return twse_run(Path(root), days=days, pause=pause, fetch_delisted=False,
+                    log=lambda m: print(f"[{days[0]}..{days[-1]}] {m}", flush=True))
+
+
+def twse_parallel(root: Path, workers: int = 3, pause: float = 4.0, log=print) -> int:
+    """Split the remaining days into `workers` contiguous ranges, one process each. TWSE's replies take about
+    11 s, so 3 clients make roughly one request every 5 s, well under the rate that triggers its block; each
+    client still backs off on its own if it sees a block page."""
+    from concurrent.futures import ProcessPoolExecutor
+    todo = twse_todo(root)
     try:
         twse_delisted(root)
     except Exception as e:  # noqa: BLE001
         log(f"TWSE delisted list FAILED: {str(e)[:100]}")
+    if not todo:
+        return 0
+    k = max(1, min(workers, len(todo)))
+    size = -(-len(todo) // k)
+    chunks = [todo[i:i + size] for i in range(0, len(todo), size)]
+    log(f"TWSE: {len(todo)} days left in {len(chunks)} parallel ranges")
+    with ProcessPoolExecutor(max_workers=len(chunks)) as ex:
+        return sum(ex.map(_twse_worker, [(str(root), c, pause) for c in chunks]))
+
+
+def twse_run(root: Path, start: date = TWSE_FIRST, end: date | None = None, pause: float = 4.0,
+             max_backoffs: int = 4, log=print, days: list[date] | None = None, fetch_delisted: bool = True) -> int:
+    """Every weekday from `start` to `end` (or the given `days`), one paced request each, oldest first; cached
+    days are skipped."""
+    import time
+    todo = [d for d in (days if days is not None else twse_todo(root, start, end)) if not twse_day_path(root, d).exists()]
+    days = todo
+    log(f"TWSE: {len(days)} weekdays, {len(todo)} to fetch (about {len(todo) * (pause + 7) / 3600:.1f} h)")
+    s, done, backoff = requests.Session(), 0, 0
+    if fetch_delisted:
+        try:
+            twse_delisted(root)
+        except Exception as e:  # noqa: BLE001
+            log(f"TWSE delisted list FAILED: {str(e)[:100]}")
     for d in todo:
         while True:
             try:

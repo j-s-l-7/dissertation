@@ -272,7 +272,8 @@ def cmd_exchange(args) -> int:
     elif args.source == "finmind-delisted":
         exchanges.finmind_delisted(args.data_dir, log=log)
     elif args.source == "twse":
-        n = exchanges.twse_run(args.data_dir, log=log)
+        n = (exchanges.twse_parallel(args.data_dir, workers=args.workers, log=log) if args.workers > 1
+             else exchanges.twse_run(args.data_dir, log=log))
         print(f"TWSE: {n} days fetched")
     return 0
 
