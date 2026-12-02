@@ -340,53 +340,52 @@ def match_returns(yahoo: pd.DataFrame, exch: pd.DataFrame, tol: float = 0.005) -
     return out
 
 
-def external_twn(root: Path, n_dates: int = 40, pause: float = 4.0, seed: int = 7, log=print) -> pd.DataFrame:
-    import requests
-    d = equity_dir(root)
-    u = pd.read_parquet(d / "company.parquet")
-    tw = u[(u["iso3"] == "TWN") & u["symbol"].str.endswith(".TW")]
-    ref = price_path(root, "TWN", "2330.TW")
-    if not ref.exists():
+def near_actions(dates: pd.Series, actions: pd.Series, days: int = 1) -> np.ndarray:
+    """True where a date is within `days` of any action date (sorted search, not a row loop)."""
+    a = np.sort(pd.to_datetime(actions).to_numpy(dtype="datetime64[ns]"))
+    d = pd.to_datetime(dates).to_numpy(dtype="datetime64[ns]")
+    if not len(a):
+        return np.zeros(len(d), dtype=bool)
+    i = np.searchsorted(a, d)
+    lo = np.abs(d - a[np.clip(i - 1, 0, len(a) - 1)])
+    hi = np.abs(a[np.clip(i, 0, len(a) - 1)] - d)
+    return np.minimum(lo, hi) <= np.timedelta64(days, "D")
+
+
+def external_twn(root: Path, n_pairs: int = 200, seed: int = 7, log=print) -> pd.DataFrame:
+    """Yahoo vs TWSE daily returns on consecutive cached TWSE trading days (exchange/TWN/daily, written by
+    `exchange twse`). Reads files only: the backfill is the one TWSE client."""
+    from .exchanges import exchange_dir
+    files = sorted((exchange_dir(root, "TWN") / "daily").glob("*.parquet"))
+    days = [(f, pd.read_parquet(f, columns=["code", "close"])) for f in files]
+    days = [(pd.Timestamp(f.stem), df) for f, df in days if len(df)]
+    if len(days) < 2:
         return pd.DataFrame()
-    cal = pd.to_datetime(pd.read_parquet(ref, columns=["date"])["date"])
-    cal = cal[cal >= "2004-03-01"].reset_index(drop=True)
-    rng = random.Random(seed)
-    picks = sorted(rng.sample(range(1, len(cal) - 1), n_dates))
-    closes: dict[pd.Timestamp, dict[str, float]] = {}
-    for i in picks:
-        for day in (cal[i - 1], cal[i]):
-            if day in closes:
-                continue
-            try:
-                r = requests.get(TWSE_URL.format(d=day.strftime("%Y%m%d")), headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
-                closes[day] = parse_twse(r.json())
-            except Exception as e:  # noqa: BLE001 - report and move on
-                log(f"TWSE {day.date()}: {str(e)[:80]}")
-                closes[day] = {}
-            time.sleep(pause)
+    pairs = list(zip(days[:-1], days[1:]))
+    random.Random(seed).shuffle(pairs)
     ex_rows = []
-    for i in picks:
-        a, b = closes.get(cal[i - 1], {}), closes.get(cal[i], {})
-        for code in set(a) & set(b):
-            if a[code] > 0:
-                ex_rows.append({"symbol": f"{code}.TW", "date": cal[i], "ret": b[code] / a[code] - 1})
-    ex = pd.DataFrame(ex_rows)
+    for (d0, a), (d1, b) in pairs[:n_pairs]:
+        m = a.merge(b, on="code", suffixes=("_0", "_1")).dropna()
+        m = m[m["close_0"] > 0]
+        ex_rows.append(pd.DataFrame({"symbol": m["code"] + ".TW", "date": d1, "ret": m["close_1"] / m["close_0"] - 1}))
+    ex = pd.concat(ex_rows, ignore_index=True)
     y_rows = []
-    for sym in set(ex["symbol"]) & set(tw["symbol"]) if len(ex) else []:
-        p = pd.read_parquet(price_path(root, "TWN", sym), columns=["date", "close"])
-        p["date"] = pd.to_datetime(p["date"])
+    for sym in sorted(set(ex["symbol"])):
+        f = price_path(root, "TWN", sym)
+        if not f.exists():
+            continue
+        p = pd.read_parquet(f, columns=["date", "close"])
+        p["date"] = pd.to_datetime(p["date"]).astype("datetime64[ns]")
         p = p.sort_values("date")
         p["ret"] = p["close"].pct_change()
         ap = action_path(root, "TWN", sym)
         if ap.exists():  # leave out days next to dividends and splits (raw exchange prices drop there)
-            acts = pd.to_datetime(pd.read_parquet(ap)["date"])
-            near = p["date"].apply(lambda x: bool(((acts - x).abs() <= pd.Timedelta(days=1)).any()))
-            p = p[~near]
+            p = p[~near_actions(p["date"], pd.read_parquet(ap)["date"])]
         y_rows.append(p.assign(symbol=sym)[["symbol", "date", "ret"]])
     if not y_rows:
         return pd.DataFrame()
-    res = match_returns(pd.concat(y_rows), ex)
-    out = pd.DataFrame([{"market": "TWN", "source": "TWSE MI_INDEX", "dates": n_dates, **res}])
+    res = match_returns(pd.concat(y_rows), ex.assign(date=pd.to_datetime(ex["date"]).astype("datetime64[ns]")))
+    out = pd.DataFrame([{"market": "TWN", "source": "TWSE MI_INDEX (cached days)", "day_pairs": min(n_pairs, len(pairs)), **res}])
     out.to_parquet(verify_dir(root) / "external_twn.parquet", index=False)
     return out
 
@@ -441,8 +440,7 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     for r in ic.itertuples(index=False):
         summary.append({"iso3": r.iso3, "check": f"median company vs {r.index} (monthly correlation)", "checked": r.months,
                         "failed": int(not (r.correlation >= 0.6)), "median_diff": r.correlation})
-    ext_path = verify_dir(root) / "external_twn.parquet"
-    tw = external_twn(root, log=log) if external else (pd.read_parquet(ext_path) if ext_path.exists() else pd.DataFrame())
+    tw = external_twn(root, log=log)  # reads cached TWSE days; never fetches
     if len(tw):
         for r in tw.itertuples(index=False):
             summary.append({"iso3": "TWN", "check": "Yahoo vs TWSE daily returns (lag 0 match share)", "checked": r.compared,

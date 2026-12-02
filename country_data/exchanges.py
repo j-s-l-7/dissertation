@@ -1,0 +1,203 @@
+"""Exchange-sourced company prices: each country's own official files, independent of Yahoo.
+
+Each source runs against its own host, so it can run beside the Yahoo download without adding to Yahoo's
+throttling. Files land in data/curated/equity/exchange/<ISO3>/ and never overwrite the Yahoo files.
+
+Prices here are RAW (as traded: no split or dividend adjustment) and, for Brazil before July 1994, in old
+currencies. They feed delisted-company coverage, longer history and verification; they are kept out of the
+Screen and Markets returns until adjusted.
+
+  python -m country_data exchange b3 [--years 1986 2026]     Brazil, B3 COTAHIST annual files (from 1986)
+"""
+from __future__ import annotations
+
+import io
+import zipfile
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+from .equity import equity_dir
+
+UA = {"User-Agent": "Mozilla/5.0 (country-data research pipeline)"}
+
+
+def exchange_dir(root: Path, iso3: str) -> Path:
+    return equity_dir(root) / "exchange" / iso3
+
+
+# ---------------------------------------------------------------- Brazil: B3 COTAHIST
+
+B3_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{year}.ZIP"
+# Field positions (1-based, inclusive) from B3's "SeriesHistoricas_Layout.pdf", read 2026-12-02.
+B3_FIELDS = {
+    "date": (3, 10), "codbdi": (11, 12), "codneg": (13, 24), "tpmerc": (25, 27), "nomres": (28, 39),
+    "especi": (40, 49), "open": (57, 69), "high": (70, 82), "low": (83, 95), "avg": (96, 108), "close": (109, 121),
+    "trades": (148, 152), "quantity": (153, 170), "value": (171, 188), "fatcot": (211, 217), "isin": (231, 242),
+    "dismes": (243, 245),
+}
+B3_CASH = "010"  # TPMERC 010 = VISTA (cash market); 017 auction, 020 odd lot, 030 forward, 070/080 options
+# Brazilian currency eras (labels only; values are stored as quoted, not converted)
+B3_ERAS = [("1986-02-28", "CZ$ cruzado"), ("1989-01-16", "NCz$ cruzado novo"), ("1990-03-16", "Cr$ cruzeiro"),
+           ("1993-08-01", "CR$ cruzeiro real"), ("1994-07-01", "R$ real")]
+
+
+def b3_parse(lines) -> pd.DataFrame:
+    """Cash-market rows of a COTAHIST file. Prices: 2 implied decimals, quoted per FATCOT shares (1 or 1000)."""
+    rows = []
+    for raw in lines:
+        line = raw.decode("latin-1") if isinstance(raw, bytes) else raw
+        if not line.startswith("01") or line[24:27] != B3_CASH:
+            continue
+        rows.append({k: line[a - 1:b].strip() for k, (a, b) in B3_FIELDS.items()})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    df["date"] = pd.to_datetime(df["date"], format="%Y%m%d").dt.date
+    fat = pd.to_numeric(df["fatcot"], errors="coerce").replace(0, 1).fillna(1)
+    for c in ("open", "high", "low", "avg", "close"):
+        df[c] = pd.to_numeric(df[c], errors="coerce") / 100 / fat
+    df["value"] = pd.to_numeric(df["value"], errors="coerce") / 100
+    for c in ("trades", "quantity", "dismes"):
+        df[c] = pd.to_numeric(df[c], errors="coerce").astype("Int64")
+    df["fatcot"] = fat.astype(int)
+    era = pd.Series("CZ$ cruzado (or older)", index=df.index)
+    for start, label in B3_ERAS:
+        era[pd.to_datetime(df["date"]) >= pd.Timestamp(start)] = label
+    df["currency_era"] = era
+    df["isin"] = df["isin"].where(df["isin"].str.len() == 12)
+    return df.drop(columns=["tpmerc"])
+
+
+def b3_year(root: Path, year: int, log=print) -> int:
+    out = exchange_dir(root, "BRA") / f"cotahist_{year}.parquet"
+    if out.exists() and year < date.today().year:
+        return -1  # past years never change: keep
+    r = requests.get(B3_URL.format(year=year), headers=UA, timeout=600)
+    r.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        with z.open(z.namelist()[0]) as fh:
+            df = b3_parse(fh)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out.with_suffix(".tmp"), index=False)
+    out.with_suffix(".tmp").replace(out)
+    log(f"B3 {year}: {len(df):,} cash-market rows, {df['codneg'].nunique():,} tickers, {df['isin'].nunique():,} ISINs")
+    return len(df)
+
+
+def b3_listing(root: Path) -> pd.DataFrame:
+    """One row per ticker: name, ISIN, first and last trading day, and whether it still traded at the end."""
+    files = sorted(exchange_dir(root, "BRA").glob("cotahist_*.parquet"))
+    df = pd.concat((pd.read_parquet(f, columns=["date", "codneg", "isin", "nomres", "especi", "codbdi"]) for f in files),
+                   ignore_index=True)
+    last_day = df["date"].max()
+    g = df.sort_values("date").groupby("codneg")
+    out = g.agg(name=("nomres", "last"), isin=("isin", "last"), especi=("especi", "last"), codbdi=("codbdi", "last"),
+                first_date=("date", "min"), last_date=("date", "max"), days=("date", "size")).reset_index()
+    out["traded_recently"] = pd.to_datetime(out["last_date"]) >= pd.Timestamp(last_day) - pd.Timedelta(days=30)
+    out.to_parquet(exchange_dir(root, "BRA") / "listing.parquet", index=False)
+    return out
+
+
+def b3_run(root: Path, first: int = 1986, last: int | None = None, log=print) -> pd.DataFrame:
+    last = last or date.today().year
+    for y in range(first, last + 1):
+        try:
+            b3_year(root, y, log)
+        except Exception as e:  # noqa: BLE001 - one bad year should not stop the rest
+            log(f"B3 {y} FAILED: {str(e)[:120]}")
+    return b3_listing(root)
+
+
+# ---------------------------------------------------------------- Taiwan: TWSE all-stock daily files
+
+TWSE_DAY = "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={d}&type=ALLBUT0999"
+TWSE_DELISTED = "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml"
+TWSE_FIRST = date(2004, 2, 11)  # MI_INDEX rejects earlier dates (probed 2026-12-02)
+TW_COLS = {"證券代號": "code", "證券名稱": "name", "成交股數": "volume", "成交筆數": "trades", "成交金額": "value",
+           "開盤價": "open", "最高價": "high", "最低價": "low", "收盤價": "close"}
+
+
+class Blocked(Exception):
+    pass
+
+
+def twse_parse(j: dict) -> pd.DataFrame:
+    """The all-stock table of one MI_INDEX reply (found by its column names), numbers cleaned; '--' = no trade."""
+    for t in j.get("tables") or []:
+        fields = t.get("fields") or []
+        if "證券代號" in fields and "收盤價" in fields:
+            df = pd.DataFrame(t.get("data") or [], columns=fields)[[c for c in TW_COLS if c in fields]].rename(columns=TW_COLS)
+            for c in ("volume", "trades", "value", "open", "high", "low", "close"):
+                if c in df:
+                    df[c] = pd.to_numeric(df[c].astype(str).str.replace(",", ""), errors="coerce")
+            df["code"] = df["code"].astype(str).str.strip()
+            return df
+    return pd.DataFrame(columns=list(TW_COLS.values()))
+
+
+def twse_day_path(root: Path, d: date) -> Path:
+    return exchange_dir(root, "TWN") / "daily" / f"{d:%Y%m%d}.parquet"
+
+
+def twse_day(root: Path, d: date, session=None) -> pd.DataFrame:
+    """One trading day (cached). A holiday is stored as an empty file, so it is not asked again."""
+    path = twse_day_path(root, d)
+    if path.exists():
+        return pd.read_parquet(path)
+    r = (session or requests).get(TWSE_DAY.format(d=f"{d:%Y%m%d}"), headers=UA, timeout=90)
+    try:
+        j = r.json()
+    except ValueError as e:  # TWSE answers an HTML page when it blocks a client
+        raise Blocked(f"non-JSON reply ({r.status_code})") from e
+    df = twse_parse(j) if j.get("stat") == "OK" else pd.DataFrame(columns=list(TW_COLS.values()))
+    df.insert(0, "date", d)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path.with_suffix(".tmp"), index=False)
+    path.with_suffix(".tmp").replace(path)
+    return df
+
+
+def twse_delisted(root: Path) -> pd.DataFrame:
+    r = requests.get(TWSE_DELISTED, headers=UA, timeout=90)
+    df = pd.DataFrame(r.json())
+    out = exchange_dir(root, "TWN") / "delisted.parquet"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out, index=False)
+    return df
+
+
+def twse_run(root: Path, start: date = TWSE_FIRST, end: date | None = None, pause: float = 4.0,
+             max_backoffs: int = 4, log=print) -> int:
+    """Every weekday from `start` to `end`, one paced request each, oldest first; cached days are skipped."""
+    import time
+    end = end or date.today()
+    days = [d.date() for d in pd.bdate_range(start, end)]
+    todo = [d for d in days if not twse_day_path(root, d).exists()]
+    log(f"TWSE: {len(days)} weekdays, {len(todo)} to fetch (about {len(todo) * (pause + 7) / 3600:.1f} h)")
+    s, done, backoff = requests.Session(), 0, 0
+    try:
+        twse_delisted(root)
+    except Exception as e:  # noqa: BLE001
+        log(f"TWSE delisted list FAILED: {str(e)[:100]}")
+    for d in todo:
+        while True:
+            try:
+                df = twse_day(root, d, s)
+                backoff = 0
+                break
+            except (Blocked, requests.RequestException) as e:
+                backoff += 1
+                if backoff > max_backoffs:
+                    log(f"TWSE stopped at {d}: {e}")
+                    return done
+                wait = 300 * 2 ** (backoff - 1)
+                log(f"TWSE {d}: {e}; waiting {wait}s")
+                time.sleep(wait)
+        done += 1
+        if done % 50 == 0:
+            log(f"TWSE {d}: {done}/{len(todo)} days, {len(df)} stocks that day")
+        time.sleep(pause)
+    return done

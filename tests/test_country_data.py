@@ -409,3 +409,50 @@ class VerifyTest(unittest.TestCase):
         j = {"tables": [{"fields": ["指數", "收盤指數"], "data": [["x", "1"]]},
                         {"fields": ["證券代號", "證券名稱", "收盤價"], "data": [["2330", "台積電", "1,005.00"], ["9999", "x", "--"]]}]}
         self.assertEqual(parse_twse(j), {"2330": 1005.0})
+
+
+class B3Test(unittest.TestCase):
+    def test_parse_fixed_width_cash_rows_only(self):
+        from country_data.exchanges import b3_parse
+
+        def rec(date, ticker, tpmerc, close_cents, fatcot, isin):
+            line = [" "] * 245
+            def put(a, b, v, right=False):
+                v = str(v).rjust(b - a + 1, "0") if right else str(v).ljust(b - a + 1)
+                line[a - 1:b] = list(v)
+            put(1, 2, "01"); put(3, 10, date); put(11, 12, "02"); put(13, 24, ticker); put(25, 27, tpmerc)
+            put(28, 39, "PETROBRAS"); put(40, 49, "PN")
+            for a, b in ((57, 69), (70, 82), (83, 95), (96, 108), (109, 121)):
+                put(a, b, close_cents, right=True)
+            put(148, 152, 10, right=True); put(153, 170, 1000, right=True); put(171, 188, 123456, right=True)
+            put(211, 217, fatcot, right=True); put(231, 242, isin); put(243, 245, 101, right=True)
+            return "".join(line)
+
+        lines = [rec("19930105", "PETR4", "010", 250000, 1000, "BRPETRACNPR6"),   # per 1000 shares, cruzeiro
+                 rec("20240102", "PETR4", "010", 3712, 1, "BRPETRACNPR6"),       # per share, real
+                 rec("20240102", "PETRA370", "070", 15, 1, "BRPETRACNPR6")]      # an option: dropped
+        df = b3_parse(lines)
+        self.assertEqual(len(df), 2)
+        self.assertAlmostEqual(df["close"].iat[0], 2.5)    # 2500.00 per 1000 shares
+        self.assertAlmostEqual(df["close"].iat[1], 37.12)
+        self.assertEqual(df["currency_era"].tolist(), ["Cr$ cruzeiro", "R$ real"])
+        self.assertAlmostEqual(df["value"].iat[1], 1234.56)
+
+
+class TwseTest(unittest.TestCase):
+    def test_near_actions_vectorised(self):
+        from country_data.verify import near_actions
+        d = pd.Series(pd.to_datetime(["2024-01-01", "2024-01-05", "2024-01-10"]))
+        a = pd.Series(pd.to_datetime(["2024-01-06"]))
+        self.assertEqual(near_actions(d, a).tolist(), [False, True, False])
+        self.assertEqual(near_actions(d, a.iloc[0:0]).tolist(), [False, False, False])
+
+    def test_twse_parse_cleans_numbers_and_no_trade(self):
+        from country_data.exchanges import twse_parse
+        j = {"tables": [{"fields": ["證券代號", "證券名稱", "成交股數", "成交筆數", "成交金額", "開盤價", "最高價", "最低價", "收盤價"],
+                         "data": [["2330", "台積電", "1,234", "10", "1,000,000", "1,000.00", "1,010.00", "995.00", "1,005.00"],
+                                  ["9999", "x", "0", "0", "0", "--", "--", "--", "--"]]}]}
+        df = twse_parse(j)
+        self.assertEqual(df["close"].iat[0], 1005.0)
+        self.assertEqual(df["volume"].iat[0], 1234)
+        self.assertTrue(pd.isna(df["close"].iat[1]))
