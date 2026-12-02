@@ -1,0 +1,154 @@
+"""US earnings releases and management commentary filed with the SEC (8-K Item 2.02 exhibits).
+
+  python -m country_data exchange earnings-docs [--since 2024-01-01] [--limit N]
+
+For each earnings 8-K in exchange/USA/sec_earnings_events.parquet (from `exchange sec-8k`) whose filer maps to a
+company in the price universe, the filing's EX-99 exhibits are fetched: EX-99.1 is usually the press release,
+EX-99.2 often CFO commentary, prepared remarks or slides as text. Each filing is stored once as
+data/raw/sec_earnings/<cik>/<accession>.json.gz (text with the acceptance time), so reruns only add new filings.
+Order: largest companies first, newest filings first, then older years. Paced at about 4 requests a second with
+the SEC User-Agent from config/local.toml.
+
+Not collected: earnings-call transcripts. They are written and owned by transcript services (no free, licensed
+bulk source); the commentary companies file themselves is what this module keeps.
+"""
+from __future__ import annotations
+
+import gzip
+import html
+import json
+import re
+import time
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+from .equity import equity_dir
+
+PAUSE = 0.25
+ROW = re.compile(r'<td scope="row">([^<]*)</td>\s*<td scope="row"><a href="([^"]+)">([^<]+)</a></td>\s*'
+                 r'<td scope="row">([^<]*)</td>', re.S)
+
+
+def raw_dir(root: Path) -> Path:
+    return Path(root) / "raw" / "sec_earnings"
+
+
+def html_to_text(s: str) -> str:
+    s = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", s)
+    s = re.sub(r"(?i)</td>|</th>", " | ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</h\d>|</li>", "\n", s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html.unescape(s).replace("\xa0", " ")
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r"\n\s*\n+", "\n\n", s)
+    return s.strip()
+
+
+def exhibits(index_html: str) -> list[tuple[str, str]]:
+    """(type, href) of EX-99 documents in a filing's -index.htm, graphics and PDFs skipped."""
+    out = []
+    for _desc, href, name, typ in ROW.findall(index_html):
+        if typ.strip().upper().startswith("EX-99") and name.lower().endswith((".htm", ".html", ".txt")):
+            out.append((typ.strip().upper(), href))
+    return out
+
+
+def fetch_filing(cik: str, accession: str, headers: dict, session=None) -> dict:
+    s = session or requests
+    base = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}"
+    r = s.get(f"{base}/{accession}-index.htm", headers=headers, timeout=60)
+    r.raise_for_status()
+    docs = []
+    for typ, href in exhibits(r.text):
+        time.sleep(PAUSE)
+        d = s.get(f"https://www.sec.gov{href}", headers=headers, timeout=60)
+        if d.status_code == 200:
+            docs.append({"type": typ, "name": href.rsplit("/", 1)[-1], "text": html_to_text(d.text)})
+    return {"cik": cik, "accession": accession, "exhibits": docs}
+
+
+def queue(root: Path, since: str | None = None) -> pd.DataFrame:
+    """Earnings 8-Ks of companies in the price universe: largest first, newest first (from `since` when given)."""
+    d = equity_dir(root)
+    ev = pd.read_parquet(d / "exchange" / "USA" / "sec_earnings_events.parquet")
+    co = pd.read_parquet(d / "company.parquet", columns=["symbol", "iso3", "market_cap"])
+    co = co[co["iso3"] == "USA"]
+    ev["symbol"] = ev["ticker_now"].str.replace(".", "-", regex=False)
+    ev = ev.merge(co[["symbol", "market_cap"]], on="symbol")
+    if since:
+        ev = ev[ev["filed"] >= since]
+    ev["year"] = ev["filed"].str[:4]
+    return ev.sort_values(["year", "market_cap", "filed"], ascending=[False, False, False])
+
+
+def run(root: Path, since: str | None = None, limit: int | None = None, log=print) -> dict:
+    from .sec import user_agent
+    h = {"User-Agent": user_agent()}
+    q = queue(root, since)
+    out_root = raw_dir(root)
+    session = requests.Session()
+    done = fetched = failed = 0
+    for row in q.itertuples():
+        path = out_root / row.cik / f"{row.accession}.json.gz"
+        if path.exists():
+            done += 1
+            continue
+        if limit is not None and fetched >= limit:
+            break
+        try:
+            doc = fetch_filing(row.cik, row.accession, h, session)
+        except requests.RequestException as e:
+            failed += 1
+            log(f"{row.symbol} {row.accession}: {type(e).__name__}")
+            time.sleep(5)
+            continue
+        doc.update({"symbol": row.symbol, "filed": row.filed, "accepted_et": row.accepted_et, "timing": row.timing,
+                    "event_day": str(row.event_day)})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as f:
+            json.dump(doc, f)
+        fetched += 1
+        if fetched % 200 == 0:
+            log(f"{fetched:,} filings fetched ({done:,} already stored, {failed} failed); last {row.symbol} {row.filed}")
+        time.sleep(PAUSE)
+    log(f"earnings docs: {fetched:,} fetched, {done:,} already stored, {failed} failed, {len(q):,} in the queue")
+    return {"fetched": fetched, "stored_before": done, "failed": failed, "queue": len(q)}
+
+
+def index(root: Path) -> pd.DataFrame:
+    """One row per stored filing (no text): symbol, filed, timing, exhibit types and text length."""
+    rows = []
+    for f in raw_dir(root).glob("*/*.json.gz"):
+        with gzip.open(f, "rt", encoding="utf-8") as fh:
+            d = json.load(fh)
+        rows.append({"symbol": d.get("symbol"), "cik": d["cik"], "accession": d["accession"], "filed": d.get("filed"),
+                     "accepted_et": d.get("accepted_et"), "timing": d.get("timing"),
+                     "exhibits": ",".join(x["type"] for x in d["exhibits"]),
+                     "chars": sum(len(x["text"]) for x in d["exhibits"])})
+    df = pd.DataFrame(rows)
+    if len(df):
+        df.to_parquet(equity_dir(root) / "exchange" / "USA" / "sec_earnings_docs.parquet", index=False)
+    return df
+
+
+def latest(root: Path, symbol: str, n: int = 1, max_chars: int = 20000) -> list[dict]:
+    """The n most recent stored releases for a symbol, text trimmed to max_chars each."""
+    from .sec import ticker_ciks
+    cik = ticker_ciks(root).get(symbol.upper().replace("-", ".")) or ticker_ciks(root).get(symbol.upper())
+    if not cik:
+        return []
+    files = sorted((raw_dir(root) / cik).glob("*.json.gz"))
+    docs = []
+    for f in files:
+        with gzip.open(f, "rt", encoding="utf-8") as fh:
+            docs.append(json.load(fh))
+    docs.sort(key=lambda d: d.get("filed") or "", reverse=True)
+    out = []
+    for d in docs[:n]:
+        text = "\n\n".join(f"[{x['type']}]\n{x['text']}" for x in d["exhibits"])
+        out.append({"filed": d.get("filed"), "accepted_et": d.get("accepted_et"), "timing": d.get("timing"),
+                    "event_day": d.get("event_day"), "accession": d["accession"],
+                    "text": text[:max_chars] + (" ... [truncated]" if len(text) > max_chars else "")})
+    return out

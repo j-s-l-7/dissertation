@@ -281,6 +281,10 @@ def cmd_exchange(args) -> int:
     elif args.source == "sec-8k":
         from . import sec
         sec.write_8k(args.data_dir, workers=args.workers, log=log)
+    elif args.source == "earnings-docs":
+        from . import earnings_docs
+        earnings_docs.run(args.data_dir, since=args.since, limit=args.limit, log=log)
+        earnings_docs.index(args.data_dir)
     elif args.source == "short":
         from . import shortdata
         shortdata.run(args.data_dir, log=log)
@@ -303,6 +307,13 @@ def cmd_verify(args) -> int:
     s = verify.run(args.data_dir, workers=args.workers, external=args.external, log=lambda m: print(m, flush=True))
     with pd.option_context("display.width", 200, "display.max_colwidth", 70):
         print(s.drop(columns="as_of").to_string(index=False))
+    return 0
+
+
+def cmd_scorecard(args) -> int:
+    from . import scorecard
+    out = scorecard.run(args.data_dir, log=lambda m: print(m, flush=True))
+    print(out["backtest"].round(3).to_string(index=False))
     return 0
 
 
@@ -343,18 +354,22 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
+    sub.add_parser("scorecard")
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
     x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted", "sec-8k", "insider",
-                                         "short"])
+                                         "short", "earnings-docs"])
+    x.add_argument("--since", help="earnings-docs: only filings on or after this date (YYYY-MM-DD)")
+    x.add_argument("--limit", type=int, help="earnings-docs: stop after this many new filings")
     x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
     x.add_argument("--workers", type=int, default=3, help="baostock sessions / twse ranges / sec parse processes")
     x.add_argument("--years", nargs="+", type=int, help="first [last] year")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
-                "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk}
+                "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
+                "scorecard": cmd_scorecard}
     return handlers[args.cmd](args) or 0
 
 

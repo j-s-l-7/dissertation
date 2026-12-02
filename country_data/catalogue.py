@@ -13,14 +13,14 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 # Fetch order the user specified. FX rides with stage 1 because INR returns need it.
 STAGES: dict[int, tuple[str, list[str]]] = {
     1: ("Broad indices + FX", ["indices_broad", "fx", "fx_official", "fx_bis", "fx_bis_monthly", "etf_country",
-                               "vol_indices"]),
+                               "vol_indices", "fx_eer"]),
     2: ("Sectoral indices", ["indices_sector"]),
     3: ("Commodities (global)", ["commodities", "commodities_monthly"]),
     4: ("Interest rates", ["rates", "rates_daily"]),
     5: ("Bond yields and credit spreads", ["yields", "yields_daily", "credit"]),
     6: ("Political environment", ["political", "political_monthly", "uncertainty_q", "uncertainty_m"]),
     7: ("Geography", ["geographic"]),
-    8: ("Economy and demographics", ["macro", "fin_cycle"]),
+    8: ("Economy and demographics", ["macro", "macro_ext", "fin_cycle"]),
 }
 LAYERS = [layer for _, layers in STAGES.values() for layer in layers]
 ROW_FIELDS = ("code", "country_iso3", "source", "source_code", "name", "unit", "currency", "kind")

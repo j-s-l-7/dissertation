@@ -123,6 +123,18 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "VOL.VXEEM": (D_EQ, "Implied volatility index", "Emerging markets (ETF)", {}),
     "VOL.OVX": (D_CMD, "Implied volatility index", "Crude oil (ETF)", {}),
     "VOL.GVZ": (D_CMD, "Implied volatility index", "Gold (ETF)", {}),
+    "MAC.WAPOP": (D_MACRO, "Demographics", "Working-age population", {}),
+    "MAC.GFCF": (D_MACRO, "Investment and industry", "Investment share", {}),
+    "MAC.MANUF": (D_MACRO, "Investment and industry", "Manufacturing share", {}),
+    "MAC.GOVCONS": (D_MACRO, "Public finance", "Government consumption", {}),
+    "MAC.PRIVCREDIT": (D_MACRO, "Money and credit", "Private credit", {}),
+    "MAC.FDI": (D_MACRO, "External sector", "FDI inflows", {}),
+    "MAC.FLFP": (D_MACRO, "Labour", "Female participation", {}),
+    "MAC.EXPORTS": (D_MACRO, "External sector", "Exports", {}),
+    "MAC.NGDP_USD": (D_MACRO, "Output and income", "Nominal GDP (USD)", {}),
+    "EER.REAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Real, broad basket", {}),
+    "EER.NOMINAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Nominal, broad basket", {}),
+    "FIN.RPP_REAL": (D_MACRO, "Property prices (BIS)", "Residential, real", {}),
     "FIN.CREDIT_GAP": (D_RATES, "Credit cycle (BIS)", "Credit-to-GDP gap", {}),
     "FIN.CREDIT_GDP": (D_RATES, "Credit cycle (BIS)", "Private credit, % of GDP", {}),
     "FIN.DSR": (D_RATES, "Credit cycle (BIS)", "Debt service ratio, private sector", {}),
@@ -134,7 +146,7 @@ INSTRUMENT = {  # kind -> instrument facet
     "commodity_price": "Commodity price", "rate_pct": "Interest rate", "yield_pct": "Bond yield",
     "spread_pp": "Spread (derived)", "governance_score": "Composite indicator", "uncertainty_index": "Text-based index",
     "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
-    "volatility_index": "Index (implied volatility)",
+    "volatility_index": "Index (implied volatility)", "eer_index": "Index (effective exchange rate)",
 }
 OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "imf", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
 
