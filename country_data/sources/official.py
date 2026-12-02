@@ -163,10 +163,26 @@ def fetch_ecb(source_code: str, kind: str = "") -> pd.Series:
     return _series(df, "TIME_PERIOD", "OBS_VALUE", freq, f"ECB {source_code}")
 
 
+@lru_cache(maxsize=None)
+def _worldbank_country(iso3: str, indicator: str) -> pd.DataFrame:
+    url = f"https://api.worldbank.org/v2/country/{iso3}/indicator/{indicator}?format=json&per_page=20000"
+    j = _get(url).json()
+    rows = [(o["countryiso3code"] or iso3, o["date"], o["value"]) for o in (j[1] if len(j) > 1 and j[1] else [])
+            if o.get("value") is not None]
+    return pd.DataFrame(rows, columns=["iso3", "year", "value"])
+
+
 def fetch_worldbank(source_code: str, kind: str = "") -> pd.Series:
     iso3, indicator = source_code.split(":")
     df = _worldbank_indicator(indicator)
-    return _series(df[df["iso3"] == iso3], "year", "value", "Y", f"World Bank {source_code}")
+    df = df[df["iso3"] == iso3]
+    if len(df) <= 1:
+        # For indicators shared by several World Bank databases (e.g. SIPRI military spending), the all-countries
+        # call answers with only each country's latest value; the single-country call has the full history.
+        one = _worldbank_country(iso3, indicator)
+        if len(one) > len(df):
+            df = one
+    return _series(df, "year", "value", "Y", f"World Bank {source_code}")
 
 
 def fetch_imf(source_code: str, kind: str = "", today: date | None = None) -> pd.Series:

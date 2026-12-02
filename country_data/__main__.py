@@ -347,6 +347,12 @@ def cmd_atlas(args) -> int:
     return 0
 
 
+def cmd_ml_panel(args) -> int:
+    from . import ml_panel
+    ml_panel.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_india(args) -> int:
     from . import india_lake
     india_lake.run(args.data_dir, args.snapshot, log=lambda m: print(m, flush=True))
@@ -396,6 +402,8 @@ def main(argv=None) -> int:
     sub.add_parser("fsds")
     sub.add_parser("esef")
     sub.add_parser("atlas")
+    mp = sub.add_parser("ml-panel")
+    mp.add_argument("--country", nargs="+")
     ind = sub.add_parser("india")
     ind.add_argument("--snapshot", help="lake snapshot folder (default: the latest under ~/Ideation-data/snapshots)")
     b = sub.add_parser("bulk")
@@ -415,7 +423,8 @@ def main(argv=None) -> int:
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
-                "atlas": cmd_atlas, "india": cmd_india}
+                "atlas": cmd_atlas, "india": cmd_india,
+                "ml-panel": cmd_ml_panel}
     return handlers[args.cmd](args) or 0
 
 
