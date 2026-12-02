@@ -331,6 +331,12 @@ def cmd_fsds(args) -> int:
     return 0
 
 
+def cmd_esef(args) -> int:
+    from . import esef
+    esef.run(args.data_dir, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_bulk(args) -> int:
     from . import bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
@@ -371,6 +377,7 @@ def main(argv=None) -> int:
     sub.add_parser("scorecard")
     sub.add_parser("compounders")
     sub.add_parser("fsds")
+    sub.add_parser("esef")
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
@@ -387,7 +394,7 @@ def main(argv=None) -> int:
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
-                "fsds": cmd_fsds}
+                "fsds": cmd_fsds, "esef": cmd_esef}
     return handlers[args.cmd](args) or 0
 
 
