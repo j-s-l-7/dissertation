@@ -134,7 +134,8 @@ export default function Markets({ meta, onOpenScreen }: { meta: Meta; onOpenScre
         Built bottom-up from today&apos;s primary common stocks without flagged price histories. Equal weight and median only:
         there are no historical share counts, so weighting the past by today&apos;s market cap would use future information.
         Today&apos;s survivors overstate past returns (delisted firms are missing); use the official indices in Compare as the
-        benchmark. Cells need 90% of the window&apos;s months; returns beyond one year are annualised.
+        benchmark. Cells need 90% of the window&apos;s months and at least 5 companies; returns beyond one year are
+        annualised; the month in progress is left out.
       </p>
     </section>
   );

@@ -71,7 +71,9 @@ class Companies:
             df = df.sort_values(sort, ascending=not desc, na_position="last")
         rows = df.iloc[offset:offset + limit].copy()
         rows["has_prices"] = [price_path(self.root, i, s).exists() for i, s in zip(rows["iso3"], rows["symbol"])]
-        rows["first_trade_date"] = rows["first_trade_date"].astype(str).replace({"None": None, "NaT": None})
+        for col in ("first_trade_date", "last_date", "first_date"):  # dates -> ISO text for JSON
+            if col in rows:
+                rows[col] = rows[col].astype(str).replace({"None": None, "NaT": None, "nan": None})
         return {"total": int(len(df)), "rows": rows.to_dict("records")}
 
     def facets(self, filters: dict, q: str, ranges: dict | None = None) -> dict:
@@ -130,6 +132,7 @@ def parse_ranges(spec: str) -> dict[str, tuple[float | None, float | None]]:
 
 
 WINDOWS = {"1y": 12, "3y": 36, "5y": 60, "10y": 120}
+MIN_COMPANIES = 5  # a median of 1-4 companies is noise, not a market x sector return
 
 
 class Markets:
@@ -156,8 +159,8 @@ class Markets:
         cells = []
         for (iso3, sector), g in w.groupby(["iso3", "sector"]):
             r = g[col].dropna()
-            if len(r) < months * 0.9:
-                continue  # too short a history for this window
+            if sector == "Unclassified" or len(r) < months * 0.9 or int(g["n"].iloc[-1]) < MIN_COMPANIES:
+                continue  # too short a history, or too few companies, for this window
             total = float((1 + r).prod() - 1)
             ann = total if months <= 12 else (1 + total) ** (12 / months) - 1
             cells.append({"iso3": iso3, "sector": sector, "value": ann, "n": int(g["n"].iloc[-1]),
@@ -168,6 +171,7 @@ class Markets:
         """Monthly equal-weight (or median) index, rebased to 100, with the company count per month."""
         col = f"{'ew' if stat == 'ew' else 'median'}_ret_{'inr' if ccy == 'inr' else 'local'}"
         g = self.cs[(self.cs["iso3"] == iso3) & (self.cs["sector"] == sector)].sort_values("month")
+        g = g[g["month"] <= self.last_month - pd.offsets.MonthEnd(1)]  # drop the month in progress
         g = g.dropna(subset=[col])
         level = 100 * (1 + g[col]).cumprod()
         return {"dates": [d.date().isoformat() for d in g["month"]], "values": [round(float(v), 4) for v in level],
