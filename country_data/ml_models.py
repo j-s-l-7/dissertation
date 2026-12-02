@@ -88,6 +88,9 @@ def load(root: Path, cfg: dict, markets: list[str] | None = None) -> pd.DataFram
     lo, hi = cfg["target"]["winsorise"]
     g = x.groupby(["iso3", "month"])["ret_next"]
     x["y"] = x["ret_next"].clip(g.transform(lambda s: s.quantile(lo)), g.transform(lambda s: s.quantile(hi)))
+    # training target: the cross-sectional part (winsorised return minus its market-month mean), so models learn which
+    # stocks beat others rather than the market's month-to-month level; macro inputs can still act as conditioners
+    x["y_cs"] = (x["y"] - x.groupby(["iso3", "month"])["y"].transform("mean")).astype("float32")
     # the 30% most illiquid by raw Amihud within market-month; no Amihud (no volume) counts as illiquid
     x["illiquid"] = x.groupby(["iso3", "month"])["amihud_raw"].rank(pct=True).fillna(1.0) > 0.7
     # tradable at formation: some traded volume in the last 63 trading days (stale placeholder prices have none)
@@ -152,7 +155,7 @@ def evaluate(pred: pd.DataFrame, models: list[str]) -> dict:
         ls, ls_liq = _decile_ls(pred, m), _decile_ls(liquid, m)
         pooled = lambda s: s.groupby(level="month").mean()  # equal weight across markets each month
         res = {"pooled": {"rank_ic": _summ(pooled(ic), False), "r2_raw": _r2(pred, m, "ret_next"),
-                          "r2_screened": _r2(pred, m, "ret_eval"), "decile_ls_screened_raw": _summ(pooled(_decile_ls(pred, m, "ret_eval")), True),
+                          "r2_screened": _r2(pred, m, "ret_eval"), "r2_cross_section": _r2(pred, m, "y_cs"), "decile_ls_screened_raw": _summ(pooled(_decile_ls(pred, m, "ret_eval")), True),
                           "r2_winsorised": _r2(pred, m, "y"),
                           "decile_ls": _summ(pooled(ls), True), "decile_ls_ex_illiquid": _summ(pooled(ls_liq), True)},
                "markets": {}}
@@ -165,7 +168,7 @@ def evaluate(pred: pd.DataFrame, models: list[str]) -> dict:
                 "decile_ls_ex_illiquid": _summ(ls_liq.xs(iso3, level="iso3") if iso3 in ls_liq.index.get_level_values(0) else pd.Series(dtype=float), True)}
         for base in ("zero", "enet"):
             if base in pred and base != m:
-                d = ((pred["y"] - pred[base]) ** 2 - (pred["y"] - pred[m]) ** 2).groupby(pred["month"]).mean()
+                d = ((pred["y_cs"] - pred[base]) ** 2 - (pred["y_cs"] - pred[m]) ** 2).groupby(pred["month"]).mean()
                 res["pooled"][f"dm_vs_{base}_t"] = newey_west_t(d, 3)  # positive: m has lower squared error
         out[m] = res
     return out
@@ -179,9 +182,11 @@ def _standardise(tr: pd.DataFrame, cols: list[str], *others: pd.DataFrame) -> li
 
 
 def _val_ic(va: pd.DataFrame, p: np.ndarray) -> float:
+    """Validation rank IC; -inf when undefined (constant predictions), so such a configuration never wins."""
     v = va[["iso3", "month", "ret_next"]].copy()
     v["p"] = p
-    return float(_rank_ic(v, "p").mean())
+    ic = float(_rank_ic(v, "p").mean())
+    return ic if np.isfinite(ic) else float("-inf")
 
 
 class Trials:
@@ -198,7 +203,7 @@ class Trials:
 def fit_ols3(tr, va, te, trials, year):
     from sklearn.linear_model import HuberRegressor
     s = tr.sample(min(len(tr), 1_000_000), random_state=year)
-    m = HuberRegressor(epsilon=1.35, max_iter=200).fit(s[OLS3].to_numpy("float32"), s["y"].to_numpy())
+    m = HuberRegressor(epsilon=1.35, max_iter=200).fit(s[OLS3].to_numpy("float32"), s["y_cs"].to_numpy())
     trials.add("ols3", year, {"epsilon": 1.35}, _val_ic(va, m.predict(va[OLS3].to_numpy("float32"))), True)
     return m.predict(te[OLS3].to_numpy("float32"))
 
@@ -208,7 +213,7 @@ def fit_enet(tr, va, te, feats, trials, year):
     Xtr, Xva, Xte = _standardise(tr, feats, va, te)
     best = None
     for alpha in (1e-4, 1e-3, 1e-2):
-        m = ElasticNet(alpha=alpha, l1_ratio=0.5, max_iter=2000, tol=1e-4).fit(Xtr, tr["y"].to_numpy())
+        m = ElasticNet(alpha=alpha, l1_ratio=0.5, max_iter=2000, tol=1e-4).fit(Xtr, tr["y_cs"].to_numpy())
         ic = _val_ic(va, m.predict(Xva))
         trials.add("enet", year, {"alpha": alpha, "l1_ratio": 0.5}, ic, False)
         if best is None or ic > best[0]:
@@ -218,8 +223,8 @@ def fit_enet(tr, va, te, feats, trials, year):
 
 def fit_lgbm(tr, va, te, feats, trials, year, threads):
     import lightgbm as lgb
-    dtr = lgb.Dataset(tr[feats], tr["y"], free_raw_data=False)
-    dva = lgb.Dataset(va[feats], va["y"], reference=dtr)
+    dtr = lgb.Dataset(tr[feats], tr["y_cs"], free_raw_data=False)
+    dva = lgb.Dataset(va[feats], va["y_cs"], reference=dtr)
     best = None
     for leaves in (15, 63):
         params = {"objective": "regression", "learning_rate": 0.05, "num_leaves": leaves, "min_data_in_leaf": 2000,
@@ -243,7 +248,7 @@ def fit_mlp(tr, va, te, feats, trials, year, seeds=(1, 2, 3), max_rows=1_500_000
     from sklearn.neural_network import MLPRegressor
     s = tr.sort_values("month").tail(max_rows)
     Xtr, Xva, Xte = _standardise(s, feats, va, te)
-    ytr, yva = s["y"].to_numpy(), va["y"].to_numpy()
+    ytr, yva = s["y_cs"].to_numpy(), va["y_cs"].to_numpy()
     preds = []
     for seed in seeds:
         rng = np.random.default_rng(seed)
@@ -305,7 +310,7 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
         if len(tr) < 50_000 or len(va) < 5_000 or te.empty:
             log(f"{year}: skipped (train {len(tr):,}, validation {len(va):,})")
             continue
-        p = te[["symbol", "month", "iso3", "ret_next", "ret_eval", "y", "illiquid", "tradable"]].copy()
+        p = te[["symbol", "month", "iso3", "ret_next", "ret_eval", "y", "y_cs", "illiquid", "tradable"]].copy()
         for m in models:
             t = time.time()
             if m == "zero":
@@ -339,7 +344,7 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
             continue
         pm = metrics[m]["pooled"]
         log(f"{m:5s} rank IC {pm['rank_ic'].get('mean', float('nan')):+.4f} (t {pm['rank_ic'].get('t_nw', float('nan')):.1f})"
-            f" | R2 raw {pm['r2_raw'] * 100:+.2f}% winsorised {pm['r2_winsorised'] * 100:+.2f}%"
+            f" | R2 cross-section {pm['r2_cross_section'] * 100:+.2f}% raw {pm['r2_raw'] * 100:+.2f}%"
             f" | decile LS {pm['decile_ls'].get('ann_mean', float('nan')) * 100:+.1f}% a year, Sharpe {pm['decile_ls'].get('sharpe') or float('nan'):.2f}"
             f" | ex-illiquid Sharpe {pm['decile_ls_ex_illiquid'].get('sharpe') or float('nan'):.2f}")
     log(f"-> {out}")

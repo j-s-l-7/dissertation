@@ -66,3 +66,8 @@ reason = "Canary before any model fit: raw next-month returns hold data-error sp
 date = "2026-12-03"
 change = "Evaluation universe = stocks with some traded volume in the 63 trading days before formation (point-in-time). Headline decile portfolio returns use the winsorised target (1st/99th percentile within market-month); screened raw-return portfolios are reported alongside. Rank IC uses screened returns."
 reason = "Canary before any model fit: a no-volume stock with a stale placeholder price (US HYFT, +85,800% in a month) does not reverse, so the Ince-Porter screen misses it; among traded stocks the raw-return momentum spread still correlated only 0.78 with the stored portfolio (which uses full-history quality flags) against 0.948 on winsorised returns. No model had been fitted."
+
+[[amendments]]
+date = "2026-12-03"
+change = "Training target = winsorised next-month return minus its market-month mean (y_cs), for every model; R2 on y_cs is reported with the others, and Diebold-Mariano uses y_cs. Configurations whose validation rank IC is undefined (constant predictions) can no longer be selected."
+reason = "A smoke test (USA only, test years 2018-2019, all models) showed that with the raw-return target the models fit the market's monthly level from macro/global inputs (LightGBM stopped at 8-82 trees with 3 distinct predictions per month; elastic-net predicted monthly means varied 4x more over time than across stocks), which the cross-sectional evaluation cannot reward. Disclosure: the smoke-test test-year results for USA 2018-2019 were seen before this change (Huber OLS-3 rank IC +0.086, others below +0.02); they remain in trials.jsonl."
