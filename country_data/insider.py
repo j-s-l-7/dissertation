@@ -88,30 +88,45 @@ def monthly(trans: pd.DataFrame) -> pd.DataFrame:
 
 
 def run(root: Path, log=print) -> dict:
+    """One quarter at a time (each holds whole months of filings, so monthly aggregates are complete per file);
+    transactions are streamed into one parquet file."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
     from .sec import ticker_ciks
     files = sorted(raw_dir(root).glob("*_form345.zip"))
     if not files:
         raise FileNotFoundError("no SEC insider files: run `python -m country_data bulk sec_insider` first")
-    parts = []
-    for f in files:
-        parts.append(parse_quarter(f))
-        log(f"{f.name}: {len(parts[-1]):,} transactions")
-    trans = pd.concat(parts, ignore_index=True).drop_duplicates()
     cik_to_ticker = {}
     for t, c in ticker_ciks(root).items():
         cik_to_ticker.setdefault(c, t)
-    trans["ticker_now"] = trans["issuer_cik"].map(cik_to_ticker)
     out = out_dir(root)
     out.mkdir(parents=True, exist_ok=True)
-    trans.to_parquet(out / "sec_insider_trans.parquet", index=False)
-    m = monthly(trans)
+    tmp = out / "sec_insider_trans.parquet.tmp"
+    writer, months, n = None, [], 0
+    for f in files:
+        t = parse_quarter(f).drop_duplicates()
+        t["ticker_now"] = t["issuer_cik"].map(cik_to_ticker)
+        months.append(monthly(t))
+        for col in ("filed", "trans_date"):
+            t[col] = t[col].astype(str).replace({"None": None, "NaT": None})
+        table = pa.Table.from_pandas(t.astype({c: "string" for c in t.columns if t[c].dtype == object}),
+                                     preserve_index=False)
+        if writer is None:
+            schema = table.schema
+            writer = pq.ParquetWriter(tmp, schema)
+        writer.write_table(table.cast(schema))
+        n += len(t)
+        log(f"{f.name}: {len(t):,} transactions")
+    writer.close()
+    tmp.replace(out / "sec_insider_trans.parquet")
+    m = pd.concat(months, ignore_index=True)
     m["ticker_now"] = m["issuer_cik"].map(cik_to_ticker)
     universe = set(pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol"])["symbol"])
-    m["symbol"] = m["ticker_now"].str.replace(".", "-", regex=False).where(
-        m["ticker_now"].str.replace(".", "-", regex=False).isin(universe))
+    sym = m["ticker_now"].str.replace(".", "-", regex=False)
+    m["symbol"] = sym.where(sym.isin(universe))
     m.to_parquet(out / "sec_insider_monthly.parquet", index=False)
     issuers = m["issuer_cik"].nunique()
     linked = m.loc[m["symbol"].notna(), "issuer_cik"].nunique()
-    log(f"insider: {len(trans):,} transactions, {len(files)} quarters; {issuers:,} issuers with open-market trades, "
+    log(f"insider: {n:,} transactions, {len(files)} quarters; {issuers:,} issuers with open-market trades, "
         f"{linked:,} ({linked / max(issuers, 1):.0%}) linked to a Yahoo symbol (the rest are delisted or renamed)")
-    return {"transactions": len(trans), "issuers": issuers, "linked": linked}
+    return {"transactions": n, "issuers": issuers, "linked": linked}

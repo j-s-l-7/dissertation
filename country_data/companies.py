@@ -9,17 +9,47 @@ from .equity import equity_dir, price_path
 
 FACETS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality",
           "source")
-TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y")
+# latest monthly characteristics (characteristics_latest.parquet) shown in the screener
+CHARS = ("mom_12_1", "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", "amihud_3m", "spread_ar_12m",
+         "spread_cs_12m", "zero_ret_3m")
+# US only: insider net purchase ratio over 6 months of filings, FINRA short share of volume over 3 months
+US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m")
+TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y", *CHARS, *US_EXTRAS)
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
-           "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year")
+           "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year", *CHARS, *US_EXTRAS)
 SIZE_ORDER = ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nano cap", "Unknown size"]
 COLUMNS = ["symbol", "name", "iso3", "exchange", "exchange_name", "currency", "sector", "industry",
            "security_type", "listing_type", "primary_symbol", "listing_rule", "size", "market_cap_usd",
            "first_trade_date", "reports_in_foreign_ccy", "quality", "spikes", "extreme_months", "jumps_50",
            "zero_volume_share",
-           "last_date", "status", "exit_date", "source", "adjustment",
+           "last_date", "status", "exit_date", "source", "adjustment", "char_month",
            *[m for m in METRICS if m != "market_cap_usd"]]
+
+
+def _extras(root: Path) -> pd.DataFrame:
+    """Latest characteristics plus US insider and short-volume summaries, one row per symbol (empty if not built)."""
+    d = equity_dir(root)
+    out = pd.DataFrame(columns=["symbol"])
+    p = d / "characteristics_latest.parquet"
+    if p.exists():
+        c = pd.read_parquet(p)
+        out = c[["symbol", "char_month", *[x for x in CHARS if x in c]]]
+    usa = d / "exchange" / "USA"
+    if (usa / "sec_insider_monthly.parquet").exists():
+        m = pd.read_parquet(usa / "sec_insider_monthly.parquet").dropna(subset=["symbol"])
+        m = m[pd.to_datetime(m["month"]) > pd.Timestamp.today() - pd.DateOffset(months=6)]
+        g = m.groupby("symbol").agg(b=("buy_value", "sum"), s=("sell_value", "sum"), insider_buys_6m=("n_buys", "sum"))
+        tot = g["b"] + g["s"]
+        g["insider_net_6m"] = (g["b"] - g["s"]) / tot.where(tot > 0)
+        out = out.merge(g[["insider_net_6m", "insider_buys_6m"]].reset_index(), on="symbol", how="outer")
+    if (usa / "finra_short_monthly.parquet").exists():
+        f = pd.read_parquet(usa / "finra_short_monthly.parquet")
+        f = f[pd.to_datetime(f["month"]) > pd.Timestamp.today() - pd.DateOffset(months=3)]
+        g = f.groupby("symbol").agg(sv=("short_volume", "sum"), tv=("total_volume", "sum"))
+        g["short_ratio_3m"] = g["sv"] / g["tv"].where(g["tv"] > 0)
+        out = out.merge(g[["short_ratio_3m"]].reset_index(), on="symbol", how="outer")
+    return out
 
 
 class Companies:
@@ -40,6 +70,8 @@ class Companies:
         if len(u) and sp.exists():
             st = pd.read_parquet(sp).drop(columns=["iso3", "built_from_mtime", "stats_version"], errors="ignore")
             u = u.merge(st, on="symbol", how="left")
+        if len(u):
+            u = u.merge(_extras(self.root), on="symbol", how="left")
         if "first_date" in u:
             u["first_year"] = pd.to_datetime(u["first_date"]).dt.year
         # data quality: clean, flagged (spike-and-revert, mostly zero volume, stale) or not fetched yet
@@ -47,8 +79,8 @@ class Companies:
         u["quality"] = qf.map({True: "Flagged", False: "Clean"}).fillna("No prices yet")
         raw = ~u["adjusted"].fillna(True).astype(bool)
         u.loc[raw & (u["quality"] != "No prices yet"), "quality"] = "Unadjusted"
-        # a delisted company's trailing returns are the years before its exit: blank them so they don't sort
-        # beside today's returns (full-history return, volatility and drawdown stay)
+        # a delisted company's trailing returns and latest characteristics describe the time before its exit:
+        # blank them so they don't sort beside today's values (full-history return, volatility, drawdown stay)
         gone = u["status"] == "Delisted"
         for col in TRAILING:
             if col in u:
@@ -89,7 +121,7 @@ class Companies:
             df = df.sort_values(sort, ascending=not desc, na_position="last")
         rows = df.iloc[offset:offset + limit].copy()
         rows["has_prices"] = [price_path(self.root, i, s).exists() for i, s in zip(rows["iso3"], rows["symbol"])]
-        for col in ("first_trade_date", "last_date", "first_date", "exit_date"):  # dates -> ISO text for JSON
+        for col in ("first_trade_date", "last_date", "first_date", "exit_date", "char_month"):  # dates -> ISO text
             if col in rows:
                 rows[col] = rows[col].astype(str).replace({"None": None, "NaT": None, "nan": None})
         return {"total": int(len(df)), "rows": rows.to_dict("records")}

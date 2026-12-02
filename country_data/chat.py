@@ -37,8 +37,15 @@ SYSTEM = """You answer questions about a local research database through the too
 - Company data (stage 9) for 25 equity markets: about 38,000 companies with daily prices, return/risk/liquidity
   statistics, sector and size, and data-quality flags. Symbols are Yahoo symbols (7203.T, PETR4.SA); delisted
   companies added from exchange files use <ISO3>:<code> (CHN:sh.600001, TWN:2318, BRA:ABCB3).
-- Market x sector monthly equal-weight and median returns, built bottom-up from primary common stock.
-- SEC annual financials for US-listed companies (as first filed).
+- Market x sector monthly equal-weight and median returns, built bottom-up from primary common stock, with
+  "All sectors (incl. delisted)" for China and Taiwan next to "All sectors (listed today)".
+- Monthly price-based characteristics per company (momentum, reversal, volatility, beta, idiosyncratic volatility,
+  52-week high, max return, Amihud illiquidity, Corwin-Schultz and Abdi-Ranaldo spreads) and country long-short
+  decile returns for several signals. No historical size/value/turnover: there are no point-in-time share counts.
+- US only: SEC annual financials (as first filed), insider open-market trades (Forms 3/4/5, 2006+), earnings
+  release dates from 8-K Item 2.02 with before-open/after-close timing, FINRA daily short-sale volume (2018+).
+- Country series also include BIS credit-to-GDP gaps and debt service ratios (quarterly), World Uncertainty Index,
+  Geopolitical Risk and Trade Policy Uncertainty, and Cboe implied volatility indices (VIX from 1990).
 
 How to answer:
 - Every number you state must come from a tool result in this conversation, with its date or period. Do not
@@ -134,12 +141,15 @@ FACET_FIELDS = ["iso3", "status", "exchange", "sector", "industry", "security_ty
                 "quality", "source"]
 SCREEN_COLUMNS = ["symbol", "name", "iso3", "status", "exit_date", "sector", "industry", "size", "market_cap_usd",
                   "ret_1y", "ret_5y", "ret_full_ann", "vol_1y", "max_drawdown", "div_yield_ttm",
-                  "traded_value_3m_usd", "first_date", "last_date", "quality", "source"]
+                  "traded_value_3m_usd", "mom_12_1", "beta_36m", "spread_ar_12m", "char_month", "insider_net_6m",
+                  "short_ratio_3m", "first_date", "last_date", "quality", "source"]
 FIN_METRICS = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted", "operating_cash_flow",
                "capex", "dividends_paid", "rnd", "total_assets", "total_liabilities", "equity", "cash",
                "long_term_debt"]
 RANGE_METRICS = ["market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
-                 "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year"]
+                 "max_drawdown", "traded_value_3m_usd", "div_yield_ttm", "n_days", "first_year", "mom_12_1",
+                 "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", "amihud_3m", "spread_ar_12m",
+                 "spread_cs_12m", "zero_ret_3m", "insider_net_6m", "insider_buys_6m", "short_ratio_3m"]
 _str = {"type": "string"}
 _strs = {"type": "array", "items": _str, "maxItems": 40}
 
@@ -221,6 +231,28 @@ TOOL_SPECS: list[dict] = [
                       "properties": {"iso3": _str, "sector": _str,
                                      "stat": {"type": "string", "enum": ["median", "ew"]},
                                      "ccy": {"type": "string", "enum": ["inr", "local"]}}}},
+    {"name": "company_characteristics",
+     "description": "Monthly price-based characteristics of one company (each row uses prices up to that month's "
+                    "end only): ret_1m, mom_12_1, mom_6_1, vol_3m, max_ret_1m, skew_12m, high52, zero_ret_3m, "
+                    "amihud_3m (|return| per USD million traded), spread_cs/ar (fractions), beta_36m, ivol_36m.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["symbol"], "properties": {
+         "symbol": _str, "start": _str, "end": _str,
+         "columns": {"type": "array", "items": _str, "maxItems": 15}}}},
+    {"name": "us_company_events",
+     "description": "For a US ticker: earnings release dates from 8-K Item 2.02 (timing before open / during / after "
+                    "close, and the first trading day the market could react), monthly insider open-market buys "
+                    "and sells by filing month, and FINRA monthly short-sale share of reported volume.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["ticker"], "properties": {
+         "ticker": _str, "months": {"type": "integer", "minimum": 1, "maximum": 120}}}},
+    {"name": "signal_returns",
+     "description": "Monthly returns of an equal-weight top-minus-bottom decile portfolio formed at each month end on "
+                    "a characteristic, per market (primary common stock, no quality flags, adjusted prices, >= 50 "
+                    "stocks). Signals: mom_12_1, rev (1-month reversal, sign flipped), vol_3m (low minus high), "
+                    "beta_36m (low minus high), amihud_3m (illiquid minus liquid), high52. Returns summary statistics "
+                    "and, for US momentum, the correlation with Ken French's UMD factor.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["signal"], "properties": {
+         "signal": {"type": "string", "enum": ["mom_12_1", "rev", "vol_3m", "beta_36m", "amihud_3m", "high52"]},
+         "countries": _strs, "start": _str}}},
     {"name": "data_coverage",
      "description": "Coverage per equity market (listed, primary common, with prices, earliest date, delisted "
                     "companies, US exits without prices) and the latest verification checks.",
@@ -352,6 +384,80 @@ class Tools:
         out = self.financials().annual(ticker.upper(), metrics, years)
         if out is None:
             raise LookupError(f"no SEC filer with current ticker {ticker} (SEC lists tickers of trading companies)")
+        return out
+
+    def company_characteristics(self, symbol: str, start: str | None = None, end: str | None = None,
+                                columns: list[str] | None = None):
+        c = self.companies()
+        if c.by_symbol is None or symbol not in c.by_symbol.index:
+            raise LookupError(f"no company {symbol}")
+        iso3 = c.by_symbol.loc[symbol, "iso3"]
+        path = self.root / "curated" / "equity" / "characteristics" / f"{iso3}.parquet"
+        if not path.exists():
+            raise LookupError("characteristics not built: python -m country_data equity characteristics")
+        df = pd.read_parquet(path, filters=[("symbol", "==", symbol)]).sort_values("month")
+        if start:
+            df = df[df["month"] >= pd.Timestamp(start)]
+        if end:
+            df = df[df["month"] <= pd.Timestamp(end)]
+        keep = ["month", "available_from", *[x for x in (columns or []) if x in df.columns]] if columns else \
+            [x for x in df.columns if x not in ("symbol", "char_version")]
+        rows = df[keep].to_dict("records")
+        return {"symbol": symbol, "iso3": iso3, "n_months": len(rows), "rows": _thin(rows, 120),
+                "note": "Fractions (0.05 = 5%); beta vs the market's equal-weight return; a value dated month t uses "
+                        "prices up to that month's last trading day."}
+
+    def us_company_events(self, ticker: str, months: int = 24):
+        usa = self.root / "curated" / "equity" / "exchange" / "USA"
+        t = ticker.upper().replace(".", "-")
+        out: dict = {"ticker": t}
+        cik = self.financials().cik(t) if self.financials().ok else None
+        out["cik"] = cik
+        if cik and (usa / "sec_earnings_events.parquet").exists():
+            ev = pd.read_parquet(usa / "sec_earnings_events.parquet", filters=[("cik", "==", cik)])
+            out["earnings_releases"] = ev.sort_values("filed", ascending=False).head(12)[
+                ["filed", "accepted_et", "timing", "event_day", "form"]].to_dict("records")
+        if cik and (usa / "sec_insider_monthly.parquet").exists():
+            m = pd.read_parquet(usa / "sec_insider_monthly.parquet", filters=[("issuer_cik", "==", cik)])
+            out["insider_monthly"] = m.sort_values("month").tail(months)[
+                ["month", "n_buys", "n_sells", "buy_value", "sell_value", "buyers", "net_purchase_ratio"]
+            ].to_dict("records")
+        if (usa / "finra_short_monthly.parquet").exists():
+            f = pd.read_parquet(usa / "finra_short_monthly.parquet", filters=[("symbol", "==", t)])
+            out["finra_short_monthly"] = f.sort_values("month").tail(min(months, 36))[
+                ["month", "short_ratio", "short_volume", "total_volume"]].to_dict("records")
+        if len(out) <= 2:
+            raise LookupError(f"no SEC filer or FINRA data for {ticker}")
+        out["note"] = ("Insider months are months of filing (when trades became public). FINRA short_ratio is the short "
+                       "share of volume reported to FINRA facilities, not short interest.")
+        return out
+
+    def signal_returns(self, signal: str, countries: list[str] | None = None, start: str | None = None):
+        d = self.root / "curated" / "equity"
+        p = d / "characteristic_portfolios.parquet"
+        if not p.exists():
+            raise LookupError("portfolios not built: python -m country_data equity characteristics")
+        df = pd.read_parquet(p)
+        df = df[df["signal"] == signal]
+        if countries:
+            df = df[df["iso3"].isin([c.upper() for c in countries])]
+        if start:
+            df = df[pd.to_datetime(df["month"]) >= pd.Timestamp(start)]
+        rows = []
+        for iso3, g in df.groupby("iso3"):
+            r = g["ls_ret"]
+            sd = float(r.std())
+            rows.append({"iso3": iso3, "months": int(len(r)), "first": str(g["month"].min())[:10],
+                         "last": str(g["month"].max())[:10], "mean_monthly": float(r.mean()),
+                         "ann_mean": float(r.mean() * 12), "ann_vol": sd * 12 ** 0.5,
+                         "t_stat": float(r.mean() / (sd / len(r) ** 0.5)) if sd > 0 and len(r) > 1 else None,
+                         "median_stocks_per_month": int(g["n"].median())})
+        out = {"signal": signal, "by_market": rows,
+               "note": "Equal-weight decile spread, formed at month end t, return in t+1; survivor-tilted outside "
+                       "China and Taiwan."}
+        chk = d / "characteristic_checks.parquet"
+        if signal == "mom_12_1" and chk.exists():
+            out["check_vs_french_umd"] = pd.read_parquet(chk).to_dict("records")
         return out
 
     # -- markets
