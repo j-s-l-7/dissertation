@@ -22,6 +22,9 @@ import zipfile
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute  # noqa: F401  (pa.compute)
+import pyarrow.parquet as pq
 import requests
 
 from .equity import equity_dir
@@ -61,9 +64,15 @@ def out_dir(root: Path) -> Path:
     return equity_dir(root) / "exchange" / "USA"
 
 
-def download(root: Path, name: str, log=print) -> Path:
+def download(root: Path, name: str, log=print, max_age_days: float = 7) -> Path:
+    """Fetch a bulk file unless a copy younger than `max_age_days` is already on disk."""
+    import time
     from .exchanges import download_resume
-    path = download_resume(BULK[name], raw_dir(root) / name, {"User-Agent": user_agent()}, log=log)
+    path = raw_dir(root) / name
+    if path.exists() and time.time() - path.stat().st_mtime < max_age_days * 86400:
+        log(f"SEC {name}: using the copy on disk ({path.stat().st_size / 1e9:.2f} GB)")
+        return path
+    path = download_resume(BULK[name], path, {"User-Agent": user_agent()}, log=log)
     log(f"SEC {name}: {path.stat().st_size / 1e9:.2f} GB")
     return path
 
@@ -104,13 +113,29 @@ def parse_submissions(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     return companies, events
 
 
-def parse_facts(path: Path) -> pd.DataFrame:
-    """Curated XBRL facts for every filer: cik, taxonomy, concept, unit, start, end, val, fy, fp, form, filed."""
-    rows = []
+FACT_SCHEMA = pa.schema([("cik", pa.string()), ("taxonomy", pa.string()), ("concept", pa.string()),
+                         ("unit", pa.string()), ("start", pa.string()), ("end", pa.string()), ("val", pa.float64()),
+                         ("fy", pa.int32()), ("fp", pa.string()), ("form", pa.string()), ("filed", pa.string()),
+                         ("frame", pa.string())])
+
+
+def _num(x):
+    """Facts mix integers and decimals, and a few integers exceed 2**53; store them all as float64."""
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_names(path: Path) -> list[str]:
     with zipfile.ZipFile(path) as z:
-        for name in z.namelist():
-            if not name.endswith(".json"):
-                continue
+        return [n for n in z.namelist() if n.endswith(".json")]
+
+
+def _facts_table(path: Path, names: list[str]) -> pa.Table:
+    cols = {f.name: [] for f in FACT_SCHEMA}
+    with zipfile.ZipFile(path) as z:
+        for name in names:
             j = json.loads(z.read(name))
             cik = str(j.get("cik", "")).zfill(10)
             facts = j.get("facts", {})
@@ -121,22 +146,70 @@ def parse_facts(path: Path) -> pd.DataFrame:
                         continue
                     for unit, vals in item.get("units", {}).items():
                         for v in vals:
-                            rows.append((cik, tax, concept, unit, v.get("start"), v.get("end"), v.get("val"),
-                                         v.get("fy"), v.get("fp"), v.get("form"), v.get("filed"), v.get("frame")))
-    return pd.DataFrame(rows, columns=["cik", "taxonomy", "concept", "unit", "start", "end", "val", "fy", "fp",
-                                       "form", "filed", "frame"])
+                            fy = v.get("fy")
+                            for k, x in (("cik", cik), ("taxonomy", tax), ("concept", concept), ("unit", unit),
+                                         ("start", v.get("start")), ("end", v.get("end")), ("val", _num(v.get("val"))),
+                                         ("fy", fy if isinstance(fy, int) else None), ("fp", v.get("fp")),
+                                         ("form", v.get("form")), ("filed", v.get("filed")), ("frame", v.get("frame"))):
+                                cols[k].append(x)
+    return pa.Table.from_pydict(cols, schema=FACT_SCHEMA)
 
 
-def run(root: Path, log=print) -> dict:
+def parse_facts(path: Path) -> pd.DataFrame:
+    """Curated XBRL facts for every filer: cik, taxonomy, concept, unit, start, end, val, fy, fp, form, filed."""
+    return _facts_table(path, _json_names(path)).to_pandas()
+
+
+def _facts_part(job: tuple) -> int:
+    path, names, out = job
+    t = _facts_table(Path(path), names)
+    pq.write_table(t, out)
+    return t.num_rows
+
+
+def write_facts(path: Path, out: Path, workers: int = 6, chunks: int = 64, log=print) -> int:
+    """Parse companyfacts.zip in `workers` processes (one chunk of filers each), then merge into one parquet file."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    names = _json_names(path)
+    parts = out.with_name(out.stem + "_parts")
+    parts.mkdir(parents=True, exist_ok=True)
+    jobs = [(str(path), names[i::chunks], str(parts / f"part-{i:03d}.parquet")) for i in range(chunks)]
+    done = 0
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        for f in as_completed([ex.submit(_facts_part, j) for j in jobs]):
+            f.result()
+            done += 1
+            if done % 8 == 0 or done == chunks:
+                log(f"SEC facts: {done}/{chunks} chunks parsed")
+    rows = 0
+    tmp = out.with_suffix(".parquet.tmp")
+    with pq.ParquetWriter(tmp, FACT_SCHEMA) as w:
+        for _, _, part in jobs:
+            t = pq.read_table(part)
+            rows += t.num_rows
+            w.write_table(t)
+    tmp.replace(out)
+    for _, _, part in jobs:
+        Path(part).unlink()
+    parts.rmdir()
+    return rows
+
+
+def run(root: Path, workers: int = 6, log=print) -> dict:
     out = out_dir(root)
     out.mkdir(parents=True, exist_ok=True)
     sub = download(root, "submissions.zip", log)
-    companies, events = parse_submissions(sub)
-    companies.to_parquet(out / "sec_companies.parquet", index=False)
-    events.to_parquet(out / "sec_events.parquet", index=False)
+    comp_path = out / "sec_companies.parquet"
+    if comp_path.exists() and comp_path.stat().st_mtime > sub.stat().st_mtime:
+        companies, events = pd.read_parquet(comp_path), pd.read_parquet(out / "sec_events.parquet")
+        log("SEC submissions: already parsed from this download")
+    else:
+        companies, events = parse_submissions(sub)
+        companies.to_parquet(comp_path, index=False)
+        events.to_parquet(out / "sec_events.parquet", index=False)
     log(f"SEC: {len(companies):,} filers, {len(events):,} delisting/deregistration filings")
     facts_zip = download(root, "companyfacts.zip", log)
-    facts = parse_facts(facts_zip)
-    facts.to_parquet(out / "sec_facts.parquet", index=False)
-    log(f"SEC: {len(facts):,} financial facts from {facts['cik'].nunique():,} filers")
-    return {"companies": len(companies), "events": len(events), "facts": len(facts)}
+    n = write_facts(facts_zip, out / "sec_facts.parquet", workers=workers, log=log)
+    ciks = pq.read_table(out / "sec_facts.parquet", columns=["cik"]).column("cik")
+    log(f"SEC: {n:,} financial facts from {len(pa.compute.unique(ciks)):,} filers")
+    return {"companies": len(companies), "events": len(events), "facts": n}

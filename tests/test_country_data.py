@@ -483,3 +483,11 @@ class SecTest(unittest.TestCase):
                     "SomethingElse": {"units": {"USD": [{"end": "2018-12-31", "val": 1}]}}}}}))
             f = sec.parse_facts(facts)
             self.assertEqual(f[["concept", "val", "filed"]].values.tolist(), [["Assets", 5e9, "2019-03-01"]])
+            # integers past 2**53 next to decimals once crashed the parquet write
+            with zipfile.ZipFile(facts, "a") as z:
+                z.writestr("CIK0000000002.json", json.dumps({"cik": 2, "facts": {"us-gaap": {"Assets": {"units": {
+                    "USD": [{"end": "2020-12-31", "val": 23352316348000000, "fy": 2020, "filed": "2021-03-01"},
+                            {"end": "2021-12-31", "val": 1.5, "fy": 2021, "filed": "2022-03-01"}]}}}}}))
+            out = Path(d) / "sec_facts.parquet"
+            self.assertEqual(sec.write_facts(facts, out, workers=2, chunks=2, log=lambda m: None), 3)
+            self.assertEqual(sorted(pd.read_parquet(out)["cik"].unique()), ["0000000001", "0000000002"])

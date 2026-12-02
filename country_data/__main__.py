@@ -266,7 +266,7 @@ def cmd_exchange(args) -> int:
         print(f"\nB3 listing: {len(out):,} tickers, {int((~out['traded_recently']).sum()):,} no longer trading")
     elif args.source == "sec":
         from . import sec
-        sec.run(args.data_dir, log=log)
+        sec.run(args.data_dir, workers=args.workers, log=log)
     elif args.source == "baostock":
         exchanges.baostock_run(args.data_dir, workers=args.workers, everything=args.everything, log=log)
     elif args.source == "finmind-delisted":
@@ -319,7 +319,7 @@ def main(argv=None) -> int:
     x = sub.add_parser("exchange")
     x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted"])
     x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
-    x.add_argument("--workers", type=int, default=3, help="baostock: parallel sessions")
+    x.add_argument("--workers", type=int, default=3, help="baostock sessions / twse ranges / sec parse processes")
     x.add_argument("--years", nargs="+", type=int, help="first [last] year")
     args = p.parse_args(argv)
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
