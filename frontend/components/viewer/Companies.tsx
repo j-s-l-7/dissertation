@@ -83,6 +83,10 @@ const METRICS: [string, string, number][] = [
   ["short_ratio_3m", "Short share of FINRA volume, % (US)", 0.01],
   ["tw_short_to_margin", "Short-to-margin balance, % (Taiwan)", 0.01],
   ["tw_margin_chg_3m", "Margin balance change 3m, % (Taiwan)", 0.01],
+  ["in_promoter_pct", "Promoter holding, % (India)", 0.01],
+  ["in_fii_pct", "Foreign institutional holding, % (India)", 0.01],
+  ["in_fii_chg_1y", "Foreign holding change 1y, points (India)", 0.01],
+  ["in_holders_growth_1y", "Shareholder count growth 1y, % (India)", 0.01],
 ];
 const SORTS: [string, string][] = [
   ["market_cap_usd", "Market cap"], ["ret_1y", "1-year return"], ["ret_5y", "5-year return"], ["ret_10y", "10-year return"],

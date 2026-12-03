@@ -86,6 +86,12 @@ export type Company = {
   short_ratio_3m: number | null;
   tw_short_to_margin?: number | null;
   tw_margin_chg_3m?: number | null;
+  in_promoter_pct?: number | null;
+  in_fii_pct?: number | null;
+  in_dii_pct?: number | null;
+  in_promoter_chg_1y?: number | null;
+  in_fii_chg_1y?: number | null;
+  in_holders_growth_1y?: number | null;
   roe_5y: number | null;
   roe_min_5y: number | null;
   rev_cagr_5y: number | null;

@@ -16,7 +16,9 @@ CHARS = ("mom_12_1", "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", 
 US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y", "roe_min_5y", "rev_cagr_5y",
              "ni_cagr_5y", "growth_vol_5y",
              # Taiwan (TWSE margin trading): short balance / margin balance, 3-month change in margin balance
-             "tw_short_to_margin", "tw_margin_chg_3m")
+             "tw_short_to_margin", "tw_margin_chg_3m",
+             # India (exchange shareholding pattern, Scraper lake): latest % held and 1-year change in points
+             "in_promoter_pct", "in_fii_pct", "in_dii_pct", "in_promoter_chg_1y", "in_fii_chg_1y", "in_holders_growth_1y")
 TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y", *CHARS, *US_EXTRAS)
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
@@ -59,6 +61,35 @@ def _extras(root: Path) -> pd.DataFrame:
         g = f.groupby("symbol").agg(sv=("short_volume", "sum"), tv=("total_volume", "sum"))
         g["short_ratio_3m"] = g["sv"] / g["tv"].where(g["tv"] > 0)
         out = out.merge(g[["short_ratio_3m"]].reset_index(), on="symbol", how="outer")
+    ind = d / "exchange" / "IND" / "shareholding.parquet"
+    if ind.exists() and (d / "india_companies.parquet").exists():
+        sh = pd.read_parquet(ind)
+        sh = sh[pd.to_datetime(sh["available_from"]) <= pd.Timestamp.today()]
+        w = sh.pivot_table(index=["company_id", "period_end"], columns="category", values="value", aggfunc="last")
+        w = w.reset_index().sort_values(["company_id", "period_end"])
+        w["period_end"] = pd.to_datetime(w["period_end"]) + pd.offsets.QuarterEnd(0)  # some periods are month ends
+        w = w.drop_duplicates(["company_id", "period_end"], keep="last")
+        last = w.groupby("company_id").tail(1).set_index("company_id")
+        # the filing for the same quarter one year earlier
+        ago = w.assign(key=w["period_end"] + pd.offsets.QuarterEnd(4)).set_index(["company_id", "key"])
+        k = list(zip(last.index, last["period_end"]))
+        prev = ago.reindex(k)
+        prev.index = last.index
+        x = pd.DataFrame(index=last.index)
+        for cat, col in (("promoters", "in_promoter_pct"), ("fii", "in_fii_pct"), ("dii", "in_dii_pct")):
+            if cat in last:
+                x[col] = last[cat] / 100
+        if "promoters" in last:
+            x["in_promoter_chg_1y"] = (last["promoters"] - prev["promoters"]) / 100
+        if "fii" in last:
+            x["in_fii_chg_1y"] = (last["fii"] - prev["fii"]) / 100
+        if "num_shareholders" in last:
+            x["in_holders_growth_1y"] = last["num_shareholders"] / prev["num_shareholders"].where(prev["num_shareholders"] > 0) - 1
+        x = x[last["period_end"] >= pd.Timestamp.today() - pd.DateOffset(months=9)]  # current filers only
+        ids = pd.read_parquet(d / "india_companies.parquet", columns=["symbol", "company_id"]).dropna()
+        ids["company_id"] = ids["company_id"].astype(int)
+        x = x.reset_index().merge(ids, on="company_id").drop(columns="company_id")
+        out = out.merge(x, on="symbol", how="outer")
     tw = d / "exchange" / "TWN" / "margin_stock_monthly.parquet"
     if tw.exists():
         m = pd.read_parquet(tw, columns=["symbol", "month", "margin_balance", "short_balance", "short_to_margin"])
