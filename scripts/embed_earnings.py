@@ -8,8 +8,10 @@ first ~4,800 words: headline, highlights, commentary; long tables come later), e
 vector; the first chunk (headline and highlights) is kept as a second vector. Vectors are L2-normalised float16.
 Point in time: the text is usable from its SEC acceptance time (`accepted_et`, US Eastern) - a release after the
 close informs the next trading day (`event_day`).
-Look-ahead caveat: the encoder was trained on text up to 2021, so pre-2021 embeddings may carry faint later knowledge;
-the plan splits text results at the encoder's training cutoff to test for that.
+Look-ahead caveat: an encoder trained on text from after a release date may carry faint later knowledge. MiniLM
+(all-MiniLM-L6-v2) was trained on data up to 2021; the static retrieval model is a 2025 release whose training
+data runs later. Text results are split at each encoder's training cutoff to test for leakage, so the static model
+leaves almost no clean pre-cutoff test window: treat its results as descriptive until the split is checked.
 Writes data/curated/text/earnings_embeddings/part-NNNNN.parquet (resumable: accessions already embedded are skipped).
 """
 from __future__ import annotations

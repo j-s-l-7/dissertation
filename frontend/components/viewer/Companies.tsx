@@ -18,7 +18,7 @@ const CHILDREN: Partial<Record<Field, Field[]>> = { iso3: ["exchange"], sector: 
 const LABELS: Record<Field, string> = {
   iso3: "Market", status: "Listed or delisted", exchange: "Exchange", sector: "Sector", industry: "Industry",
   security_type: "Security type", listing_type: "Listing", size: "Size (USD market cap)", quality: "Price data quality",
-  source: "Price source", compounder: "Consistent compounder (US, SEC figures)", roe_check: "ROE check (US)",
+  source: "Price source", compounder: "Consistent compounder (US: SEC, India: Screener figures)", roe_check: "ROE check (US, India)",
 };
 const FIN_LABEL: Record<string, string> = {
   revenue: "Revenue", gross_profit: "Gross profit", operating_income: "Operating income", net_income: "Net income",

@@ -372,6 +372,9 @@ def cmd_ml(args) -> int:
     log = lambda m: print(m, flush=True)
     if args.action == "canaries":
         return 0 if ml_models.canaries(args.data_dir, log=log) else 1
+    if args.action == "evaluate":
+        ml_models.reevaluate(args.data_dir, args.resume, log=log)
+        return 0
     ml_models.run(args.data_dir, args.models, tuple(args.years) if args.years else None, args.threads, args.markets,
                   log=log, resume=args.resume)
     return 0
@@ -435,7 +438,7 @@ def main(argv=None) -> int:
     dy = sub.add_parser("dyads")
     dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
-    ml.add_argument("action", choices=["canaries", "run"])
+    ml.add_argument("action", choices=["canaries", "run", "evaluate"])
     ml.add_argument("--models", nargs="+", choices=["zero", "ols3", "enet", "lgbm", "mlp", "avg"])
     ml.add_argument("--years", nargs=2, type=int, metavar=("FIRST", "LAST"))
     ml.add_argument("--markets", nargs="+")

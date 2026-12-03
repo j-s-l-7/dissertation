@@ -623,21 +623,32 @@ class Tools:
             t = t[t.index >= start]
         if end:
             t = t[t.index <= end]
-        disp = t["mid_onsets"].fillna(0) > 0
-        nxt = disp.shift(-1)
-        trade = t["exports_a_to_b_kusd"].add(t["exports_b_to_a_kusd"], fill_value=0).where(
-            t[["exports_a_to_b_kusd", "exports_b_to_a_kusd"]].notna().any(axis=1))
-        dtrade = np.log(trade).diff().shift(-1)  # change into the next year
-        dun = t["un_idealpoint_distance"].diff().shift(-1)
-        summary = {
-            "dispute_years": int(disp.sum()),
-            "p_dispute_next_year_given_dispute": float(nxt[disp].mean()) if disp.any() else None,
-            "p_dispute_next_year_given_none": float(nxt[~disp].mean()) if (~disp).any() else None,
-            "mean_log_trade_change_after_dispute_year": float(dtrade[disp].mean()) if disp.any() and dtrade[disp].notna().any() else None,
-            "mean_log_trade_change_other_years": float(dtrade[~disp].mean()) if dtrade[~disp].notna().any() else None,
-            "mean_un_distance_change_after_dispute_year": float(dun[disp].mean()) if disp.any() and dun[disp].notna().any() else None,
-            "mean_un_distance_change_other_years": float(dun[~disp].mean()) if dun[~disp].notna().any() else None,
-            "years_with_any_atop_pact": int((t["any_pact_atop"] == 1).sum()), "first_year": int(t.index.min()), "last_year": int(t.index.max())}
+        # tit-for-tat summaries on full calendar years, each inside its source's coverage only
+        full = t.reindex(range(int(t.index.min()), int(t.index.max()) + 1))
+        trade = full["exports_a_to_b_kusd"].add(full["exports_b_to_a_kusd"], fill_value=0).where(
+            full[["exports_a_to_b_kusd", "exports_b_to_a_kusd"]].notna().any(axis=1))
+        dtrade = np.log(trade.where(trade > 0)).diff().shift(-1)  # change into the next calendar year
+        dun = full["un_idealpoint_distance"].diff().shift(-1)
+
+        def tit_for_tat(event: pd.Series, lo: int, hi: int, label: str) -> dict:
+            yrs = full.index[(full.index >= lo) & (full.index <= hi)]
+            ev = (event.reindex(yrs).fillna(0) > 0)  # inside coverage, no record means no event
+            nxt = ev.shift(-1).iloc[:-1]
+            e0 = ev.iloc[:-1]
+            f = lambda x: float(x) if pd.notna(x) else None
+            dt, du = dtrade.reindex(yrs), dun.reindex(yrs)
+            return {"window": f"{label} {yrs.min()}-{yrs.max()}" if len(yrs) else label, "event_years": int(ev.sum()),
+                    "p_event_next_year_given_event": f(nxt[e0].mean()) if e0.any() else None,
+                    "p_event_next_year_given_none": f(nxt[~e0].mean()) if (~e0).any() else None,
+                    "mean_log_trade_change_after_event_year": f(dt[ev].mean()) if ev.any() else None,
+                    "mean_log_trade_change_other_years": f(dt[~ev].mean()),
+                    "mean_un_distance_change_after_event_year": f(du[ev].mean()) if ev.any() else None,
+                    "mean_un_distance_change_other_years": f(du[~ev].mean())}
+        summary = {"militarised_disputes_cow": tit_for_tat(full["mid_onsets"], 1816, 2014, "COW MID onsets"),
+                   "armed_conflict_ucdp": tit_for_tat(full["ucdp_interstate_intensity"], 1946, 2025,
+                                                      "UCDP interstate conflict"),
+                   "years_with_any_atop_pact": int((t["any_pact_atop"] == 1).sum()),
+                   "first_year": int(t.index.min()), "last_year": int(t.index.max())}
         caps = {}
         if (d / "state_year.parquet").exists():
             st = pd.read_parquet(d / "state_year.parquet")

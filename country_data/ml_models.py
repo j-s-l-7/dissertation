@@ -132,6 +132,41 @@ def _decile_ls(df: pd.DataFrame, pred: str, ret: str = "y") -> pd.Series:
     return (top - bot).dropna()
 
 
+def _spreads(root: Path, markets) -> pd.DataFrame:
+    """Raw 12-month bid-ask spread estimate per stock-month: Abdi-Ranaldo, else Corwin-Schultz, clipped to [0, 0.5]."""
+    parts = []
+    for iso3 in markets:
+        f = equity_dir(root) / "characteristics" / f"{iso3}.parquet"
+        if f.exists():
+            c = pd.read_parquet(f, columns=["symbol", "month", "spread_ar_12m", "spread_cs_12m"])
+            c["month"] = pd.to_datetime(c["month"]).astype("datetime64[ns]")
+            c["spread"] = c["spread_ar_12m"].combine_first(c["spread_cs_12m"]).clip(0, 0.5)
+            parts.append(c[["symbol", "month", "spread"]])
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["symbol", "month", "spread"])
+
+
+def _decile_ls_net(df: pd.DataFrame, pred: str, ret: str = "y") -> pd.Series:
+    """Top-minus-bottom decile net of trading costs: each leg pays its replaced fraction times the mean spread of
+    its stocks (a replaced name is sold and another bought, about one full spread). Missing spreads count as the
+    leg's median."""
+    d = df[["iso3", "month", "symbol", pred, ret, "spread"]].dropna(subset=[pred, ret])
+    n = d.groupby(["iso3", "month"], observed=True)[pred].transform("size")
+    d = d[n >= MIN_STOCKS]
+    q = d.groupby(["iso3", "month"], observed=True)[pred].rank(pct=True)
+    out = []
+    for leg, mask, sign in (("long", q > 0.9, 1), ("short", q <= 0.1, -1)):
+        x = d[mask].copy()
+        x["spread"] = x["spread"].fillna(x.groupby(["iso3", "month"], observed=True)["spread"].transform("median"))
+        g = x.groupby(["iso3", "month"], observed=True)
+        r = g[ret].mean() * sign
+        members = g["symbol"].agg(lambda s: frozenset(map(str, s)))
+        prev = members.groupby(level="iso3", observed=True).shift(1)
+        repl = pd.Series([1.0 if not isinstance(p, frozenset) else 1 - len(m & p) / max(len(m), 1)
+                          for m, p in zip(members, prev)], index=members.index)
+        out.append(r - repl * g["spread"].mean())
+    return (out[0] + out[1]).dropna()
+
+
 def _summ(monthly: pd.Series, annualise: bool) -> dict:
     m = monthly.dropna()
     if len(m) < 12:
@@ -148,11 +183,13 @@ def _r2(df: pd.DataFrame, pred: str, ret: str) -> float:
     return float(1 - ((d[ret] - d[pred]) ** 2).sum() / den) if den > 0 else float("nan")
 
 
-def evaluate(pred: pd.DataFrame, models: list[str]) -> dict:
+def evaluate(pred: pd.DataFrame, models: list[str], spreads: pd.DataFrame | None = None) -> dict:
     """Per model: pooled and per-market rank IC, R2 vs zero (raw, winsorised), decile long-short (all, ex-illiquid),
     and Diebold-Mariano against the zero forecast and the elastic net."""
     out = {}
     pred = pred[pred["tradable"]]
+    if spreads is not None and len(spreads):
+        pred = pred.assign(symbol=pred["symbol"].astype(str)).merge(spreads, on=["symbol", "month"], how="left")
     liquid = pred[~pred["illiquid"]]
     for m in models:
         ic = _rank_ic(pred, m, "ret_eval")
@@ -170,6 +207,9 @@ def evaluate(pred: pd.DataFrame, models: list[str]) -> dict:
                 "r2_raw": _r2(sub, m, "ret_next"),
                 "decile_ls": _summ(ls.xs(iso3, level="iso3") if iso3 in ls.index.get_level_values(0) else pd.Series(dtype=float), True),
                 "decile_ls_ex_illiquid": _summ(ls_liq.xs(iso3, level="iso3") if iso3 in ls_liq.index.get_level_values(0) else pd.Series(dtype=float), True)}
+        if "spread" in pred:
+            res["pooled"]["decile_ls_net"] = _summ(pooled(_decile_ls_net(pred, m)), True)
+            res["pooled"]["decile_ls_net_ex_illiquid"] = _summ(pooled(_decile_ls_net(liquid, m)), True)
         for base in ("zero", "enet"):
             if base in pred and base != m:
                 d = ((pred["y_cs"] - pred[base]) ** 2 - (pred["y_cs"] - pred[m]) ** 2).groupby(pred["month"]).mean()
@@ -356,7 +396,7 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
         pd.concat(parts).to_parquet(out / "predictions.parquet", index=False)  # progress survives an interruption
     pred = pd.concat(parts, ignore_index=True)
     pred.to_parquet(out / "predictions.parquet", index=False)
-    metrics = evaluate(pred, models)
+    metrics = evaluate(pred, models, _spreads(root, sorted(pred["iso3"].astype(str).unique())))
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=float))
     (out / "manifest.json").write_text(json.dumps(_manifest(root, cfg, run_id, {
         "models": models, "test_years": [y0, y1], "markets": markets or "all", "threads": threads,
@@ -413,3 +453,22 @@ def canaries(root: Path, log=print) -> bool:
     log(f"info  Ince-Porter screen removed {n_spk:,} of {len(x):,} target returns from evaluation")
     log("canaries " + ("passed" if ok else "FAILED"))
     return ok
+
+
+def reevaluate(root: Path, run_id: str, log=print) -> dict:
+    """Recompute metrics.json from a run's saved predictions with the current evaluation code (evaluation only)."""
+    out = ml_dir(root) / "runs" / run_id
+    pred = pd.read_parquet(out / "predictions.parquet")
+    pred["month"] = pd.to_datetime(pred["month"]).astype("datetime64[ns]")
+    models = [m for m in MODELS if m in pred]
+    metrics = evaluate(pred, models, _spreads(root, sorted(pred["iso3"].astype(str).unique())))
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=float))
+    for m in models:
+        if m == "zero":
+            continue
+        pm = metrics[m]["pooled"]
+        log(f"{m:5s} rank IC {pm['rank_ic'].get('mean', float('nan')):+.4f} (t {pm['rank_ic'].get('t_nw', float('nan')):.1f})"
+            f" | decile LS gross Sharpe {pm['decile_ls'].get('sharpe') or float('nan'):.2f}"
+            f" | net Sharpe {pm.get('decile_ls_net', {}).get('sharpe') or float('nan'):.2f}"
+            f" | net ex-illiquid Sharpe {pm.get('decile_ls_net_ex_illiquid', {}).get('sharpe') or float('nan'):.2f}")
+    return metrics
