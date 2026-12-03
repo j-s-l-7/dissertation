@@ -301,4 +301,43 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
   today's universe, newest first), FINRA short volume (2018+). Earnings-call transcripts are not collected (no
   free licensed source).
 - **Not built / blocked**: Brazil CVM fundamentals (403 to scripted requests), AQR and GMD (pages load links with
-  JavaScript), JODI and UCDP (download failures); Germany and Ireland are absent from filings.xbrl.org.
+  JavaScript), JODI (download failure); Germany and Ireland are absent from filings.xbrl.org. UCDP now comes from
+  its download centre (see country pairs).
+
+### More layers (built 2026-12-03, afternoon)
+
+```bash
+../venv/bin/python -m country_data india                  # India from the Scraper lake (NSE bhavcopy 2010-, incl. delisted)
+../venv/bin/python -m country_data dyads download|build   # country pairs for empirical game theory
+../venv/bin/python -m country_data exchange twse-margin   # Taiwan margin trading 2001-
+../venv/bin/python -m country_data exchange sec-13f       # 13F institutional ownership 2013Q2- (OpenFIGI CUSIP map)
+../venv/bin/python -m country_data exchange earnings-docs --scope all ...   # release texts of every filer incl. delisted
+../venv/bin/python -m country_data ml-panel               # training panel, one row per company-month
+../venv/bin/python -m country_data ml canaries|run [--resume RUN]          # pre-registered model ladder
+../dl-env/bin/python scripts/embed_earnings.py            # earnings-release embeddings (PyTorch environment)
+```
+
+- **India** (Scraper lake snapshot): 3,632 NSE stocks since 2010 incl. 836 delisted, adjusted with the lake's
+  corporate-action factors (99.7% of daily returns within 0.5% of Yahoo's adjusted closes on a 330-stock check);
+  Screener fundamentals with availability dates; shareholding pattern (promoter, FII, DII) on the Screen.
+- **Country pairs** (`data/curated/dyads/`, licences in `SOURCES.csv`): alliances (ATOP 5.1, COW 4.1), militarised
+  disputes (COW MIDs 4.03), interstate armed conflict (UCDP 26.1), UN General Assembly ideal points (Voeten,
+  1946-2025, CC0), diplomatic exchange, defence cooperation, CEPII Gravity trade/agreements (1948-2021), IMF monthly
+  bilateral trade (1960 to the latest month), per state COW NMC v7 capabilities (1816-2022) and UCDP conflicts and
+  deaths. 36 states: the store's economies plus RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Chat tool
+  `country_pair_history`. Not collected: SIPRI dyadic arms register (its export needs the interactive tool),
+  WTO disputes and Global Trade Alert (API keys), Global Sanctions Data Base (request form), GDELT (size).
+- **Taiwan margin trading**: market and per-stock margin-purchase and short-sale balances, 2001-; short-to-margin
+  ratio and 3-month margin change on the Screen.
+- **13F institutional ownership**: holders, shares and USD value per security-quarter from original 13F-HR filings
+  made within 47 days (point in time), unit errors corrected row by row, breadth and breadth change.
+- **Military spending % GDP** (SIPRI via World Bank) now has full history (the all-countries API call returns only
+  the latest year for that indicator; the single-country call is used as a fallback).
+- **Model ladder** (`config/ml_prereg.toml`, committed before any fit, amendments dated): lock-box from 2024,
+  held-out MEX SAU SGP SWE, annual expanding-window refits, zero / Huber OLS-3 / elastic net / LightGBM / MLP /
+  average, rank IC as the primary metric, trial registry for the deflated Sharpe. Report:
+  `../reports/Nonlinear and deep learning model plan.md`.
+- **Environments**: `../venv` (Python 3.14: pandas, scikit-learn, LightGBM, XGBoost, CatBoost, statsmodels, arch,
+  shap, optuna, hmmlearn, skfolio, linearmodels, DoubleML, PySR); `../dl-env` (Python 3.12 from conda-forge via
+  `../tools/bin/micromamba`: PyTorch 2.15 CPU, transformers, sentence-transformers, gymnasium, stable-baselines3,
+  DeepXDE, PyTorch Geometric). PyTorch has no Intel-Mac wheels on PyPI; use `device="cpu"` (Metal fails here).
