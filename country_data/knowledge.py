@@ -191,9 +191,10 @@ def build_atlas(root: Path, log=print) -> str:
         lines += ["", "## Country pairs (history for empirical game theory; tool country_pair_history)",
                   f"- {dy[['a', 'b']].drop_duplicates().shape[0] // 2} pairs among {dy['a'].nunique()} states, "
                   f"{dy['year'].min()}-{dy['year'].max()}: alliances (ATOP to 2018, COW to 2012), militarised disputes "
-                  "(COW MIDs to 2014), UN General Assembly ideal-point distance (to 2025), diplomatic representation "
-                  "(to 2005), defence cooperation (1980-2010), bilateral trade, trade agreements, WTO/EU (CEPII Gravity "
-                  "to 2021); military capabilities per state (COW NMC v7, 1816-2022)."]
+                  "(COW MIDs to 2014), interstate armed conflict (UCDP to 2025), UN General Assembly ideal-point "
+                  "distance (to 2025), diplomatic representation (to 2005), defence cooperation (1980-2010), bilateral "
+                  "trade (CEPII Gravity to 2021; IMF monthly 1960 to the latest month), trade agreements, WTO/EU; per "
+                  "state military capabilities (COW NMC v7, 1816-2022) and conflicts and deaths (UCDP, to 2025)."]
     lines += ["", "## How the data links",
               "- Series codes are <ISO3>.<GROUP>.<NAME> (IND.RATE.POLICY, USA.FIN.CREDIT_GAP, WLD.AIS.CHOKE.SUEZ_CANAL).",
               "- Companies are Yahoo symbols (7203.T); delisted ones <ISO3>:<code>. A company's country links it to that "

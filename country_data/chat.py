@@ -274,9 +274,11 @@ TOOL_SPECS: list[dict] = [
      "description": "Year-by-year record between two countries, for empirical game theory from history (who allied "
                     "with, fought, voted with, traded with whom): alliances (ATOP 1815-2018, COW 1816-2012), "
                     "militarised disputes (COW MIDs 1816-2014: onsets, highest hostility 1-5, fatality level), "
+                    "interstate armed conflict (UCDP 1946-2025: 1 = 25-999 battle deaths, 2 = war), "
                     "UN General Assembly ideal-point distance (1946-2025), diplomatic representation (1817-2005), "
                     "defence cooperation agreements (1980-2010), trade flows a->b and b->a in thousand USD, trade "
-                    "agreements, WTO/EU membership (CEPII Gravity 1948-2021); plus each side's military capabilities "
+                    "agreements, WTO/EU membership (CEPII Gravity 1948-2021, IMF annual sums after); monthly trade both "
+                    "ways for the last 3 years with year-on-year change (IMF, to the latest month); plus each side's military capabilities "
                     "(COW NMC v7: military spending, personnel, CINC; 1816-2022). Actors: the store's economies plus "
                     "RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Also returns tit-for-tat summaries: how often a "
                     "dispute year was followed by another, and how trade and UN-vote distance moved after disputes.",
@@ -584,10 +586,33 @@ class Tools:
         t = pd.DataFrame({
             "any_pact_atop": ab.get("atop_atopally"), "defence_pact_atop": ab.get("atop_defense"),
             "defence_pact_cow": ab.get("cow_defense"), "mid_onsets": ab.get("mid_onsets"),
-            "mid_max_hostility": ab.get("mid_max_hostility"), "un_idealpoint_distance": ab.get("un_idealpoint_distance"),
+            "mid_max_hostility": ab.get("mid_max_hostility"), "ucdp_interstate_intensity": ab.get("ucdp_interstate_intensity"),
+            "un_idealpoint_distance": ab.get("un_idealpoint_distance"),
             "dipl_rep_b_in_a": ab.get("dipl_rep_b_in_a"), "dca_any": ab.get("dca_any"),
             "exports_a_to_b_kusd": tr, "exports_b_to_a_kusd": trb, "trade_agreement": ab.get("fta_wto"),
             "both_wto": (ab.get("wto_o") * ab.get("wto_d")) if "wto_o" in ab else None})
+        monthly = None
+        if (d / "dyad_month_trade.parquet").exists():
+            m = pd.read_parquet(d / "dyad_month_trade.parquet")
+            mab = m[(m["a"] == a) & (m["b"] == b)].set_index("month")["exports_fob_usd"].sort_index()
+            mba = m[(m["a"] == b) & (m["b"] == a)].set_index("month")["exports_fob_usd"].sort_index()
+            # IMF annual exports (thousand USD) fill years after the Gravity data ends
+            for col, ser in (("exports_a_to_b_kusd", mab), ("exports_b_to_a_kusd", mba)):
+                yr = ser.groupby(ser.index.year).agg(["sum", "count"])
+                full = (yr["sum"] / 1000).where(yr["count"] == 12)
+                t[col] = t[col].combine_first(full.reindex(t.index)) if col in t else full
+            if len(mab) or len(mba):
+                last = max(x.index.max() for x in (mab, mba) if len(x))
+                def yoy(x):
+                    x = x[x.index <= last]
+                    a12, p12 = x.iloc[-12:].sum(), x.iloc[-24:-12].sum()
+                    return round(float(a12 / p12 - 1), 4) if len(x) >= 24 and p12 > 0 else None
+                monthly = {"last_month": str(last.date()), "source": "IMF IMTS, exports FOB in USD as reported by the exporter",
+                           "a_to_b_last_12m_yoy": yoy(mab), "b_to_a_last_12m_yoy": yoy(mba),
+                           "months": [[str(i.date()), None if pd.isna(mab.get(i)) else float(mab.get(i)),
+                                       None if pd.isna(mba.get(i)) else float(mba.get(i))]
+                                      for i in pd.date_range(last - pd.offsets.MonthEnd(35), last, freq="ME")],
+                           "months_cols": ["month", "exports_a_to_b_usd", "exports_b_to_a_usd"]}
         if start:
             t = t[t.index >= start]
         if end:
@@ -618,6 +643,7 @@ class Tools:
         rows = [[int(y), *[(None if pd.isna(v) else (round(float(v), 4) if isinstance(v, float) else v)) for v in r]]
                 for y, r in t.iterrows()]
         return {"a": a, "b": b, "columns": ["year", *t.columns], "years": _thin(rows, 120), "summary": summary,
+                "monthly_trade": monthly,
                 "capabilities_cols": ["year", "milex_thousand_usd_current", "personnel_thousand", "cinc"],
                 "capabilities": caps,
                 "note": "any_pact_atop counts any ATOP agreement (defence, offence, neutrality, non-aggression or "

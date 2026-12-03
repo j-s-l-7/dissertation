@@ -46,6 +46,14 @@ SOURCES = {
     "un_codebook": (DV + "13642024", "Codebook for the ideal-point estimates 1946-2025 (CC0)"),
     "gravity": ("https://www.cepii.fr/DATA_DOWNLOAD/gravity/data/Gravity_csv_V202211.zip",
                 "CEPII Gravity V202211 (Conte, Cotterlaz and Mayer 2022); Etalab Open Licence 2.0"),
+    "ucdp_ged": ("https://ucdp.uu.se/downloads/ged/ged261-csv.zip",
+                 "UCDP Georeferenced Event Dataset 26.1 (Sundberg and Melander 2013); CC BY 4.0"),
+    "ucdp_acd": ("https://ucdp.uu.se/downloads/ucdpprio/ucdp-prio-acd-261-csv.zip",
+                 "UCDP/PRIO Armed Conflict Dataset 26.1 (Gleditsch et al. 2002); CC BY 4.0"),
+    "ucdp_dyadic": ("https://ucdp.uu.se/downloads/dyadic/ucdp-dyadic-261-csv.zip",
+                    "UCDP Dyadic Dataset 26.1 (Harbom, Melander and Wallensteen 2008); CC BY 4.0"),
+    "imf_imts": ("https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/IMTS/+/",
+                 "IMF International Trade in Goods (by partner), monthly; free with attribution"),
 }
 FILENAMES = {"un_dyads": "IdealPointDyads1946-2025.tab", "un_points": "IdealpointsJuly2025.tab",
              "un_codebook": "Codebook_IdealPointEstimates1946-2025.txt"}
@@ -74,8 +82,10 @@ def out_dir(root: Path) -> Path:
 
 
 def download(root: Path, log=print) -> dict:
-    got = {}
+    got = {"imf_imts": fetch_imts(root, log)}
     for key, (url, _) in SOURCES.items():
+        if key == "imf_imts":
+            continue
         name = FILENAMES.get(key, url.rsplit("/", 1)[-1])
         path = raw_dir(root) / key / name
         if path.exists() and path.stat().st_size > 0:
@@ -244,7 +254,8 @@ def build(root: Path, log=print) -> dict:
     root = Path(root)
     parts, status = {}, {}
     for name, fn in [("cow_alliance", alliances_cow), ("atop", alliances_atop), ("mid", disputes),
-                     ("diplomacy", diplomacy), ("dca", defence_cooperation), ("un", un_votes), ("gravity", gravity)]:
+                     ("diplomacy", diplomacy), ("dca", defence_cooperation), ("un", un_votes), ("gravity", gravity),
+                     ("ucdp", conflict_dyads)]:
         try:
             d = fn(root)
             bad = ~d["year"].between(1800, 2100)  # e.g. 4 COW alliance rows carry year 0
@@ -261,7 +272,7 @@ def build(root: Path, log=print) -> dict:
     dy["year"] = dy["year"].astype(int)
     dy["known_from"] = pd.to_datetime(dy["year"].astype(str) + "-12-31") + pd.offsets.YearEnd(1)
     # a year with alliance or dispute coverage but no record means no alliance/dispute that year
-    for prefix, src in (("cow_", "cow_alliance"), ("atop_", "atop"), ("mid_", "mid")):
+    for prefix, src in (("cow_", "cow_alliance"), ("atop_", "atop"), ("mid_", "mid"), ("ucdp_", "ucdp")):
         if src in parts:
             lo, hi = parts[src]["year"].min(), parts[src]["year"].max()
             cols = [c for c in dy.columns if c.startswith(prefix)]
@@ -271,7 +282,18 @@ def build(root: Path, log=print) -> dict:
     out = out_dir(root)
     dy.to_parquet(out / "dyad_year.parquet", index=False)
     try:
+        m = imts(root)
+        m.to_parquet(out / "dyad_month_trade.parquet", index=False)
+        status["imf_imts"] = f"{len(m):,} dyad-months, {m['month'].min():%Y-%m} to {m['month'].max():%Y-%m}" if len(m) else "none"
+    except Exception as e:
+        status["imf_imts"] = f"skipped: {type(e).__name__}: {e}"[:300]
+    log(f"imf_imts: {status['imf_imts']}")
+    try:
         st = capabilities(root)
+        try:
+            st = st.merge(conflict_states(root), on=["iso3", "year"], how="outer")
+        except Exception as e:
+            log(f"ucdp states: skipped: {e}")
         st["known_from"] = pd.to_datetime(st["year"].astype(str) + "-12-31") + pd.offsets.YearEnd(1)
         st.to_parquet(out / "state_year.parquet", index=False)
         status["capabilities"] = f"{len(st):,} state-years, {st['year'].min()}-{st['year'].max()}"
@@ -283,3 +305,120 @@ def build(root: Path, log=print) -> dict:
     log(f"dyads: {len(dy):,} directed dyad-years, {dy[['a', 'b']].drop_duplicates().shape[0]} pairs, "
         f"{dy['year'].min()}-{dy['year'].max()} -> {out / 'dyad_year.parquet'}")
     return status
+
+
+# ---------------------------------------------------------------- UCDP (Gleditsch-Ward codes; same as COW for actors)
+
+def _ucdp_csv(root: Path, key: str) -> pd.DataFrame:
+    url = SOURCES[key][0]
+    return _zip_csv(raw_dir(root) / key / url.rsplit("/", 1)[-1], "")
+
+
+def _gw_list(v) -> list[int]:
+    out = []
+    for x in str(v).split(","):
+        x = x.strip()
+        if x.isdigit():
+            out.append(int(x))
+    return out
+
+
+def conflict_dyads(root: Path) -> pd.DataFrame:
+    """Interstate armed-conflict dyad-years (both sides governments): intensity 1 = 25-999 battle deaths, 2 = war."""
+    df = _ucdp_csv(root, "ucdp_dyadic")
+    df = df[df["type_of_conflict"] == 2] if "type_of_conflict" in df else df
+    rows = []
+    for r in df.itertuples():
+        for a in _gw_list(getattr(r, "gwno_a", "")):
+            for b in _gw_list(getattr(r, "gwno_b", "")):
+                if a in COW_TO_ISO and b in COW_TO_ISO and COW_TO_ISO[a] != COW_TO_ISO[b]:
+                    rows.append((COW_TO_ISO[a], COW_TO_ISO[b], int(r.year), int(r.intensity_level)))
+    out = pd.DataFrame(rows, columns=["a", "b", "year", "ucdp_interstate_intensity"])
+    out = out.groupby(["a", "b", "year"], as_index=False).max()
+    return _both_orders(out).groupby(["a", "b", "year"], as_index=False).max()
+
+
+def conflict_states(root: Path) -> pd.DataFrame:
+    """Per state and year: armed conflicts involving its government (UCDP/PRIO, any location) and battle-related and
+    total deaths of events located in the country (GED, 1989-)."""
+    acd = _ucdp_csv(root, "ucdp_acd")
+    rows = []
+    for r in acd.itertuples():
+        govs = (_gw_list(getattr(r, "gwno_a", "")) + _gw_list(getattr(r, "gwno_a_2nd", ""))
+                + _gw_list(getattr(r, "gwno_b", "")) + _gw_list(getattr(r, "gwno_b_2nd", "")))  # side B is a government only in interstate conflicts
+        for g in dict.fromkeys(govs):
+            if g in COW_TO_ISO:
+                rows.append((COW_TO_ISO[g], int(r.year), int(r.intensity_level), int(r.type_of_conflict)))
+    a = pd.DataFrame(rows, columns=["iso3", "year", "intensity", "type"])
+    st = a.groupby(["iso3", "year"]).agg(ucdp_conflicts=("intensity", "size"), ucdp_wars=("intensity", lambda s: int((s == 2).sum())),
+                                          ucdp_interstate=("type", lambda s: int((s == 2).sum()))).reset_index()
+    try:
+        ged = _ucdp_csv(root, "ucdp_ged")
+        ged = ged[ged["country_id"].isin(COW_TO_ISO)]
+        ged["iso3"] = ged["country_id"].map(COW_TO_ISO)
+        g = ged.groupby(["iso3", "year"]).agg(ged_events=("id", "size"), ged_deaths_best=("best", "sum"),
+                                              ged_state_based_deaths=("best", lambda s: s[ged.loc[s.index, "type_of_violence"] == 1].sum()))
+        st = st.merge(g.reset_index(), on=["iso3", "year"], how="outer")
+    except Exception:
+        pass
+    return st
+
+
+# ---------------------------------------------------------------- IMF monthly bilateral goods trade
+
+def fetch_imts(root: Path, log=print, refresh_days: int = 30) -> str:
+    """One request per reporter: exports FOB and imports CIF to/from every other actor, monthly. Cached per reporter;
+    refreshed when older than `refresh_days`."""
+    import json
+    import time
+    d = raw_dir(root) / "imf_imts"
+    d.mkdir(parents=True, exist_ok=True)
+    actors = sorted(COW_CODES)
+    done = 0
+    for iso in actors:
+        path = d / f"{iso}.json"
+        if path.exists() and (time.time() - path.stat().st_mtime) < refresh_days * 86400:
+            continue
+        partners = "+".join(x for x in actors if x != iso)
+        url = (SOURCES["imf_imts"][0] + f"{iso}.XG_FOB_USD+MG_CIF_USD.{partners}.M")
+        try:
+            r = requests.get(url, headers={"Accept": "application/json", **UA}, timeout=300)
+            if r.status_code == 404:  # reporter not covered (e.g. Taiwan)
+                path.write_text("{}")
+                continue
+            r.raise_for_status()
+            path.write_text(r.text)
+            done += 1
+        except Exception as e:
+            log(f"IMF IMTS {iso}: {e}")
+        time.sleep(1.0)
+    return f"{done} reporters fetched"
+
+
+def imts(root: Path) -> pd.DataFrame:
+    import json
+    rows = []
+    for path in sorted((raw_dir(root) / "imf_imts").glob("*.json")):
+        j = json.loads(path.read_text() or "{}")
+        if not j.get("data"):
+            continue
+        st = j["data"]["structures"][0]
+        dims = st["dimensions"]["series"]
+        tp = [v["value"] for v in st["dimensions"]["observation"][0]["values"]]
+        vals = {dim["id"]: [v["id"] for v in dim["values"]] for dim in dims}
+        order = [dim["id"] for dim in dims]
+        for key, s in j["data"]["dataSets"][0].get("series", {}).items():
+            idx = dict(zip(order, map(int, key.split(":"))))
+            rep, ind, cp = (vals["COUNTRY"][idx["COUNTRY"]], vals["INDICATOR"][idx["INDICATOR"]],
+                            vals["COUNTERPART_COUNTRY"][idx["COUNTERPART_COUNTRY"]])
+            for k, v in s.get("observations", {}).items():
+                if v and v[0] not in (None, ""):
+                    rows.append((rep, cp, ind, tp[int(k)], float(v[0])))
+    df = pd.DataFrame(rows, columns=["a", "b", "indicator", "period", "value"])
+    if df.empty:
+        return df
+    df["month"] = pd.to_datetime(df["period"].str.replace("-M", "-", regex=False) + "-01") + pd.offsets.MonthEnd(0)
+    w = df.pivot_table(index=["a", "b", "month"], columns="indicator", values="value", aggfunc="last").reset_index()
+    w = w.rename(columns={"XG_FOB_USD": "exports_fob_usd", "MG_CIF_USD": "imports_cif_usd"})
+    w["known_from"] = w["month"] + pd.offsets.MonthEnd(3)  # IMTS reporting lag (about 2-3 months)
+    return w[w["a"].isin(COW_CODES) & w["b"].isin(COW_CODES)]
