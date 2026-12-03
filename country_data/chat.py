@@ -278,7 +278,9 @@ TOOL_SPECS: list[dict] = [
                     "UN General Assembly ideal-point distance (1946-2025), diplomatic representation (1817-2005), "
                     "defence cooperation agreements (1980-2010), trade flows a->b and b->a in thousand USD, trade "
                     "agreements, WTO/EU membership (CEPII Gravity 1948-2021, IMF annual sums after); monthly trade both "
-                    "ways for the last 3 years with year-on-year change (IMF, to the latest month); plus each side's military capabilities "
+                    "ways for the last 3 years with year-on-year change (IMF, to the latest month); portfolio holdings of "
+                    "each other's securities (IMF PIP/CPIS 1997-2025) and direct investment positions (IMF DIP/CDIS "
+                    "2009-2024); plus each side's military capabilities "
                     "(COW NMC v7: military spending, personnel, CINC; 1816-2022). Actors: the store's economies plus "
                     "RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Also returns tit-for-tat summaries: how often a "
                     "dispute year was followed by another, and how trade and UN-vote distance moved after disputes.",
@@ -590,6 +592,8 @@ class Tools:
             "un_idealpoint_distance": ab.get("un_idealpoint_distance"),
             "dipl_rep_b_in_a": ab.get("dipl_rep_b_in_a"), "dca_any": ab.get("dca_any"),
             "exports_a_to_b_kusd": tr, "exports_b_to_a_kusd": trb, "trade_agreement": ab.get("fta_wto"),
+            "a_portfolio_in_b_usd": ab.get("pi_total_usd"), "b_portfolio_in_a_usd": ba.get("pi_total_usd"),
+            "a_direct_inv_in_b_usd": ab.get("di_usd"), "b_direct_inv_in_a_usd": ba.get("di_usd"),
             "both_wto": (ab.get("wto_o") * ab.get("wto_d")) if "wto_o" in ab else None})
         monthly = None
         if (d / "dyad_month_trade.parquet").exists():

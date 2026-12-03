@@ -54,6 +54,10 @@ SOURCES = {
                     "UCDP Dyadic Dataset 26.1 (Harbom, Melander and Wallensteen 2008); CC BY 4.0"),
     "imf_imts": ("https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/IMTS/+/",
                  "IMF International Trade in Goods (by partner), monthly; free with attribution"),
+    "imf_pip": ("https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/PIP/+/",
+                "IMF Portfolio Investment Positions by Counterpart Economy (formerly CPIS), annual; free with attribution"),
+    "imf_dip": ("https://api.imf.org/external/sdmx/3.0/data/dataflow/IMF.STA/DIP/+/",
+                "IMF Direct Investment Positions by Counterpart Economy (formerly CDIS), annual; free with attribution"),
 }
 FILENAMES = {"un_dyads": "IdealPointDyads1946-2025.tab", "un_points": "IdealpointsJuly2025.tab",
              "un_codebook": "Codebook_IdealPointEstimates1946-2025.txt"}
@@ -82,9 +86,10 @@ def out_dir(root: Path) -> Path:
 
 
 def download(root: Path, log=print) -> dict:
-    got = {"imf_imts": fetch_imts(root, log)}
+    got = {"imf_imts": fetch_imts(root, log), "imf_pip": fetch_imf_flow(root, "imf_pip", log),
+           "imf_dip": fetch_imf_flow(root, "imf_dip", log)}
     for key, (url, _) in SOURCES.items():
-        if key == "imf_imts":
+        if key.startswith("imf_"):
             continue
         name = FILENAMES.get(key, url.rsplit("/", 1)[-1])
         path = raw_dir(root) / key / name
@@ -255,7 +260,7 @@ def build(root: Path, log=print) -> dict:
     parts, status = {}, {}
     for name, fn in [("cow_alliance", alliances_cow), ("atop", alliances_atop), ("mid", disputes),
                      ("diplomacy", diplomacy), ("dca", defence_cooperation), ("un", un_votes), ("gravity", gravity),
-                     ("ucdp", conflict_dyads)]:
+                     ("ucdp", conflict_dyads), ("imf_investment", investment)]:
         try:
             d = fn(root)
             bad = ~d["year"].between(1800, 2100)  # e.g. 4 COW alliance rows carry year 0
@@ -422,3 +427,95 @@ def imts(root: Path) -> pd.DataFrame:
     w = w.rename(columns={"XG_FOB_USD": "exports_fob_usd", "MG_CIF_USD": "imports_cif_usd"})
     w["known_from"] = w["month"] + pd.offsets.MonthEnd(3)  # IMTS reporting lag (about 2-3 months)
     return w[w["a"].isin(COW_CODES) & w["b"].isin(COW_CODES)]
+
+
+# ---------------------------------------------------------------- IMF bilateral investment positions (annual)
+
+FLOW_KEYS = {
+    # a's holdings of securities issued in b (A) and b's holdings of a's securities derived from creditor data (L)
+    "imf_pip": "{a}.A+L.P_TOTINV_P_USD+P_F51_P_USD+P_F3_P_USD+P_TOTINV_P_SCC_USD+P_F51_P_SCC_USD+P_F3_P_SCC_USD.S1.S1.{b}.A",
+    # a's direct investment position in b (outward) and b's in a (inward), as reported by a
+    "imf_dip": "{a}.*.OTWD_D_NETAL_FALL_ALL+INWD_D_NETLA_FALL_ALL.{b}.A",
+}
+
+
+def fetch_imf_flow(root: Path, key: str, log=print, refresh_days: int = 90) -> str:
+    import time
+    d = raw_dir(root) / key
+    d.mkdir(parents=True, exist_ok=True)
+    actors = sorted(COW_CODES)
+    done = 0
+    for iso in actors:
+        path = d / f"{iso}.json"
+        if path.exists() and (time.time() - path.stat().st_mtime) < refresh_days * 86400:
+            continue
+        url = SOURCES[key][0] + FLOW_KEYS[key].format(a=iso, b="+".join(x for x in actors if x != iso))
+        try:
+            r = requests.get(url, headers={"Accept": "application/json", **UA}, timeout=300)
+            if r.status_code == 404:
+                path.write_text("{}")
+                continue
+            r.raise_for_status()
+            path.write_text(r.text)
+            done += 1
+        except Exception as e:
+            log(f"{key} {iso}: {e}")
+        time.sleep(1.0)
+    return f"{done} reporters fetched"
+
+
+def _sdmx_rows(path: Path) -> list[dict]:
+    import json
+    j = json.loads(path.read_text() or "{}")
+    if not j.get("data"):
+        return []
+    st = j["data"]["structures"][0]
+    dims = st["dimensions"]["series"]
+    tp = [v["value"] for v in st["dimensions"]["observation"][0]["values"]]
+    order = [x["id"] for x in dims]
+    vals = {x["id"]: [v["id"] for v in x["values"]] for x in dims}
+    out = []
+    for k, s in j["data"]["dataSets"][0].get("series", {}).items():
+        lab = {order[i]: vals[order[i]][int(v)] for i, v in enumerate(k.split(":"))}
+        for t, v in s.get("observations", {}).items():
+            if v and v[0] not in (None, ""):
+                out.append({**lab, "period": tp[int(t)], "value": float(v[0])})
+    return out
+
+
+def investment(root: Path) -> pd.DataFrame:
+    """Per directed pair and year: a's portfolio holdings of b's securities (total, equity, debt; reported by a, or
+    derived from creditor reports when a does not report) and a's direct investment position in b."""
+    rows = []
+    for path in sorted((raw_dir(root) / "imf_pip").glob("*.json")):
+        for r in _sdmx_rows(path):
+            ind = r["INDICATOR"]
+            kind = "total" if "TOTINV" in ind else "equity" if "F51" in ind else "debt"
+            if r["ACCOUNTING_ENTRY"] == "A":   # a holds b's securities
+                rows.append((r["COUNTRY"], r["COUNTERPART_COUNTRY"], r["period"], f"pi_{kind}_usd", r["value"]))
+            else:                              # b holds a's securities (derived)
+                rows.append((r["COUNTERPART_COUNTRY"], r["COUNTRY"], r["period"], f"pi_{kind}_usd_derived", r["value"]))
+    for path in sorted((raw_dir(root) / "imf_dip").glob("*.json")):
+        for r in _sdmx_rows(path):
+            # DV_TYPE O = as reported by `COUNTRY`; SCC = derived from the counterpart's report (used only as fallback)
+            src = "" if r.get("DV_TYPE") == "O" else "_scc"
+            if r["INDICATOR"].startswith("OTWD"):
+                rows.append((r["COUNTRY"], r["COUNTERPART_COUNTRY"], r["period"], "di_usd" + src, r["value"]))
+            else:  # inward position from b, reported by a: b's direct investment in a
+                rows.append((r["COUNTERPART_COUNTRY"], r["COUNTRY"], r["period"], "di_usd_mirror" + src, r["value"]))
+    df = pd.DataFrame(rows, columns=["a", "b", "period", "var", "value"])
+    if df.empty:
+        return pd.DataFrame(columns=["a", "b", "year"])
+    df = df[df["period"].str.fullmatch(r"\d{4}")]
+    df["year"] = df["period"].astype(int)
+    w = df.pivot_table(index=["a", "b", "year"], columns="var", values="value", aggfunc="last").reset_index()
+    for k in ("total", "equity", "debt"):  # reported holdings, else the counterpart-derived figure
+        rep, der = f"pi_{k}_usd", f"pi_{k}_usd_derived"
+        if der in w:
+            w[rep] = w[rep].combine_first(w[der]) if rep in w else w[der]
+    # direct investment: a's own report, else b's inward report of it, else the derived (SCC) figures
+    for c in ("di_usd_mirror", "di_usd_scc", "di_usd_mirror_scc"):
+        if c in w:
+            w["di_usd"] = w["di_usd"].combine_first(w[c]) if "di_usd" in w else w[c]
+    keep = [c for c in ("pi_total_usd", "pi_equity_usd", "pi_debt_usd", "di_usd") if c in w]
+    return w[["a", "b", "year", *keep]]
