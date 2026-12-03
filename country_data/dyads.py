@@ -287,6 +287,16 @@ def build(root: Path, log=print) -> dict:
     out = out_dir(root)
     dy.to_parquet(out / "dyad_year.parquet", index=False)
     try:
+        bq = bank_claims(root, log)
+        bq.to_parquet(out / "dyad_quarter_bank_claims.parquet", index=False)
+        by = bank_claims_year(bq)
+        dy = dy.merge(by, on=["a", "b", "year"], how="left")
+        dy.to_parquet(out / "dyad_year.parquet", index=False)
+        status["bis_cbs"] = f"{len(bq):,} pair-quarters, {bq['quarter'].min():%Y-%m} to {bq['quarter'].max():%Y-%m}"
+    except Exception as e:
+        status["bis_cbs"] = f"skipped: {type(e).__name__}: {e}"[:300]
+    log(f"bis_cbs: {status['bis_cbs']}")
+    try:
         m = imts(root)
         m.to_parquet(out / "dyad_month_trade.parquet", index=False)
         status["imf_imts"] = f"{len(m):,} dyad-months, {m['month'].min():%Y-%m} to {m['month'].max():%Y-%m}" if len(m) else "none"
@@ -519,3 +529,52 @@ def investment(root: Path) -> pd.DataFrame:
             w["di_usd"] = w["di_usd"].combine_first(w[c]) if "di_usd" in w else w[c]
     keep = [c for c in ("pi_total_usd", "pi_equity_usd", "pi_debt_usd", "di_usd") if c in w]
     return w[["a", "b", "year", *keep]]
+
+
+# ---------------------------------------------------------------- BIS consolidated banking statistics (bank claims)
+
+ISO2 = {"US": "USA", "CA": "CAN", "MX": "MEX", "BR": "BRA", "AR": "ARG", "GB": "GBR", "IE": "IRL", "NL": "NLD",
+        "FR": "FRA", "CH": "CHE", "DE": "DEU", "PL": "POL", "IT": "ITA", "SE": "SWE", "RU": "RUS", "UA": "UKR",
+        "NG": "NGA", "ZA": "ZAF", "IR": "IRN", "TR": "TUR", "EG": "EGY", "IL": "ISR", "SA": "SAU", "QA": "QAT",
+        "AE": "ARE", "CN": "CHN", "TW": "TWN", "KP": "PRK", "KR": "KOR", "JP": "JPN", "IN": "IND", "PK": "PAK",
+        "VN": "VNM", "SG": "SGP", "ID": "IDN", "AU": "AUS"}
+
+
+def bank_claims(root: Path, log=print) -> pd.DataFrame:
+    """Foreign claims of country a's domestic banks on borrowers in country b (USD), quarterly: ultimate-risk
+    (guarantor) basis where reported, else immediate-counterparty basis. BIS CBS, from 1983."""
+    path = Path(root) / "raw" / "bis" / "WS_CBS_PUB_csv_flat.zip"
+    cols = {"L_MEASURE:Measure": "m", "L_REP_CTY:Reporting country": "a", "CBS_BANK_TYPE:CBS bank type": "bt",
+            "CBS_BASIS:CBS reporting basis": "basis", "L_POSITION:Balance sheet position": "pos",
+            "L_INSTR:Type of instruments": "ins", "REM_MATURITY:Remaining maturity": "mat",
+            "CURR_TYPE_BOOK:Currency type of booking location": "cur", "L_CP_SECTOR:Counterparty sector": "sec",
+            "L_CP_COUNTRY:Counterparty country": "b", "TIME_PERIOD:Time period or range": "q",
+            "OBS_VALUE:Observation Value": "v"}
+    keep = []
+    with zipfile.ZipFile(path) as z:
+        with z.open(z.namelist()[0]) as fh:
+            for ch in pd.read_csv(fh, usecols=list(cols), chunksize=1_000_000, dtype=str):
+                ch = ch.rename(columns=cols)
+                code = {c: ch[c].str.split(":").str[0] for c in ("m", "a", "bt", "basis", "pos", "ins", "mat", "cur", "sec", "b")}
+                sel = ((code["m"] == "S") & (code["bt"] == "4R") & code["basis"].isin(["U", "F"]) & (code["pos"] == "C")
+                       & (code["ins"] == "A") & (code["mat"] == "A") & (code["cur"] == "TO1") & (code["sec"] == "A")
+                       & code["a"].isin(ISO2) & code["b"].isin(ISO2) & ch["v"].notna())
+                if sel.any():
+                    keep.append(pd.DataFrame({"a": code["a"][sel].map(ISO2), "b": code["b"][sel].map(ISO2),
+                                              "basis": code["basis"][sel], "q": ch["q"][sel],
+                                              "v": pd.to_numeric(ch["v"][sel], errors="coerce") * 1e6}))
+    df = pd.concat(keep, ignore_index=True).dropna()
+    df = df[df["a"] != df["b"]]
+    w = df.pivot_table(index=["a", "b", "q"], columns="basis", values="v", aggfunc="last").reset_index()
+    w["bank_claims_usd"] = w["U"].combine_first(w["F"]) if "U" in w else w["F"]
+    w["bank_claims_basis"] = np.where(w["U"].notna(), "ultimate", "immediate") if "U" in w else "immediate"
+    w["quarter"] = pd.PeriodIndex(w["q"].str.replace("-", ""), freq="Q").to_timestamp(how="end").normalize()
+    w["known_from"] = w["quarter"] + pd.offsets.MonthEnd(5)  # BIS publishes about 4-5 months after quarter end
+    return w[["a", "b", "quarter", "known_from", "bank_claims_usd", "bank_claims_basis"]]
+
+
+def bank_claims_year(q: pd.DataFrame) -> pd.DataFrame:
+    """Year-end (Q4) claims for the annual pair table."""
+    y = q[q["quarter"].dt.month == 12].copy()
+    y["year"] = y["quarter"].dt.year
+    return y[["a", "b", "year", "bank_claims_usd"]]

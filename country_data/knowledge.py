@@ -194,7 +194,7 @@ def build_atlas(root: Path, log=print) -> str:
                   "(COW MIDs to 2014), interstate armed conflict (UCDP to 2025), UN General Assembly ideal-point "
                   "distance (to 2025), diplomatic representation (to 2005), defence cooperation (1980-2010), bilateral "
                   "trade (CEPII Gravity to 2021; IMF monthly 1960 to the latest month), trade agreements, WTO/EU, portfolio "
-                  "and direct investment positions (IMF, 1997-2025); per "
+                  "and direct investment positions (IMF, 1997-2025), bank claims (BIS CBS, 1983-); per "
                   "state military capabilities (COW NMC v7, 1816-2022) and conflicts and deaths (UCDP, to 2025)."]
     lines += ["", "## How the data links",
               "- Series codes are <ISO3>.<GROUP>.<NAME> (IND.RATE.POLICY, USA.FIN.CREDIT_GAP, WLD.AIS.CHOKE.SUEZ_CANAL).",

@@ -280,7 +280,8 @@ TOOL_SPECS: list[dict] = [
                     "agreements, WTO/EU membership (CEPII Gravity 1948-2021, IMF annual sums after); monthly trade both "
                     "ways for the last 3 years with year-on-year change (IMF, to the latest month); portfolio holdings of "
                     "each other's securities (IMF PIP/CPIS 1997-2025) and direct investment positions (IMF DIP/CDIS "
-                    "2009-2024); plus each side's military capabilities "
+                    "2009-2024), and bank claims of each side's banks on the other (BIS consolidated banking statistics, "
+                    "year-end, from 1983); plus each side's military capabilities "
                     "(COW NMC v7: military spending, personnel, CINC; 1816-2022). Actors: the store's economies plus "
                     "RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Also returns tit-for-tat summaries: how often a "
                     "dispute year was followed by another, and how trade and UN-vote distance moved after disputes.",
@@ -594,6 +595,7 @@ class Tools:
             "exports_a_to_b_kusd": tr, "exports_b_to_a_kusd": trb, "trade_agreement": ab.get("fta_wto"),
             "a_portfolio_in_b_usd": ab.get("pi_total_usd"), "b_portfolio_in_a_usd": ba.get("pi_total_usd"),
             "a_direct_inv_in_b_usd": ab.get("di_usd"), "b_direct_inv_in_a_usd": ba.get("di_usd"),
+            "a_bank_claims_on_b_usd": ab.get("bank_claims_usd"), "b_bank_claims_on_a_usd": ba.get("bank_claims_usd"),
             "both_wto": (ab.get("wto_o") * ab.get("wto_d")) if "wto_o" in ab else None})
         monthly = None
         if (d / "dyad_month_trade.parquet").exists():
