@@ -359,7 +359,8 @@ def cmd_ml(args) -> int:
     log = lambda m: print(m, flush=True)
     if args.action == "canaries":
         return 0 if ml_models.canaries(args.data_dir, log=log) else 1
-    ml_models.run(args.data_dir, args.models, tuple(args.years) if args.years else None, args.threads, args.markets, log=log)
+    ml_models.run(args.data_dir, args.models, tuple(args.years) if args.years else None, args.threads, args.markets,
+                  log=log, resume=args.resume)
     return 0
 
 
@@ -426,6 +427,7 @@ def main(argv=None) -> int:
     ml.add_argument("--years", nargs=2, type=int, metavar=("FIRST", "LAST"))
     ml.add_argument("--markets", nargs="+")
     ml.add_argument("--threads", type=int, default=3)
+    ml.add_argument("--resume", help="run id to continue (keeps its finished test years)")
     mp = sub.add_parser("ml-panel")
     mp.add_argument("--country", nargs="+")
     ind = sub.add_parser("india")

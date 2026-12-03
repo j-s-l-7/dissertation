@@ -96,6 +96,10 @@ def load(root: Path, cfg: dict, markets: list[str] | None = None) -> pd.DataFram
     # tradable at formation: some traded volume in the last 63 trading days (stale placeholder prices have none)
     x["tradable"] = x["amihud_raw"].notna()
     x["iso3"] = x["iso3"].astype("category")
+    x["symbol"] = x["symbol"].astype("category")
+    x = x.drop(columns=["amihud_raw", "ret_1m_raw"])  # only needed for the flags above
+    for c in ("ret_next", "ret_eval", "y"):
+        x[c] = x[c].astype("float32")
     return x.reset_index(drop=True)
 
 
@@ -223,7 +227,7 @@ def fit_enet(tr, va, te, feats, trials, year):
 
 def fit_lgbm(tr, va, te, feats, trials, year, threads):
     import lightgbm as lgb
-    dtr = lgb.Dataset(tr[feats], tr["y_cs"], free_raw_data=False)
+    dtr = lgb.Dataset(tr[feats], tr["y_cs"], free_raw_data=True)
     dva = lgb.Dataset(va[feats], va["y_cs"], reference=dtr)
     best = None
     for leaves in (15, 63):
@@ -287,8 +291,15 @@ def _manifest(root, cfg, run_id, extra) -> dict:
             **extra}
 
 
+def _rss_gb() -> float:
+    import resource
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9  # bytes on macOS
+
+
 def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | None = None, threads: int = 3,
-        markets: list[str] | None = None, log=print) -> Path:
+        markets: list[str] | None = None, log=print, resume: str | None = None) -> Path:
+    """`resume`: a run id whose predictions.parquet already holds some test years; those years are kept and
+    skipped (the run's trials for them are already in trials.jsonl), the rest are fitted."""
     root = Path(root)
     cfg = prereg()
     models = models or MODELS
@@ -299,13 +310,23 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
     x = x[~x["iso3"].isin(held)]
     y0 = cfg["split"]["first_test_year"] if not years else years[0]
     y1 = cfg["lockbox"]["first_target_year"] - 1 if not years else years[1]
-    run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + hashlib.sha256(json.dumps([models, y0, y1, markets]).encode()).hexdigest()[:6]
+    run_id = resume or (time.strftime("%Y%m%d-%H%M%S") + "-"
+                        + hashlib.sha256(json.dumps([models, y0, y1, markets]).encode()).hexdigest()[:6])
     out = ml_dir(root) / "runs" / run_id
     out.mkdir(parents=True, exist_ok=True)
     trials = Trials(root, run_id)
+    parts, timing, done = [], {}, set()
+    if resume and (out / "predictions.parquet").exists():
+        prev = pd.read_parquet(out / "predictions.parquet")
+        prev = prev[[c for c in prev.columns if c in ("symbol", "month", "iso3", "ret_next", "ret_eval", "y", "y_cs",
+                                                     "illiquid", "tradable", *models)]]
+        done = set((prev["month"] + pd.offsets.MonthEnd(1)).dt.year.unique())
+        parts.append(prev)
+        log(f"resuming {run_id}: test years already done {sorted(done)}")
     log(f"run {run_id}: {len(x):,} rows, test years {y0}-{y1}, models {models}")
-    parts, timing = [], {}
     for year in range(y0, y1 + 1):
+        if year in done:
+            continue
         tr, va, te = x[x.target_year <= year - 2], x[x.target_year == year - 1], x[x.target_year == year]
         if len(tr) < 50_000 or len(va) < 5_000 or te.empty:
             log(f"{year}: skipped (train {len(tr):,}, validation {len(va):,})")
@@ -329,7 +350,8 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
             timing.setdefault(m, 0.0)
             timing[m] += time.time() - t
         parts.append(p)
-        log(f"{year}: train {len(tr):,} / validation {len(va):,} / test {len(te):,} rows; "
+        log(f"{time.strftime('%H:%M')} {year}: train {len(tr):,} / validation {len(va):,} / test {len(te):,} rows; "
+            f"peak memory {_rss_gb():.1f} GB; "
             + ", ".join(f"{m} IC {_rank_ic(p, m).mean():+.3f}" for m in models if m != "zero"))
         pd.concat(parts).to_parquet(out / "predictions.parquet", index=False)  # progress survives an interruption
     pred = pd.concat(parts, ignore_index=True)
