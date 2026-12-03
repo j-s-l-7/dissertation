@@ -288,6 +288,15 @@ TOOL_SPECS: list[dict] = [
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["a", "b"], "properties": {
          "a": _str, "b": _str, "start": {"type": "integer", "minimum": 1815, "maximum": 2100},
          "end": {"type": "integer", "minimum": 1815, "maximum": 2100}}}},
+    {"name": "market_regimes",
+     "description": "Stochastic and regime models of each country's benchmark index (local currency): GARCH(1,1) and "
+                    "GJR-GARCH with Student-t errors (persistence, half-life of volatility shocks, long-run and latest "
+                    "conditional volatility, leverage asymmetry), Hill tail index of daily returns (about 3 = fat "
+                    "tails), and a two-regime Markov-switching model of monthly returns (regime means and "
+                    "volatilities, expected durations, the filtered probability of the high-volatility regime by "
+                    "month). Parameters use each full sample; filtered probabilities use returns up to each month.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {
+         "countries": _strs, "history_months": {"type": "integer", "minimum": 0, "maximum": 600}}}},
     {"name": "earnings_release",
      "description": "Text of a US company's most recent earnings releases as filed with the SEC (8-K Item 2.02/12 "
                     "exhibits: press release, often CFO commentary or prepared remarks), with acceptance time and "
@@ -669,6 +678,28 @@ class Tools:
                         "(e.g. disputes after 2014, alliances after 2018, trade after 2021), not zero. Summaries are "
                         "descriptive conditional frequencies, not causal estimates. Sources and licences: "
                         "data/curated/dyads/SOURCES.csv."}
+
+    def market_regimes(self, countries: list[str] | None = None, history_months: int = 60):
+        d = self.root / "curated" / "regimes"
+        if not (d / "country_volatility.parquet").exists():
+            raise LookupError("regime models not built: python -m country_data regimes")
+        v = pd.read_parquet(d / "country_volatility.parquet")
+        prm = pd.read_parquet(d / "country_regime_params.parquet")
+        pr = pd.read_parquet(d / "country_regimes.parquet")
+        if countries:
+            cs = [c.upper() for c in countries]
+            v, prm, pr = v[v["iso3"].isin(cs)], prm[prm["iso3"].isin(cs)], pr[pr["iso3"].isin(cs)]
+        keep = ["iso3", "code", "first", "last", "ann_vol", "hill_tail_index", "garch_persistence", "garch_half_life_days",
+                "garch_longrun_vol_ann", "garch_latest_vol_ann", "gjr_gamma", "garch_nu"]
+        hist = {}
+        for iso3, g in pr.sort_values("month").groupby("iso3"):
+            g = g.tail(history_months) if history_months else g.iloc[0:0]
+            hist[iso3] = [[str(pd.Timestamp(m).date()), round(float(p), 3)] for m, p in zip(g["month"], g["p_high_vol"])]
+        latest = pr.sort_values("month").groupby("iso3").tail(1).set_index("iso3")["p_high_vol"].round(3).to_dict()
+        return {"volatility": v[[c for c in keep if c in v]].round(4).astype(object).where(v[[c for c in keep if c in v]].notna(), None).to_dict("records"),
+                "regimes": prm.round(3).to_dict("records"), "latest_p_high_vol": latest, "p_high_vol_history": hist,
+                "note": "Monthly means and volatilities in %; durations in months; GARCH on daily log returns. "
+                        "Parameters are fitted on each full sample (not point in time)."}
 
     def earnings_release(self, ticker: str, n: int = 1, max_chars: int = 12000):
         from .earnings_docs import latest

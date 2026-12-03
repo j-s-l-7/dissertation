@@ -360,6 +360,12 @@ def cmd_atlas(args) -> int:
     return 0
 
 
+def cmd_regimes(args) -> int:
+    from . import regimes
+    regimes.run(args.data_dir, log=lambda m: print(m, flush=True))
+    return 0
+
+
 def cmd_dyads(args) -> int:
     from . import dyads
     log = lambda m: print(m, flush=True)
@@ -435,6 +441,7 @@ def main(argv=None) -> int:
     sub.add_parser("fsds")
     sub.add_parser("esef")
     sub.add_parser("atlas")
+    sub.add_parser("regimes")
     dy = sub.add_parser("dyads")
     dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
@@ -469,7 +476,7 @@ def main(argv=None) -> int:
                 "fsds": cmd_fsds, "esef": cmd_esef,
                 "atlas": cmd_atlas, "india": cmd_india,
                 "ml-panel": cmd_ml_panel, "ml": cmd_ml,
-                "dyads": cmd_dyads}
+                "dyads": cmd_dyads, "regimes": cmd_regimes}
     return handlers[args.cmd](args) or 0
 
 

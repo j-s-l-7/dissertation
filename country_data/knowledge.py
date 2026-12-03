@@ -196,6 +196,13 @@ def build_atlas(root: Path, log=print) -> str:
                   "trade (CEPII Gravity to 2021; IMF monthly 1960 to the latest month), trade agreements, WTO/EU, portfolio "
                   "and direct investment positions (IMF, 1997-2025), bank claims (BIS CBS, 1983-); per "
                   "state military capabilities (COW NMC v7, 1816-2022) and conflicts and deaths (UCDP, to 2025)."]
+    rp = root / "curated" / "regimes" / "country_regimes.parquet"
+    if rp.exists():
+        pr = pd.read_parquet(rp).sort_values("month").groupby("iso3").tail(1)
+        hot = pr[pr["p_high_vol"] > 0.5]["iso3"].tolist()
+        lines += ["", "## Market regimes (tool market_regimes)",
+                  f"- GARCH/GJR volatility, tail index and two-regime Markov switching for {pr['iso3'].nunique()} "
+                  f"benchmark indices; now in the high-volatility regime: {', '.join(hot) if hot else 'none'}."]
     lines += ["", "## How the data links",
               "- Series codes are <ISO3>.<GROUP>.<NAME> (IND.RATE.POLICY, USA.FIN.CREDIT_GAP, WLD.AIS.CHOKE.SUEZ_CANAL).",
               "- Companies are Yahoo symbols (7203.T); delisted ones <ISO3>:<code>. A company's country links it to that "
