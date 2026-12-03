@@ -3,7 +3,8 @@
 #   - restarts the viewer API (port 8000) and the Next.js viewer (port 3000) if either stops answering
 #   - once a day after 06:00: country series refresh without Wikipedia/Wikidata jobs, scorecard, atlas, API reload
 #   - on Sundays after 07:00: company prices (Yahoo, one client), India from the latest Scraper lake snapshot,
-#     company stats, characteristics, US compounders, atlas
+#     company stats, characteristics, US compounders, TWSE margin days, country pairs (IMF trade monthly),
+#     new 13F quarters, atlas
 # Start (survives closing the terminal):  nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown
 # Stop:                                   pkill -f scripts/supervise.sh
 # Log: data/logs/supervisor.log
@@ -50,6 +51,9 @@ while true; do
     "$PY" -m country_data equity build >> "$W" 2>&1
     "$PY" -m country_data equity characteristics >> "$W" 2>&1
     "$PY" -m country_data compounders >> "$W" 2>&1
+    "$PY" -m country_data bulk twse_margin >> "$W" 2>&1 && "$PY" -m country_data exchange twse-margin >> "$W" 2>&1
+    "$PY" -m country_data dyads download >> "$W" 2>&1 && "$PY" -m country_data dyads build >> "$W" 2>&1
+    "$PY" -m country_data bulk sec_13f >> "$W" 2>&1 && "$PY" -m country_data exchange sec-13f >> "$W" 2>&1
     "$PY" -m country_data atlas >> "$W" 2>&1
     curl -s -m 10 -X POST http://127.0.0.1:8000/api/reload >/dev/null 2>&1
     log "weekly company refresh done"
