@@ -285,6 +285,9 @@ def cmd_exchange(args) -> int:
     elif args.source == "sec-8k":
         from . import sec
         sec.write_8k(args.data_dir, workers=args.workers, log=log)
+    elif args.source == "sec-13f":
+        from . import sec13f
+        sec13f.build(args.data_dir, log=log, workers=1)  # one worker: INFOTABLE files are large
     elif args.source == "twse-margin":
         from . import twse_margin
         twse_margin.build(args.data_dir, log=log)
@@ -439,7 +442,7 @@ def main(argv=None) -> int:
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
     x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted", "sec-8k", "insider",
-                                         "short", "earnings-docs", "twse-margin"])
+                                         "short", "earnings-docs", "twse-margin", "sec-13f"])
     x.add_argument("--since", help="earnings-docs: only filings on or after this date (YYYY-MM-DD)")
     x.add_argument("--limit", type=int, help="earnings-docs: stop after this many new filings")
     x.add_argument("--scope", choices=["universe", "all"], default="universe",

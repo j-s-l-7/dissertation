@@ -50,6 +50,11 @@ CONCEPTS = {
 }
 
 
+def local_setting(key: str) -> str | None:
+    """A value from config/local.toml (git-ignored), or None."""
+    return tomllib.loads(CONFIG.read_text()).get(key) if CONFIG.exists() else None
+
+
 def user_agent() -> str:
     contact = tomllib.loads(CONFIG.read_text()).get("sec_contact") if CONFIG.exists() else None
     if not contact:
