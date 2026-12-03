@@ -288,6 +288,11 @@ def cmd_exchange(args) -> int:
     elif args.source == "sec-13f":
         from . import sec13f
         sec13f.build(args.data_dir, log=log, workers=1)  # one worker: INFOTABLE files are large
+        try:  # let a running viewer API pick up the new holdings
+            import requests
+            requests.post("http://127.0.0.1:8000/api/reload", timeout=30)
+        except Exception:
+            pass
     elif args.source == "twse-margin":
         from . import twse_margin
         twse_margin.build(args.data_dir, log=log)

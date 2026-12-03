@@ -19,7 +19,9 @@ US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y", "r
              # Taiwan (TWSE margin trading): short balance / margin balance, 3-month change in margin balance
              "tw_short_to_margin", "tw_margin_chg_3m",
              # India (exchange shareholding pattern, Scraper lake): latest % held and 1-year change in points
-             "in_promoter_pct", "in_fii_pct", "in_dii_pct", "in_promoter_chg_1y", "in_fii_chg_1y", "in_holders_growth_1y")
+             "in_promoter_pct", "in_fii_pct", "in_dii_pct", "in_promoter_chg_1y", "in_fii_chg_1y", "in_holders_growth_1y",
+             # US 13F (latest quarter already public): number of institutional holders, breadth change
+             "inst_holders", "inst_breadth_chg")
 TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y", *CHARS, *US_EXTRAS)
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
@@ -96,6 +98,14 @@ def _extras(root: Path) -> pd.DataFrame:
         ids["company_id"] = ids["company_id"].astype(int)
         x = x.reset_index().merge(ids, on="company_id").drop(columns="company_id")
         out = out.merge(x, on="symbol", how="outer")
+    f13 = usa / "inst_13f_quarterly.parquet"
+    if f13.exists():
+        q = pd.read_parquet(f13, columns=["period", "known_from", "symbol", "n_holders", "breadth_chg"])
+        q = q[pd.to_datetime(q["known_from"]) <= pd.Timestamp.today()].dropna(subset=["symbol"])
+        q = q[q["period"] == q["period"].max()]
+        q = q.sort_values("n_holders").drop_duplicates("symbol", keep="last")  # share classes: the widest held
+        out = out.merge(q[["symbol", "n_holders", "breadth_chg"]].rename(
+            columns={"n_holders": "inst_holders", "breadth_chg": "inst_breadth_chg"}), on="symbol", how="outer")
     tw = d / "exchange" / "TWN" / "margin_stock_monthly.parquet"
     if tw.exists():
         m = pd.read_parquet(tw, columns=["symbol", "month", "margin_balance", "short_balance", "short_to_margin"])

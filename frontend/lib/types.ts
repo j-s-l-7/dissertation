@@ -84,6 +84,8 @@ export type Company = {
   amihud_3m: number | null;
   insider_net_6m: number | null;
   short_ratio_3m: number | null;
+  inst_holders?: number | null;
+  inst_breadth_chg?: number | null;
   tw_short_to_margin?: number | null;
   tw_margin_chg_3m?: number | null;
   in_promoter_pct?: number | null;

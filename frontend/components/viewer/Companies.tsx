@@ -81,6 +81,8 @@ const METRICS: [string, string, number][] = [
   ["rev_cagr_5y", "Revenue growth 5y, % a year (US, India)", 0.01],
   ["insider_net_6m", "Insider net buying, -1 to 1 (US)", 1],
   ["short_ratio_3m", "Short share of FINRA volume, % (US)", 0.01],
+  ["inst_holders", "Institutional holders, 13F (US)", 1],
+  ["inst_breadth_chg", "Change in 13F ownership breadth, pts (US)", 0.01],
   ["tw_short_to_margin", "Short-to-margin balance, % (Taiwan)", 0.01],
   ["tw_margin_chg_3m", "Margin balance change 3m, % (Taiwan)", 0.01],
   ["in_promoter_pct", "Promoter holding, % (India)", 0.01],
