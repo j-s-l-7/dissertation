@@ -185,6 +185,15 @@ def build_atlas(root: Path, log=print) -> str:
         b = b[b["horizon_years"] == 3].sort_values("mean_rank_corr", ascending=False)
         lines += ["", "## Scorecard rules that have related to next-3-year equity returns (rank correlation, adj. t)",
                   "- " + "; ".join(f"{r.rule} {r.mean_rank_corr:+.2f} ({_num(r.t_stat_nw, 1)})" for r in b.itertuples())]
+    dyp = root / "curated" / "dyads" / "dyad_year.parquet"
+    if dyp.exists():
+        dy = pd.read_parquet(dyp, columns=["a", "b", "year"])
+        lines += ["", "## Country pairs (history for empirical game theory; tool country_pair_history)",
+                  f"- {dy[['a', 'b']].drop_duplicates().shape[0] // 2} pairs among {dy['a'].nunique()} states, "
+                  f"{dy['year'].min()}-{dy['year'].max()}: alliances (ATOP to 2018, COW to 2012), militarised disputes "
+                  "(COW MIDs to 2014), UN General Assembly ideal-point distance (to 2025), diplomatic representation "
+                  "(to 2005), defence cooperation (1980-2010), bilateral trade, trade agreements, WTO/EU (CEPII Gravity "
+                  "to 2021); military capabilities per state (COW NMC v7, 1816-2022)."]
     lines += ["", "## How the data links",
               "- Series codes are <ISO3>.<GROUP>.<NAME> (IND.RATE.POLICY, USA.FIN.CREDIT_GAP, WLD.AIS.CHOKE.SUEZ_CANAL).",
               "- Companies are Yahoo symbols (7203.T); delisted ones <ISO3>:<code>. A company's country links it to that "
@@ -407,7 +416,8 @@ SCOPE_TEXT = {
     "region": "Scope: THE REGION. Compare with countries in the same UN region and sub-region: their cards, medians and "
               "market returns; say where this country stands.",
     "world": "Scope: THE WHOLE MULTI-COUNTRY STUDY. Place it among all economies in the store (ranks on each indicator) "
-             "and against global drivers (VIX, oil, gold, copper, geopolitical risk, world trade).",
+             "and against global drivers (VIX, oil, gold, copper, geopolitical risk, world trade); for relations "
+             "between countries use country_pair_history (alliances, disputes, UN votes, trade).",
 }
 
 

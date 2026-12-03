@@ -738,3 +738,18 @@ class WorldBankFallbackTest(unittest.TestCase):
              mock.patch.object(official, "_worldbank_country", return_value=full):
             s = official.fetch_worldbank("USA:MS.MIL.XPND.GD.ZS")
         self.assertEqual(len(s), 66)
+
+
+class DyadsTest(unittest.TestCase):
+    def test_pairs_map_cow_codes_and_both_orders(self):
+        from country_data.dyads import _pairs, _both_orders
+        df = pd.DataFrame({"c1": [2, 2, 999], "c2": [710, 2, 750], "year": [1950, 1950, 1950], "x": [1, 1, 1]})
+        p = _pairs(df, "c1", "c2")
+        self.assertEqual(p[["a", "b"]].values.tolist(), [["USA", "CHN"]])  # self-pairs and non-actors dropped
+        both = _both_orders(p[["a", "b", "year", "x"]])
+        self.assertEqual(sorted(map(tuple, both[["a", "b"]].values.tolist())), [("CHN", "USA"), ("USA", "CHN")])
+
+    def test_west_germany_maps_to_deu(self):
+        from country_data.dyads import COW_TO_ISO
+        self.assertEqual(COW_TO_ISO[260], "DEU")
+        self.assertEqual(COW_TO_ISO[255], "DEU")

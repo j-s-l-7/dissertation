@@ -19,6 +19,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+import numpy as np
 import pandas as pd
 
 MODEL = "claude-opus-5-5"
@@ -269,6 +270,19 @@ TOOL_SPECS: list[dict] = [
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
          "year": {"type": "integer", "minimum": 1995, "maximum": 2100}, "countries": _strs,
          "include_backtest": {"type": "boolean"}}}},
+    {"name": "country_pair_history",
+     "description": "Year-by-year record between two countries, for empirical game theory from history (who allied "
+                    "with, fought, voted with, traded with whom): alliances (ATOP 1815-2018, COW 1816-2012), "
+                    "militarised disputes (COW MIDs 1816-2014: onsets, highest hostility 1-5, fatality level), "
+                    "UN General Assembly ideal-point distance (1946-2025), diplomatic representation (1817-2005), "
+                    "defence cooperation agreements (1980-2010), trade flows a->b and b->a in thousand USD, trade "
+                    "agreements, WTO/EU membership (CEPII Gravity 1948-2021); plus each side's military capabilities "
+                    "(COW NMC v7: military spending, personnel, CINC; 1816-2022). Actors: the store's economies plus "
+                    "RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Also returns tit-for-tat summaries: how often a "
+                    "dispute year was followed by another, and how trade and UN-vote distance moved after disputes.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["a", "b"], "properties": {
+         "a": _str, "b": _str, "start": {"type": "integer", "minimum": 1815, "maximum": 2100},
+         "end": {"type": "integer", "minimum": 1815, "maximum": 2100}}}},
     {"name": "earnings_release",
      "description": "Text of a US company's most recent earnings releases as filed with the SEC (8-K Item 2.02/12 "
                     "exhibits: press release, often CFO commentary or prepared remarks), with acceptance time and "
@@ -549,6 +563,69 @@ class Tools:
         if include_backtest and (d / "scorecard_backtest.parquet").exists():
             out["backtest"] = pd.read_parquet(d / "scorecard_backtest.parquet").to_dict("records")
         return out
+
+    def country_pair_history(self, a: str, b: str, start: int | None = None, end: int | None = None):
+        d = self.root / "curated" / "dyads"
+        if not (d / "dyad_year.parquet").exists():
+            raise LookupError("country-pair data not built: python -m country_data dyads build")
+        a, b = a.upper(), b.upper()
+        dy = pd.read_parquet(d / "dyad_year.parquet")
+        ab = dy[(dy["a"] == a) & (dy["b"] == b)].set_index("year").sort_index()
+        ba = dy[(dy["a"] == b) & (dy["b"] == a)].set_index("year").sort_index()
+        if ab.empty:
+            raise LookupError(f"no records for {a}-{b}; actors: {sorted(set(dy['a']))}")
+        trade_cols = [c for c in ("tradeflow_baci", "tradeflow_imf_o", "tradeflow_comtrade_o") if c in ab]
+        tr = None
+        for c in trade_cols:
+            tr = ab[c] if tr is None else tr.fillna(ab[c])
+        trb = None
+        for c in trade_cols:
+            trb = ba[c] if trb is None else trb.fillna(ba[c])
+        t = pd.DataFrame({
+            "any_pact_atop": ab.get("atop_atopally"), "defence_pact_atop": ab.get("atop_defense"),
+            "defence_pact_cow": ab.get("cow_defense"), "mid_onsets": ab.get("mid_onsets"),
+            "mid_max_hostility": ab.get("mid_max_hostility"), "un_idealpoint_distance": ab.get("un_idealpoint_distance"),
+            "dipl_rep_b_in_a": ab.get("dipl_rep_b_in_a"), "dca_any": ab.get("dca_any"),
+            "exports_a_to_b_kusd": tr, "exports_b_to_a_kusd": trb, "trade_agreement": ab.get("fta_wto"),
+            "both_wto": (ab.get("wto_o") * ab.get("wto_d")) if "wto_o" in ab else None})
+        if start:
+            t = t[t.index >= start]
+        if end:
+            t = t[t.index <= end]
+        disp = t["mid_onsets"].fillna(0) > 0
+        nxt = disp.shift(-1)
+        trade = t["exports_a_to_b_kusd"].add(t["exports_b_to_a_kusd"], fill_value=0).where(
+            t[["exports_a_to_b_kusd", "exports_b_to_a_kusd"]].notna().any(axis=1))
+        dtrade = np.log(trade).diff().shift(-1)  # change into the next year
+        dun = t["un_idealpoint_distance"].diff().shift(-1)
+        summary = {
+            "dispute_years": int(disp.sum()),
+            "p_dispute_next_year_given_dispute": float(nxt[disp].mean()) if disp.any() else None,
+            "p_dispute_next_year_given_none": float(nxt[~disp].mean()) if (~disp).any() else None,
+            "mean_log_trade_change_after_dispute_year": float(dtrade[disp].mean()) if disp.any() and dtrade[disp].notna().any() else None,
+            "mean_log_trade_change_other_years": float(dtrade[~disp].mean()) if dtrade[~disp].notna().any() else None,
+            "mean_un_distance_change_after_dispute_year": float(dun[disp].mean()) if disp.any() and dun[disp].notna().any() else None,
+            "mean_un_distance_change_other_years": float(dun[~disp].mean()) if dun[~disp].notna().any() else None,
+            "years_with_any_atop_pact": int((t["any_pact_atop"] == 1).sum()), "first_year": int(t.index.min()), "last_year": int(t.index.max())}
+        caps = {}
+        if (d / "state_year.parquet").exists():
+            st = pd.read_parquet(d / "state_year.parquet")
+            for c in (a, b):
+                s_ = st[st["iso3"] == c].set_index("year")
+                if len(s_):
+                    caps[c] = _thin([[int(y), r.get("milex_thousand_usd_current"), r.get("mil_personnel_thousand"), r.get("cinc")]
+                                     for y, r in s_.iterrows()], 60)
+        rows = [[int(y), *[(None if pd.isna(v) else (round(float(v), 4) if isinstance(v, float) else v)) for v in r]]
+                for y, r in t.iterrows()]
+        return {"a": a, "b": b, "columns": ["year", *t.columns], "years": _thin(rows, 120), "summary": summary,
+                "capabilities_cols": ["year", "milex_thousand_usd_current", "personnel_thousand", "cinc"],
+                "capabilities": caps,
+                "note": "any_pact_atop counts any ATOP agreement (defence, offence, neutrality, non-aggression or "
+                        "consultation), so rivals can have one (e.g. India-Pakistan non-aggression accords). "
+                        "Hostility: 1 none, 2 threat, 3 display, 4 use of force, 5 war. Missing means not covered "
+                        "(e.g. disputes after 2014, alliances after 2018, trade after 2021), not zero. Summaries are "
+                        "descriptive conditional frequencies, not causal estimates. Sources and licences: "
+                        "data/curated/dyads/SOURCES.csv."}
 
     def earnings_release(self, ticker: str, n: int = 1, max_chars: int = 12000):
         from .earnings_docs import latest

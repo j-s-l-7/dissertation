@@ -288,7 +288,7 @@ def cmd_exchange(args) -> int:
     elif args.source == "earnings-docs":
         from . import earnings_docs
         earnings_docs.run(args.data_dir, since=args.since, limit=args.limit, worker=args.worker,
-                          workers=args.workers, log=log)
+                          workers=args.workers, log=log, scope=args.scope)
         if args.worker == 0:
             earnings_docs.index(args.data_dir)
     elif args.source == "short":
@@ -344,6 +344,13 @@ def cmd_esef(args) -> int:
 def cmd_atlas(args) -> int:
     from . import knowledge
     knowledge.build_atlas(args.data_dir, log=lambda m: print(m, flush=True))
+    return 0
+
+
+def cmd_dyads(args) -> int:
+    from . import dyads
+    log = lambda m: print(m, flush=True)
+    (dyads.download if args.action == "download" else dyads.build)(args.data_dir, log=log)
     return 0
 
 
@@ -411,6 +418,8 @@ def main(argv=None) -> int:
     sub.add_parser("fsds")
     sub.add_parser("esef")
     sub.add_parser("atlas")
+    dy = sub.add_parser("dyads")
+    dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
     ml.add_argument("action", choices=["canaries", "run"])
     ml.add_argument("--models", nargs="+", choices=["zero", "ols3", "enet", "lgbm", "mlp", "avg"])
@@ -428,6 +437,8 @@ def main(argv=None) -> int:
                                          "short", "earnings-docs"])
     x.add_argument("--since", help="earnings-docs: only filings on or after this date (YYYY-MM-DD)")
     x.add_argument("--limit", type=int, help="earnings-docs: stop after this many new filings")
+    x.add_argument("--scope", choices=["universe", "all"], default="universe",
+                   help="earnings-docs: today's listed companies, or every filer incl. delisted/merged")
     x.add_argument("--worker", type=int, default=0, help="earnings-docs: this worker's index (0..workers-1)")
     x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
     x.add_argument("--workers", type=int, default=3, help="baostock sessions / twse ranges / sec parse processes")
@@ -439,7 +450,8 @@ def main(argv=None) -> int:
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
                 "atlas": cmd_atlas, "india": cmd_india,
-                "ml-panel": cmd_ml_panel, "ml": cmd_ml}
+                "ml-panel": cmd_ml_panel, "ml": cmd_ml,
+                "dyads": cmd_dyads}
     return handlers[args.cmd](args) or 0
 
 

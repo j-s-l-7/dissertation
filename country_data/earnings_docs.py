@@ -86,28 +86,30 @@ def fetch_filing(cik: str, accession: str, headers: dict, session=None, throttle
     return {"cik": cik, "accession": accession, "exhibits": docs}
 
 
-def queue(root: Path, since: str | None = None) -> pd.DataFrame:
-    """Earnings 8-Ks of companies in the price universe: largest first, newest first (from `since` when given)."""
+def queue(root: Path, since: str | None = None, scope: str = "universe") -> pd.DataFrame:
+    """Earnings 8-Ks, newest year first and largest company first within a year (from `since` when given).
+    scope "universe": companies in today's price universe; "all": every filer, including companies that have since
+    delisted, merged or gone private (no ticker today), so the text history carries no survivorship bias."""
     d = equity_dir(root)
     ev = pd.read_parquet(d / "exchange" / "USA" / "sec_earnings_events.parquet")
     co = pd.read_parquet(d / "company.parquet", columns=["symbol", "iso3", "market_cap"])
     co = co[co["iso3"] == "USA"]
     ev["symbol"] = ev["ticker_now"].str.replace(".", "-", regex=False)
-    ev = ev.merge(co[["symbol", "market_cap"]], on="symbol")
+    ev = ev.merge(co[["symbol", "market_cap"]], on="symbol", how="inner" if scope == "universe" else "left")
     if since:
         ev = ev[ev["filed"] >= since]
     ev["year"] = ev["filed"].str[:4]
-    return ev.sort_values(["year", "market_cap", "filed"], ascending=[False, False, False])
+    return ev.sort_values(["year", "market_cap", "filed"], ascending=[False, False, False], na_position="last")
 
 
 def run(root: Path, since: str | None = None, limit: int | None = None, worker: int = 0, workers: int = 1,
-        log=print) -> dict:
+        log=print, scope: str = "universe") -> dict:
     """Worker `worker` of `workers` takes the filings whose accession hashes to it, and paces itself at
     TOTAL_RATE / workers requests a second, so all workers together stay under the SEC limit."""
     import zlib
     from .sec import user_agent
     h = {"User-Agent": user_agent()}
-    q = queue(root, since)
+    q = queue(root, since, scope)
     if workers > 1:
         q = q[q["accession"].map(lambda a: zlib.crc32(a.encode()) % workers) == worker]
     throttle = Throttle(TOTAL_RATE / workers)
