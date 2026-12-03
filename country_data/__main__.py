@@ -331,7 +331,9 @@ def cmd_scorecard(args) -> int:
 
 def cmd_compounders(args) -> int:
     from . import compounders
-    compounders.run(args.data_dir, log=lambda m: print(m, flush=True))
+    log = lambda m: print(m, flush=True)
+    compounders.run(args.data_dir, log=log)
+    compounders.run_india(args.data_dir, log=log)
     return 0
 
 

@@ -12,7 +12,8 @@ FACETS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "
 # latest monthly characteristics (characteristics_latest.parquet) shown in the screener
 CHARS = ("mom_12_1", "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", "amihud_3m", "spread_ar_12m",
          "spread_cs_12m", "zero_ret_3m")
-# US only: insider net purchase ratio over 6 months of filings, FINRA short share of volume over 3 months
+# US only: insider net purchase ratio over 6 months of filings, FINRA short share of volume over 3 months;
+# the compounder fields (roe_5y ... growth_vol_5y) cover the US (SEC) and India (Screener figures via the lake)
 US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y", "roe_min_5y", "rev_cagr_5y",
              "ni_cagr_5y", "growth_vol_5y",
              # Taiwan (TWSE margin trading): short balance / margin balance, 3-month change in margin balance
@@ -48,10 +49,15 @@ def _extras(root: Path) -> pd.DataFrame:
         tot = g["b"] + g["s"]
         g["insider_net_6m"] = (g["b"] - g["s"]) / tot.where(tot > 0)
         out = out.merge(g[["insider_net_6m", "insider_buys_6m"]].reset_index(), on="symbol", how="outer")
-    if (usa / "compounders_us.parquet").exists():
-        c = pd.read_parquet(usa / "compounders_us.parquet").dropna(subset=["symbol"])
+    parts = []
+    for path, tag in ((usa / "compounders_us.parquet", "US"), (d / "exchange" / "IND" / "compounders_in.parquet", "India")):
+        if path.exists():
+            x = pd.read_parquet(path).dropna(subset=["symbol"])
+            x["compounder"] = x["compounder"].map({True: f"Consistent compounder ({tag})", False: f"Not a compounder ({tag})"})
+            parts.append(x)
+    if parts:
+        c = pd.concat(parts, ignore_index=True)
         c = c.drop_duplicates("symbol", keep="last")
-        c["compounder"] = c["compounder"].map({True: "Consistent compounder (US)", False: "Not a compounder (US)"})
         c["roe_check"] = c["roe_flag"].map({"ok": "ROE reliable", "small or negative equity": "ROE flagged: small or negative equity"})
         out = out.merge(c[["symbol", "fy", "roe_5y", "roe_min_5y", "rev_cagr_5y", "ni_cagr_5y", "growth_vol_5y",
                            "compounder", "roe_check"]].rename(columns={"fy": "fund_fy"}), on="symbol", how="outer")

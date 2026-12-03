@@ -106,3 +106,57 @@ def run(root: Path, log=print) -> dict:
         f"universe; {n:,} pass the screen ({int(latest.loc[linked, 'compounder'].fillna(False).sum()):,} "
         f"of them listed in the universe)")
     return {"filers": len(latest), "compounders": n}
+
+
+
+def run_india(root: Path, log=print) -> dict:
+    """The same screen for Indian companies from the Scraper lake's annual statements (Screener figures, INR crore):
+    consolidated where filed, else standalone; revenue = Sales (Revenue for banks and NBFCs); net income = Net
+    Profit; equity = Equity Capital + Reserves. Hurdle: India's nominal GDP growth in rupees (World Bank current
+    US$ times the average INR per USD of each year). Fiscal year = calendar year of the March (or other) year end.
+    known_from = the lake's availability date of the latest annual figures used."""
+    from .viewdata import Data
+    root = Path(root)
+    ind = equity_dir(root) / "exchange" / "IND"
+    f = pd.read_parquet(ind / "lake_fundamentals.parquet",
+                        columns=["company_id", "basis", "period_type", "period_end", "value", "available_from", "name"])
+    f = f[(f["period_type"] == "A") & f["name"].isin(["Sales", "Revenue", "Net Profit", "Equity Capital", "Reserves",
+                                                     "Total Assets"])]
+    f["fy"] = pd.to_datetime(f["period_end"]).dt.year
+    # consolidated where the company files it for that year, else standalone
+    has_c = f[f["basis"] == "C"].groupby(["company_id", "fy"]).size().rename("hc")
+    f = f.join(has_c, on=["company_id", "fy"])
+    f = f[(f["basis"] == "C") | f["hc"].isna()]
+    w = f.pivot_table(index=["company_id", "fy"], columns="name", values="value", aggfunc="last")
+    avail = f.groupby(["company_id", "fy"])["available_from"].max().rename("filed")
+    w = w.join(avail).reset_index()
+    rev = w["Sales"] if "Sales" in w else pd.Series(np.nan, index=w.index)
+    if "Revenue" in w:
+        rev = rev.combine_first(w["Revenue"])
+    p = pd.DataFrame({"cik": w["company_id"], "fy": w["fy"], "revenue": rev, "net_income": w.get("Net Profit"),
+                      "equity": w.get("Equity Capital", 0).fillna(0) + w.get("Reserves", 0).fillna(0),
+                      "total_assets": w.get("Total Assets"), "filed": w["filed"]}).sort_values(["cik", "fy"])
+    p.loc[p["equity"] == 0, "equity"] = np.nan
+    data = Data(root)
+    g = data.series("IND.MAC.NGDP_USD").dropna() if "IND.MAC.NGDP_USD" in data.codes else pd.Series(dtype=float)
+    fx = data.per_usd("INR", "IND")
+    gy = pd.Series(g.to_numpy(), index=pd.DatetimeIndex(g.index).year)
+    if fx is not None and len(fx.dropna()):
+        fy = fx.dropna()
+        fy = fy.groupby(pd.DatetimeIndex(fy.index).year).mean()
+        gy = (gy * fy.reindex(gy.index)).dropna()
+    hist = metrics(p, gy)
+    ids = pd.read_parquet(equity_dir(root) / "india_companies.parquet", columns=["symbol", "company_id"]).dropna()
+    ids["company_id"] = ids["company_id"].astype(int)
+    hist["symbol"] = hist["cik"].map(ids.drop_duplicates("company_id").set_index("company_id")["symbol"])
+    cols = ["cik", "symbol", "fy", "known_from", "revenue", "net_income", "equity", "total_assets", "roe", "roe_5y",
+            "roe_min_5y", "roe_flag", "rev_cagr_5y", "ni_cagr_5y", "growth_vol_5y", "gdp_hurdle_5y", "compounder"]
+    hist = hist.rename(columns={"cik": "cik"})
+    hist[cols].to_parquet(ind / "compounders_in_history.parquet", index=False)
+    latest = hist.dropna(subset=["roe_5y"]).sort_values("fy").groupby("cik").tail(1)
+    latest = latest[latest["fy"] >= pd.Timestamp.today().year - 2]
+    latest[cols].to_parquet(ind / "compounders_in.parquet", index=False)
+    n = int(latest["compounder"].fillna(False).sum())
+    log(f"compounders (India): {len(latest):,} companies with five years of figures, {n:,} pass the screen; "
+        f"hurdle (nominal GDP in INR, 5y) {latest['gdp_hurdle_5y'].median():.1%}")
+    return {"companies": len(latest), "compounders": n}

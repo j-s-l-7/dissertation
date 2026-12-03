@@ -77,8 +77,8 @@ const METRICS: [string, string, number][] = [
   ["beta_36m", "Beta vs market (36m)", 1],
   ["spread_ar_12m", "Bid-ask spread est. (12m), %", 0.01],
   ["amihud_3m", "Amihud illiquidity (per USD m)", 1],
-  ["roe_5y", "ROE, 5-year mean, % (US)", 0.01],
-  ["rev_cagr_5y", "Revenue growth 5y, % a year (US)", 0.01],
+  ["roe_5y", "ROE, 5-year mean, % (US, India)", 0.01],
+  ["rev_cagr_5y", "Revenue growth 5y, % a year (US, India)", 0.01],
   ["insider_net_6m", "Insider net buying, -1 to 1 (US)", 1],
   ["short_ratio_3m", "Short share of FINRA volume, % (US)", 0.01],
   ["tw_short_to_margin", "Short-to-margin balance, % (Taiwan)", 0.01],
@@ -92,7 +92,7 @@ const SORTS: [string, string][] = [
   ["market_cap_usd", "Market cap"], ["ret_1y", "1-year return"], ["ret_5y", "5-year return"], ["ret_10y", "10-year return"],
   ["vol_1y", "Volatility"], ["max_drawdown", "Worst drawdown"], ["traded_value_3m_usd", "Traded value"],
   ["div_yield_ttm", "Dividend yield"], ["first_year", "History start"], ["mom_12_1", "Momentum 12-1"],
-  ["beta_36m", "Beta"], ["spread_ar_12m", "Spread estimate"], ["roe_5y", "ROE 5y (US)"], ["rev_cagr_5y", "Revenue growth 5y (US)"],
+  ["beta_36m", "Beta"], ["spread_ar_12m", "Spread estimate"], ["roe_5y", "ROE 5y (US, India)"], ["rev_cagr_5y", "Revenue growth 5y (US, India)"],
   ["name", "Name"], ["symbol", "Symbol"],
 ];
 const RANGES: [string, number | null][] = [["1Y", 1], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
