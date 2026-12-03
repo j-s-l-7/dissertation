@@ -269,7 +269,13 @@ def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", 
         j = None
         for attempt in range(4):  # the API sometimes answers a page with a non-JSON error: wait and retry
             try:
-                j = requests.get(url, headers={"User-Agent": "country-data-research-pipeline/0.1"}, timeout=120).json()
+                r = requests.get(url, headers={"User-Agent": "country-data-research-pipeline/0.1"}, timeout=120)
+                if r.status_code == 429:  # rate limited: wait as long as the server asks (default 15 minutes)
+                    wait = int(r.headers.get("Retry-After", "900") or 900)
+                    log(f"  index page {pages}: 429 Too Many Requests, waiting {wait}s")
+                    time.sleep(min(wait, 3600))
+                    continue
+                j = r.json()
                 break
             except Exception as e:  # noqa: BLE001
                 log(f"  index page {pages}: {type(e).__name__} (attempt {attempt + 1})")
@@ -286,7 +292,13 @@ def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", 
         time.sleep(0.5)
     import pandas as pd
     idx = pd.DataFrame(meta)
-    idx.to_parquet(d / "index.parquet", index=False)
+    old = d / "index.parquet"
+    prev = pd.read_parquet(old) if old.exists() else pd.DataFrame()
+    if url is not None or len(idx) < 0.9 * len(prev):  # the index fetch stopped early: keep the saved one
+        log(f"ESEF index fetch incomplete ({len(idx):,} vs {len(prev):,} saved); using the saved index")
+        idx = prev
+    else:
+        idx.to_parquet(old, index=False)
     log(f"ESEF index: {len(idx):,} filings, by country {idx['country'].value_counts().head(20).to_dict() if len(idx) else {}}")
     todo = idx[idx["country"].isin(countries) & idx["json_url"].notna()] if len(idx) else idx
     ok = 0
@@ -297,7 +309,7 @@ def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", 
         ok += _get(requests.compat.urljoin("https://filings.xbrl.org/", r.json_url), path,
                    {"User-Agent": "country-data-research-pipeline/0.1"}, log, quiet_missing=True)
         if not existed:
-            time.sleep(0.5)
+            time.sleep(2.0)  # filings.xbrl.org rate-limits (429 seen 2026-12-03)
     log(f"ESEF: {ok:,}/{len(todo):,} xBRL-JSON files")
     return ok
 
