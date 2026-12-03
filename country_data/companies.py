@@ -14,7 +14,9 @@ CHARS = ("mom_12_1", "mom_6_1", "beta_36m", "ivol_36m", "high52", "max_ret_1m", 
          "spread_cs_12m", "zero_ret_3m")
 # US only: insider net purchase ratio over 6 months of filings, FINRA short share of volume over 3 months
 US_EXTRAS = ("insider_net_6m", "insider_buys_6m", "short_ratio_3m", "roe_5y", "roe_min_5y", "rev_cagr_5y",
-             "ni_cagr_5y", "growth_vol_5y")
+             "ni_cagr_5y", "growth_vol_5y",
+             # Taiwan (TWSE margin trading): short balance / margin balance, 3-month change in margin balance
+             "tw_short_to_margin", "tw_margin_chg_3m")
 TRAILING = ("ret_1y", "ret_3y", "ret_5y", "ret_10y", *CHARS, *US_EXTRAS)
 # numeric screener fields (company_stats.parquet); range filters arrive as "field:min:max"
 METRICS = ("market_cap_usd", "ret_1y", "ret_3y", "ret_5y", "ret_10y", "ret_full_ann", "vol_1y", "vol_5y",
@@ -57,6 +59,16 @@ def _extras(root: Path) -> pd.DataFrame:
         g = f.groupby("symbol").agg(sv=("short_volume", "sum"), tv=("total_volume", "sum"))
         g["short_ratio_3m"] = g["sv"] / g["tv"].where(g["tv"] > 0)
         out = out.merge(g[["short_ratio_3m"]].reset_index(), on="symbol", how="outer")
+    tw = d / "exchange" / "TWN" / "margin_stock_monthly.parquet"
+    if tw.exists():
+        m = pd.read_parquet(tw, columns=["symbol", "month", "margin_balance", "short_balance", "short_to_margin"])
+        m = m.sort_values("month")
+        latest = m.groupby("symbol").tail(1).set_index("symbol")
+        recent = m[m["month"] >= m["month"].max() - pd.offsets.MonthEnd(3)].groupby("symbol")["margin_balance"]
+        latest["tw_margin_chg_3m"] = recent.last() / recent.first().where(recent.first() > 0) - 1
+        latest = latest[latest["month"] >= m["month"].max() - pd.offsets.MonthEnd(1)]  # still traded on margin
+        out = out.merge(latest[["short_to_margin", "tw_margin_chg_3m"]].rename(
+            columns={"short_to_margin": "tw_short_to_margin"}).reset_index(), on="symbol", how="outer")
     return out
 
 

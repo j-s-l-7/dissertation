@@ -81,6 +81,8 @@ const METRICS: [string, string, number][] = [
   ["rev_cagr_5y", "Revenue growth 5y, % a year (US)", 0.01],
   ["insider_net_6m", "Insider net buying, -1 to 1 (US)", 1],
   ["short_ratio_3m", "Short share of FINRA volume, % (US)", 0.01],
+  ["tw_short_to_margin", "Short-to-margin balance, % (Taiwan)", 0.01],
+  ["tw_margin_chg_3m", "Margin balance change 3m, % (Taiwan)", 0.01],
 ];
 const SORTS: [string, string][] = [
   ["market_cap_usd", "Market cap"], ["ret_1y", "1-year return"], ["ret_5y", "5-year return"], ["ret_10y", "10-year return"],
