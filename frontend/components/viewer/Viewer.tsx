@@ -9,6 +9,7 @@ import { companyAsSeries } from "./CompanyPicker";
 import Coverage from "./Coverage";
 import Markets from "./Markets";
 import Scorecard from "./Scorecard";
+import Models from "./Models";
 import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
 import QualityTable from "./QualityTable";
@@ -17,9 +18,9 @@ import ChatPanel from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
 
 // Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality.
-type Tab = "compare" | "screen" | "markets" | "scorecard" | "profile" | "coverage" | "quality";
+type Tab = "compare" | "screen" | "markets" | "scorecard" | "models" | "profile" | "coverage" | "quality";
 const TAB_LABEL: Record<Tab, string> = {
-  compare: "Compare", screen: "Screen companies", markets: "Markets", scorecard: "Country scorecard",
+  compare: "Compare", screen: "Screen companies", markets: "Markets", scorecard: "Country scorecard", models: "Models",
   profile: "Country profile", coverage: "Coverage", quality: "Data quality",
 };
 const DEFAULT_PICKS: Pick[] = [
@@ -152,6 +153,7 @@ export default function Viewer() {
         {tab === "screen" && <Companies key={country ?? "all"} meta={meta} country={country} onCompare={(c) => { addCompany(c); setTab("compare"); }} onAsk={ask} />}
         {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
         {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
+        {tab === "models" && <Models meta={meta} onAsk={ask} />}
         {tab === "coverage" && <Coverage meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
         {tab === "profile" && (
           <CountryProfile key={country ?? "none"} meta={meta} country={country} onAsk={ask}

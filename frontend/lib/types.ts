@@ -261,3 +261,31 @@ export type ScoreTotal = { iso3: string; total: number | null; rules_scored: num
 export type Scorecard = { year: number; years: number[]; as_of: string | null; rules: ScoreRule[]; cells: ScoreCell[]; totals: ScoreTotal[] };
 export type BacktestRow = { rule: string; horizon_years: number; dates: number; mean_rank_corr: number; t_stat: number | null;
   t_stat_nw: number | null; share_positive: number; top_minus_bottom_third_pct_pa: number | null };
+
+// ---- model runs and market regimes
+export type RunStatus = {
+  checked: string;
+  valid_models: string[];
+  invalid_models: string[];
+  invalid_metrics: string[];
+  summary: string;
+  superseded_by: string | null;
+};
+export type ModelRunInfo = { run_id: string; test_years: [number, number]; models: string[]; held_out: string[]; hours: number; status: RunStatus | null };
+export type Summ = { months: number; mean?: number; t_nw?: number; ann_mean?: number; sharpe?: number | null };
+export type ModelRun = {
+  run_id: string;
+  models: string[];
+  rows: { model: string; iso3: string; ic: number; t: number; months: number }[];
+  pooled: Record<string, { rank_ic?: Summ } & Record<string, unknown>>;
+  status: RunStatus | null;
+};
+export type RegimeRow = {
+  iso3: string; code: string; first: string; last: string;
+  hill_tail_index: number; ann_vol: number; garch_latest_vol_ann: number; garch_longrun_vol_ann: number;
+  garch_half_life_days: number; gjr_gamma: number;
+  months: number; mean_low: number; mean_high: number; vol_low: number; vol_high: number;
+  duration_low_months: number; duration_high_months: number; share_high: number;
+  p_high_latest: number; p_month: string;
+};
+export type Regimes = { rows: RegimeRow[]; history: Record<string, number[]>; history_end: Record<string, string> };

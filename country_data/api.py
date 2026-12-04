@@ -293,3 +293,72 @@ def scorecard(year: int | None = None):
 def scorecard_backtest():
     p = _scorecard_dir() / "scorecard_backtest.parquet"
     return JSONResponse(_clean({"rows": pd.read_parquet(p).to_dict("records") if p.exists() else []}))
+
+
+# ---------------------------------------------------------------- models and regimes (read-only views of saved runs)
+
+def _ml_runs_dir() -> Path:
+    return DATA_DIR / "curated" / "ml" / "runs"
+
+
+def _json(p: Path) -> dict:
+    import json
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+@app.get("/api/models/runs")
+def model_runs():
+    """Finished model-ladder runs, newest first, with their validity status."""
+    runs = []
+    for d in sorted(_ml_runs_dir().glob("*"), reverse=True):
+        man = _json(d / "manifest.json")
+        if not man or not (d / "metrics.json").exists():
+            continue
+        runs.append({"run_id": d.name, "test_years": man.get("test_years"), "models": man.get("models"),
+                     "held_out": man.get("held_out"), "hours": round((man.get("total_seconds") or 0) / 3600, 1),
+                     "status": _json(d / "status.json") or None})
+    return JSONResponse(_clean({"runs": runs}))
+
+
+@app.get("/api/models/run/{run_id}")
+def model_run(run_id: str):
+    """Per market and model: rank IC (primary metric) with Newey-West t and months; pooled rows; validity status.
+    Metrics the status file marks invalid are not sent."""
+    d = _ml_runs_dir() / run_id
+    if not run_id.replace("-", "").isalnum() or not (d / "metrics.json").exists():
+        raise HTTPException(404, "no such finished run")
+    met, status = _json(d / "metrics.json"), _json(d / "status.json")
+    bad_metrics = set(status.get("invalid_metrics", []))
+    models = [m for m in met if m != "zero"]
+    rows = []
+    for m in models:
+        for iso3, v in met[m]["markets"].items():
+            ic = v.get("rank_ic", {})
+            if ic.get("months"):
+                rows.append({"model": m, "iso3": iso3, "ic": ic.get("mean"), "t": ic.get("t_nw"), "months": ic["months"]})
+    pooled = {m: {k: v for k, v in met[m]["pooled"].items() if k not in bad_metrics} for m in models}
+    return JSONResponse(_clean({"run_id": run_id, "models": models, "rows": rows, "pooled": pooled,
+                                "manifest": _json(d / "manifest.json"), "status": status or None}))
+
+
+@app.get("/api/regimes")
+def regimes(months: int = Query(240, ge=12, le=1200)):
+    """Per benchmark index: GARCH/GJR volatility, tail index, two-regime Markov parameters, and the filtered
+    probability of the high-volatility regime (latest and the last `months` months)."""
+    d = DATA_DIR / "curated" / "regimes"
+    if not (d / "country_volatility.parquet").exists():
+        return {"rows": [], "history": {}}
+    v = pd.read_parquet(d / "country_volatility.parquet")
+    p = pd.read_parquet(d / "country_regime_params.parquet")
+    pr = pd.read_parquet(d / "country_regimes.parquet").sort_values(["iso3", "month"])
+    latest = pr.groupby("iso3").tail(1).set_index("iso3")
+    keep = ["iso3", "code", "first", "last", "hill_tail_index", "ann_vol", "garch_latest_vol_ann", "garch_longrun_vol_ann",
+            "garch_half_life_days", "gjr_gamma"]
+    rows = v[keep].merge(p.drop(columns=["code"]), on="iso3", how="left")
+    rows["p_high_latest"] = rows["iso3"].map(latest["p_high_vol"])
+    rows["p_month"] = rows["iso3"].map(latest["month"].astype(str).str[:7])
+    for c in ("first", "last"):
+        rows[c] = rows[c].astype(str)
+    hist = {k: g["p_high_vol"].round(3).tolist()[-months:] for k, g in pr.groupby("iso3")}
+    end = {k: str(g["month"].iat[-1])[:7] for k, g in pr.groupby("iso3")}
+    return JSONResponse(_clean({"rows": rows.to_dict("records"), "history": hist, "history_end": end}))
