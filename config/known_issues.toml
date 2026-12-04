@@ -9,8 +9,8 @@ period = "2000-2013"
 found = "2026-12-04"
 mechanism = "Yahoo's Tel Aviv files hold about 57,000 Friday rows before 2014, although the exchange did not trade on Fridays until 5 Jan 2026. 99.6% have zero volume and many sit on a different, ticker-specific price scale (TKUN-M about 4e-8 of its weekday price)."
 effect = "When a Friday row is a month's last row, the month-end close is wrong: a crash into the month and a spike out of it (up to +2.4e7). About 96% of Israel's extreme stock-months; 22% of pre-2014 months ending on a Friday are off by more than 10%."
-status = "open"
-fix = "Non-session Friday rows are dropped when prices are read, before month-ends, characteristics and charts are built."
+status = "fixed"
+fix = "Fixed 2026-12-04: non-session rows are dropped whenever prices are read (month-ends, characteristics, portfolios, the model panel, company charts, verification). Israel and Hong Kong rebuilt; Israeli months above +100% fell from 983 to 187, below -90% from 517 to 40, beyond 500% from 680 to 22. A weekday-by-year count of all markets found no other affected market except one Hong Kong Saturday."
 
 [[issue]]
 id = "isr-unit-flips"
