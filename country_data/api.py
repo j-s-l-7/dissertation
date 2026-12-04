@@ -307,12 +307,13 @@ def _json(p: Path) -> dict:
 
 
 @app.get("/api/models/runs")
-def model_runs():
-    """Finished model-ladder runs, newest first, with their validity status."""
+def model_runs(include_tests: bool = False):
+    """Finished full model-ladder runs (all markets), newest first, with their validity status. Smoke tests on a
+    few markets are left out unless `include_tests`."""
     runs = []
     for d in sorted(_ml_runs_dir().glob("*"), reverse=True):
         man = _json(d / "manifest.json")
-        if not man or not (d / "metrics.json").exists():
+        if not man or not (d / "metrics.json").exists() or (man.get("markets") != "all" and not include_tests):
             continue
         runs.append({"run_id": d.name, "test_years": man.get("test_years"), "models": man.get("models"),
                      "held_out": man.get("held_out"), "hours": round((man.get("total_seconds") or 0) / 3600, 1),
