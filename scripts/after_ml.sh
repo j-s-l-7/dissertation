@@ -6,6 +6,8 @@
 cd "${0:A:h:h}" || exit 1
 RUN="${1:-20261203-052331-13842f}"
 while [ ! -f "data/curated/ml/runs/$RUN/metrics.json" ] && pgrep -f "ml_run.sh|country_data ml run" >/dev/null; do sleep 300; done
+# metrics with the current evaluation code (net-of-cost figures, amendment 4)
+../venv/bin/python -W ignore -m country_data ml evaluate --resume "$RUN" >> data/logs/ml-ladder-full.log 2>&1
 echo "$(date '+%Y-%m-%d %H:%M') embeddings start" >> data/logs/embeddings.log
 ../dl-env/bin/python scripts/embed_earnings.py --model sentence-transformers/static-retrieval-mrl-en-v1 --dim 256 --threads 4 >> data/logs/embeddings.log 2>&1
 ../dl-env/bin/python scripts/embed_earnings.py --model sentence-transformers/all-MiniLM-L6-v2 --max-chunks 1 --threads 4 >> data/logs/embeddings.log 2>&1

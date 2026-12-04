@@ -101,13 +101,20 @@ def map_cusips(root: Path, cusips: list[str], log=print, api_key: str | None = N
     for i in range(0, len(todo), per_req):
         batch = todo[i:i + per_req]
         jobs = [{"idType": "ID_CUSIP", "idValue": c, "exchCode": "US"} for c in batch]
-        for attempt in range(5):
-            r = requests.post(FIGI_URL, headers=headers, data=json.dumps(jobs), timeout=60)
+        for attempt in range(60):  # rides out rate limits and network drops (e.g. the laptop sleeping)
+            try:
+                r = requests.post(FIGI_URL, headers=headers, data=json.dumps(jobs), timeout=60)
+            except requests.exceptions.RequestException as e:
+                log(f"OpenFIGI: {type(e).__name__}, retrying in 60s")
+                time.sleep(60)
+                continue
             if r.status_code == 429:
-                time.sleep(30 * (attempt + 1))
+                time.sleep(min(30 * (attempt + 1), 300))
                 continue
             r.raise_for_status()
             break
+        else:
+            raise RuntimeError("OpenFIGI unreachable after 60 attempts; progress is cached, rerun to continue")
         for c, res in zip(batch, r.json()):
             d = (res.get("data") or [None])[0]
             rows.append({"cusip": c, "ticker": d.get("ticker") if d else None, "name_figi": d.get("name") if d else None,
@@ -124,11 +131,16 @@ def map_cusips(root: Path, cusips: list[str], log=print, api_key: str | None = N
 
 def build(root: Path, log=print, workers: int = 2) -> dict:
     root = Path(root)
-    agg, fl, nm = parse(root, workers, log)
     out = equity_dir(root) / "exchange" / "USA"
-    agg.to_parquet(out / "inst_13f_by_cusip.parquet", index=False)
-    fl.to_parquet(out / "inst_13f_filers.parquet", index=False)
-    nm.to_parquet(out / "inst_13f_cusips.parquet", index=False)
+    saved = [out / f"inst_13f_{x}.parquet" for x in ("by_cusip", "filers", "cusips")]
+    newest_raw = max((f.stat().st_mtime for f in (root / "raw" / "sec_13f").glob("*.zip")), default=0)
+    if all(f.exists() for f in saved) and min(f.stat().st_mtime for f in saved) > newest_raw:
+        agg, fl, nm = (pd.read_parquet(f) for f in saved)  # no new quarters since the last parse: reuse it
+        log(f"13F: reusing the parsed aggregates ({len(agg):,} security-quarters)")
+    else:
+        agg, fl, nm = parse(root, workers, log)
+        for df, f in zip((agg, fl, nm), saved):
+            df.to_parquet(f, index=False)
     keep = agg.groupby("CUSIP")["n_holders"].max()
     cusips = sorted(keep[keep >= MIN_HOLDERS].index)
     log(f"13F: {agg['period'].nunique()} quarters, {agg['CUSIP'].nunique():,} CUSIPs, {len(cusips):,} held by >= {MIN_HOLDERS} managers")
