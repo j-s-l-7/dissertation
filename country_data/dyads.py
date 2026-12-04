@@ -297,6 +297,15 @@ def build(root: Path, log=print) -> dict:
         status["bis_cbs"] = f"skipped: {type(e).__name__}: {e}"[:300]
     log(f"bis_cbs: {status['bis_cbs']}")
     try:
+        lq = bank_positions_lbs(root, log)
+        lq.to_parquet(out / "dyad_quarter_bank_lbs.parquet", index=False)
+        dy = dy.merge(lbs_year(lq), on=["a", "b", "year"], how="left")
+        dy.to_parquet(out / "dyad_year.parquet", index=False)
+        status["bis_lbs"] = f"{len(lq):,} pair-quarters, {lq['quarter'].min():%Y-%m} to {lq['quarter'].max():%Y-%m}"
+    except Exception as e:
+        status["bis_lbs"] = f"skipped: {type(e).__name__}: {e}"[:300]
+    log(f"bis_lbs: {status['bis_lbs']}")
+    try:
         m = imts(root)
         m.to_parquet(out / "dyad_month_trade.parquet", index=False)
         status["imf_imts"] = f"{len(m):,} dyad-months, {m['month'].min():%Y-%m} to {m['month'].max():%Y-%m}" if len(m) else "none"
@@ -571,6 +580,52 @@ def bank_claims(root: Path, log=print) -> pd.DataFrame:
     w["quarter"] = pd.PeriodIndex(w["q"].str.replace("-", ""), freq="Q").to_timestamp(how="end").normalize()
     w["known_from"] = w["quarter"] + pd.offsets.MonthEnd(5)  # BIS publishes about 4-5 months after quarter end
     return w[["a", "b", "quarter", "known_from", "bank_claims_usd", "bank_claims_basis"]]
+
+
+def bank_positions_lbs(root: Path, log=print) -> pd.DataFrame:
+    """Cross-border positions of all banks located in country a vis-a-vis residents (all sectors) of country b, USD,
+    quarterly: total claims and total liabilities, all instruments and currencies. BIS locational banking statistics
+    by residence, from 1977. Complements the consolidated claims: LBS follows the bank's location (a London branch of
+    a US bank counts for the UK), CBS its nationality."""
+    path = Path(root) / "raw" / "bis" / "WS_LBS_D_PUB_csv_flat.zip"
+    cols = {"FREQ:Frequency": "f", "L_MEASURE:Measure": "m", "L_POSITION:Balance sheet position": "pos",
+            "L_INSTR:Type of instruments": "ins", "L_DENOM:Currency denomination": "den",
+            "L_CURR_TYPE:Currency type of reporting country": "ct", "L_PARENT_CTY:Parent country": "par",
+            "L_REP_BANK_TYPE:Type of reporting institutions": "bt", "L_REP_CTY:Reporting country": "a",
+            "L_CP_SECTOR:Counterparty sector": "sec", "L_CP_COUNTRY:Counterparty country": "b",
+            "L_POS_TYPE:Position type": "pt", "TIME_PERIOD:Time period or range": "q", "OBS_VALUE:Observation Value": "v"}
+    want = {"f": "Q", "m": "S", "ins": "A", "den": "TO1", "ct": "A", "par": "5J", "bt": "A", "sec": "A", "pt": "N"}
+    keep, n = [], 0
+    with zipfile.ZipFile(path) as z:
+        with z.open(z.namelist()[0]) as fh:
+            for ch in pd.read_csv(fh, usecols=list(cols), chunksize=2_000_000, dtype=str):
+                n += len(ch)
+                ch = ch.rename(columns=cols)
+                sel = ch["v"].notna()
+                for c, v in want.items():
+                    sel &= ch[c].str.startswith(v + ":")
+                if not sel.any():
+                    continue
+                x = ch[sel]
+                a, b = x["a"].str.split(":").str[0], x["b"].str.split(":").str[0]
+                ok = a.isin(ISO2) & b.isin(ISO2)
+                keep.append(pd.DataFrame({"a": a[ok].map(ISO2), "b": b[ok].map(ISO2), "pos": x["pos"][ok].str[0],
+                                          "q": x["q"][ok], "v": pd.to_numeric(x["v"][ok], errors="coerce") * 1e6}))
+                if n % 50_000_000 < 2_000_000:
+                    log(f"bis_lbs: {n:,} rows read")
+    df = pd.concat(keep, ignore_index=True).dropna()
+    df = df[df["a"] != df["b"]]
+    w = df.pivot_table(index=["a", "b", "q"], columns="pos", values="v", aggfunc="last").reset_index()
+    w = w.rename(columns={"C": "lbs_claims_usd", "L": "lbs_liabs_usd"})
+    w["quarter"] = pd.PeriodIndex(w["q"].str.replace("-", ""), freq="Q").to_timestamp(how="end").normalize()
+    w["known_from"] = w["quarter"] + pd.offsets.MonthEnd(4)  # LBS is published about 4 months after quarter end
+    return w[["a", "b", "quarter", "known_from", "lbs_claims_usd", "lbs_liabs_usd"]]
+
+
+def lbs_year(q: pd.DataFrame) -> pd.DataFrame:
+    y = q[q["quarter"].dt.month == 12].copy()
+    y["year"] = y["quarter"].dt.year
+    return y[["a", "b", "year", "lbs_claims_usd", "lbs_liabs_usd"]]
 
 
 def bank_claims_year(q: pd.DataFrame) -> pd.DataFrame:
