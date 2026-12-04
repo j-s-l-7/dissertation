@@ -39,6 +39,14 @@ def prereg() -> dict:
     return tomllib.loads(PREREG.read_text())
 
 
+def settings(cfg: dict) -> dict:
+    """Machine-readable settings from the dated amendments (`sets = {...}`), applied in date order."""
+    out = {}
+    for am in cfg.get("amendments", []):
+        out.update(am.get("sets", {}))
+    return out
+
+
 def features(cfg: dict) -> list[str]:
     f = cfg["features"]
     return f["stock"] + f["market"] + f["country"] + f["global"]
@@ -86,8 +94,17 @@ def load(root: Path, cfg: dict, markets: list[str] | None = None) -> pd.DataFram
     if not cfg["lockbox"]["unlock"]:
         x = x[x["target_year"] < cfg["lockbox"]["first_target_year"]]
     lo, hi = cfg["target"]["winsorise"]
-    g = x.groupby(["iso3", "month"])["ret_next"]
-    x["y"] = x["ret_next"].clip(g.transform(lambda s: s.quantile(lo)), g.transform(lambda s: s.quantile(hi)))
+    if settings(cfg).get("target_universe") == "screened_tradable":
+        # amendment 5: the target exists only where evaluation looks (traded in the last 63 days, Ince-Porter
+        # screened), so untradable placeholder prices and reversing spikes never reach a squared-error fit
+        base = x["ret_eval"].where(x["amihud_raw"].notna())
+        cap = settings(cfg).get("target_max_return")
+        if cap is not None:  # amendment 6: monthly returns above the cap are treated as data errors (Tobek 2019)
+            base = base.where(base <= cap)
+    else:
+        base = x["ret_next"]
+    g = base.groupby([x["iso3"], x["month"]])
+    x["y"] = base.clip(g.transform(lambda s: s.quantile(lo)), g.transform(lambda s: s.quantile(hi)))
     # training target: the cross-sectional part (winsorised return minus its market-month mean), so models learn which
     # stocks beat others rather than the market's month-to-month level; macro inputs can still act as conditioners
     x["y_cs"] = (x["y"] - x.groupby(["iso3", "month"])["y"].transform("mean")).astype("float32")
@@ -178,7 +195,7 @@ def _summ(monthly: pd.Series, annualise: bool) -> dict:
 
 
 def _r2(df: pd.DataFrame, pred: str, ret: str) -> float:
-    d = df[[pred, ret]].dropna()
+    d = df[[pred, ret]].dropna().astype("float64")  # float32 returns summed against float64 errors drift ~1e-8
     den = float((d[ret] ** 2).sum())
     return float(1 - ((d[ret] - d[pred]) ** 2).sum() / den) if den > 0 else float("nan")
 
@@ -363,11 +380,17 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
         done = set((prev["month"] + pd.offsets.MonthEnd(1)).dt.year.unique())
         parts.append(prev)
         log(f"resuming {run_id}: test years already done {sorted(done)}")
+    bound = settings(cfg).get("max_abs_target")
+    if bound is not None:
+        worst = x.groupby("iso3", observed=True)["y_cs"].apply(lambda s: s.abs().max()).sort_values(ascending=False)
+        if worst.iloc[0] > bound:
+            raise ValueError(f"training target beyond the registered bound {bound}: {worst.head(5).round(1).to_dict()}")
     log(f"run {run_id}: {len(x):,} rows, test years {y0}-{y1}, models {models}")
     for year in range(y0, y1 + 1):
         if year in done:
             continue
         tr, va, te = x[x.target_year <= year - 2], x[x.target_year == year - 1], x[x.target_year == year]
+        tr, va = tr[tr["y_cs"].notna()], va[va["y_cs"].notna()]  # rows without a target (amendment 5) are not fitted
         if len(tr) < 50_000 or len(va) < 5_000 or te.empty:
             log(f"{year}: skipped (train {len(tr):,}, validation {len(va):,})")
             continue
@@ -449,6 +472,13 @@ def canaries(root: Path, log=print) -> bool:
     # the stored portfolio drops stocks with (full-history, look-ahead) quality flags, so the match is close, not exact
     check("US momentum decile spread matches the stored portfolio", best[1] > 0.9,
           f"correlation {best[1]:.3f} with stored month shifted by {best[0]} (ours: formation month, winsorised returns)")
+    bound = settings(cfg).get("max_abs_target")
+    if bound is not None:
+        worst = x.groupby("iso3", observed=True)["y_cs"].apply(lambda s: s.abs().max()).sort_values(ascending=False)
+        check(f"training target within +/-{bound}", worst.iloc[0] <= bound,
+              "largest |y_cs| by market: " + ", ".join(f"{k} {v:.1f}" for k, v in worst.head(4).items()))
+        n_y = int(x["y_cs"].notna().sum())
+        log(f"info  rows with a training target: {n_y:,} of {len(x):,}")
     n_spk = int((x["ret_eval"].isna() & x["ret_next"].notna()).sum())
     log(f"info  Ince-Porter screen removed {n_spk:,} of {len(x):,} target returns from evaluation")
     log("canaries " + ("passed" if ok else "FAILED"))
