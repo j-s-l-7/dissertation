@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .equity import equity_dir, price_path
+from .equity import equity_dir, price_path, read_prices
 
 FACETS = ("iso3", "status", "exchange", "sector", "industry", "security_type", "listing_type", "size", "quality",
           "source", "compounder", "roe_check")
@@ -219,7 +219,7 @@ class Companies:
         path = price_path(self.root, row["iso3"], symbol)
         if not path.exists():
             return None
-        p = pd.read_parquet(path, columns=["date", "close", "adj_close", "volume"])
+        p = read_prices(self.root, row["iso3"], symbol, ["date", "close", "adj_close", "volume"])
         p["date"] = pd.to_datetime(p["date"]).astype("datetime64[ns]")
         unit = row["currency"]
         if data is not None and unit != "INR":

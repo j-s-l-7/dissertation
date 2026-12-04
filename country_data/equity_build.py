@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .equity import action_path, equity_dir, price_path
+from .equity import action_path, equity_dir, price_path, read_prices
 
 JUMP = 0.5            # a daily adjusted move above 50% is flagged
 ZERO_VOL_SHARE = 0.5  # more than half of the last 3 years with zero volume is flagged
@@ -173,7 +173,7 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
         if built.get(sym) == mtime:
             continue
         changed.add(sym)
-        prices = pd.read_parquet(path)
+        prices = read_prices(root, iso3, sym)
         if prices.empty:
             continue
         prices = trim_placeholder(prices)
@@ -273,7 +273,8 @@ def universe(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def build(root: Path, countries: list[str] | None = None, processes: int = 4, today: date | None = None,
-          log=print) -> dict:
+          log=print, force: bool = False) -> dict:
+    """`force`: recompute every symbol of the given countries (after a change in how prices are read)."""
     from .classify import usd_per_unit
     root, today = Path(root), today or date.today()
     d = equity_dir(root)
@@ -282,7 +283,7 @@ def build(root: Path, countries: list[str] | None = None, processes: int = 4, to
     old = pd.read_parquet(stats_path) if stats_path.exists() else pd.DataFrame(columns=["symbol", "iso3", "built_from_mtime"])
     rates, _ = usd_per_unit(root, today)
     countries = countries or sorted(u["iso3"].unique())
-    jobs = [(str(root), c, u[u["iso3"] == c][["symbol", "currency", "listed"]], old[old["iso3"] == c], rates, today)
+    jobs = [(str(root), c, u[u["iso3"] == c][["symbol", "currency", "listed"]], old.iloc[0:0] if force else old[old["iso3"] == c], rates, today)
             for c in countries]
     parts = []
     with ProcessPoolExecutor(max_workers=max(1, min(processes, os.cpu_count() or 1))) as ex:

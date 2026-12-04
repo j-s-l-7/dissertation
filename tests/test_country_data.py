@@ -753,3 +753,15 @@ class DyadsTest(unittest.TestCase):
         from country_data.dyads import COW_TO_ISO
         self.assertEqual(COW_TO_ISO[260], "DEU")
         self.assertEqual(COW_TO_ISO[255], "DEU")
+
+
+class TestNonSessionRows(unittest.TestCase):
+    def test_rules(self):
+        import pandas as pd
+        from country_data.equity import drop_non_sessions
+        d = pd.DataFrame({"date": ["2010-07-29", "2010-07-30", "2026-02-05", "2026-02-06", "2011-03-05", "2015-03-08"],
+                          "close": [1.0, 0.001, 1.0, 1.0, 1.0, 1.0]})  # Thu, Fri, Thu, Fri, Sat, Sun
+        isr = drop_non_sessions(d, "ISR")["date"].tolist()
+        self.assertEqual(isr, ["2010-07-29", "2026-02-05", "2026-02-06"])  # pre-2026 Friday and weekend rows go
+        self.assertEqual(drop_non_sessions(d, "USA")["date"].tolist(), d["date"].tolist()[:4])  # weekend rows go
+        self.assertEqual(len(drop_non_sessions(d, "ARE")), len(d))  # Sunday-Thursday markets untouched

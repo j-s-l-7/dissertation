@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .equity import action_path, equity_dir, price_path
+from .equity import action_path, equity_dir, price_path, read_prices
 
 SPLIT_RATIOS = (2, 3, 4, 5, 10)
 UNIT_RATIO = 100.0
@@ -136,7 +136,7 @@ def _market_prices(args) -> pd.DataFrame:
     for s in symbols:
         f = price_path(root, iso3, s)
         if f.exists():
-            frames[s] = pd.read_parquet(f)
+            frames[s] = read_prices(root, iso3, s)
     if not frames:
         return pd.DataFrame()
     week = trading_weekdays(pd.concat([x["date"] for x in frames.values()], ignore_index=True))
@@ -183,7 +183,7 @@ def _pairs(args) -> pd.DataFrame:
         f = price_path(root, iso3, sym)
         if not f.exists():
             return None
-        p = pd.read_parquet(f, columns=["date", "close"])
+        p = read_prices(root, iso3, sym, ["date", "close"])
         s = pd.Series(p["close"].to_numpy(dtype=float), index=pd.to_datetime(p["date"]).astype("datetime64[ns]"))
         if ccy == "USD":
             return s
@@ -374,7 +374,7 @@ def external_twn(root: Path, n_pairs: int = 200, seed: int = 7, log=print) -> pd
         f = price_path(root, "TWN", sym)
         if not f.exists():
             continue
-        p = pd.read_parquet(f, columns=["date", "close"])
+        p = read_prices(root, "TWN", sym, ["date", "close"])
         p["date"] = pd.to_datetime(p["date"]).astype("datetime64[ns]")
         p = p.sort_values("date")
         p["ret"] = p["close"].pct_change()

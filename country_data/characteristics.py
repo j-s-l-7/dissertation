@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .equity import equity_dir, price_path
+from .equity import equity_dir, price_path, read_prices
 
 CHAR_VERSION = 1
 COLUMNS = ["ret_1m", "mom_12_1", "mom_6_1", "vol_3m", "max_ret_1m", "skew_12m", "high52", "zero_ret_3m",
@@ -196,7 +196,7 @@ def _country(args) -> tuple[str, int]:
         path = price_path(root, iso3, sym)
         if not path.exists():
             continue
-        prices = pd.read_parquet(path)
+        prices = read_prices(root, iso3, sym)
         if prices.empty:
             continue
         per_usd = data.per_usd(ccy, iso3) if ccy != "USD" else None

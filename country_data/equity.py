@@ -69,6 +69,32 @@ def price_path(data_dir: Path, iso3: str, symbol: str) -> Path:
     return equity_dir(data_dir) / "prices" / iso3 / f"{_safe(symbol)}.parquet"
 
 
+# Rows Yahoo dates on days an exchange held no session are not trades (found 2026-12-04 with a weekday x year count
+# of every market's price files). Tel Aviv traded Sunday-Thursday until 4 Jan 2026, and its earlier Friday rows
+# (57,000 in 2000-2014, 99.6% zero volume, often on another price scale) corrupt month-end closes. Markets with a
+# Monday-Friday week lose weekend rows (one zero-volume Saturday in HKG). ARE and SAU, whose weeks were or are
+# Sunday-Thursday, are clean in Yahoo's data and left as they are.
+NON_SESSION_FRIDAYS_UNTIL = {"ISR": "2026-01-05"}
+OWN_WEEK = {"ARE", "SAU"}
+
+
+def drop_non_sessions(prices: pd.DataFrame, iso3: str) -> pd.DataFrame:
+    if iso3 in OWN_WEEK or prices.empty:
+        return prices
+    d = pd.to_datetime(prices["date"])
+    wd = d.dt.dayofweek
+    bad = wd >= 5
+    if iso3 in NON_SESSION_FRIDAYS_UNTIL:
+        bad |= (wd == 4) & (d < pd.Timestamp(NON_SESSION_FRIDAYS_UNTIL[iso3]))
+    return prices[~bad.to_numpy()].reset_index(drop=True) if bad.any() else prices
+
+
+def read_prices(data_dir: Path, iso3: str, symbol: str, columns: list[str] | None = None) -> pd.DataFrame:
+    """A stored daily price file without non-session rows. Use this, not read_parquet, wherever prices are read."""
+    cols = None if columns is None else list(dict.fromkeys(["date", *columns]))
+    return drop_non_sessions(pd.read_parquet(price_path(data_dir, iso3, symbol), columns=cols), iso3)
+
+
 def action_path(data_dir: Path, iso3: str, symbol: str) -> Path:
     return equity_dir(data_dir) / "actions" / iso3 / f"{_safe(symbol)}.parquet"
 

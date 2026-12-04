@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .equity import equity_dir, price_path
+from .equity import equity_dir, price_path, read_prices
 
 PRICE_COLS = ["symbol", "date", "open", "high", "low", "close", "adj_close", "volume", "available_from"]
 REAL_START = date(1994, 7, 1)
@@ -286,7 +286,7 @@ def build(root: Path, log=print) -> pd.DataFrame:
 
 
 def _yahoo_returns(root: Path, iso3: str, symbol: str, as_symbol: str) -> pd.DataFrame:
-    y = pd.read_parquet(price_path(root, iso3, symbol), columns=["date", "adj_close"]).sort_values("date")
+    y = read_prices(root, iso3, symbol, ["date", "adj_close"]).sort_values("date")
     return pd.DataFrame({"symbol": as_symbol, "date": pd.to_datetime(y["date"]).to_numpy(),
                          "ret": y["adj_close"].pct_change().to_numpy()}).dropna()
 
