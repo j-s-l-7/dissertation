@@ -289,3 +289,5 @@ export type RegimeRow = {
   p_high_latest: number; p_month: string;
 };
 export type Regimes = { rows: RegimeRow[]; history: Record<string, number[]>; history_end: Record<string, string> };
+
+export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open"; fix: string };

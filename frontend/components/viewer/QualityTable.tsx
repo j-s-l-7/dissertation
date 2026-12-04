@@ -5,6 +5,7 @@ import { seriesFlags } from "@/lib/facets";
 import { LAYER_LABELS, type Meta } from "@/lib/types";
 import type { Focus } from "@/lib/focus";
 import AskButton from "./AskButton";
+import KnownIssues from "./KnownIssues";
 
 type Key = "code" | "layer" | "source" | "n_obs" | "first_date" | "last_date" | "max_gap_days" | "non_positive";
 const COLS: [Key, string, boolean][] = [
@@ -34,6 +35,7 @@ export default function QualityTable({ meta, country, onAsk }: { meta: Meta; cou
 
   return (
     <section className="rounded-lg border border-line bg-surface p-4">
+      <KnownIssues country={country} />
       <div className="mb-3 flex flex-wrap items-center gap-3 text-[13px]">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by code, name, source or licence"
           className="w-80 rounded-md border border-line bg-surface px-2 py-1.5" />

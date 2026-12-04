@@ -362,3 +362,11 @@ def regimes(months: int = Query(240, ge=12, le=1200)):
     hist = {k: g["p_high_vol"].round(3).tolist()[-months:] for k, g in pr.groupby("iso3")}
     end = {k: str(g["month"].iat[-1])[:7] for k, g in pr.groupby("iso3")}
     return JSONResponse(_clean({"rows": rows.to_dict("records"), "history": hist, "history_end": end}))
+
+
+@app.get("/api/issues")
+def known_issues():
+    """Known data issues and what was done about them (config/known_issues.toml)."""
+    import tomllib
+    p = Path(__file__).resolve().parent.parent / "config" / "known_issues.toml"
+    return JSONResponse({"issues": tomllib.loads(p.read_text()).get("issue", []) if p.exists() else []})

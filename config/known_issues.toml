@@ -1,0 +1,73 @@
+# Known data issues found by checks, with what was done. Shown in the viewer's Data quality tab (/api/issues).
+# status: fixed | screened (kept out of models/aggregates by a rule) | open (needs a decision or a second source)
+# Evidence: reports/Israel stock price data errors.md (financial-agent) and its research notes.
+
+[[issue]]
+id = "isr-friday-rows"
+market = "ISR"
+period = "2000-2013"
+found = "2026-12-04"
+mechanism = "Yahoo's Tel Aviv files hold about 57,000 Friday rows before 2014, although the exchange did not trade on Fridays until 5 Jan 2026. 99.6% have zero volume and many sit on a different, ticker-specific price scale (TKUN-M about 4e-8 of its weekday price)."
+effect = "When a Friday row is a month's last row, the month-end close is wrong: a crash into the month and a spike out of it (up to +2.4e7). About 96% of Israel's extreme stock-months; 22% of pre-2014 months ending on a Friday are off by more than 10%."
+status = "open"
+fix = "Non-session Friday rows are dropped when prices are read, before month-ends, characteristics and charts are built."
+
+[[issue]]
+id = "isr-unit-flips"
+market = "ISR"
+period = "2011; 2024-2026"
+found = "2026-12-04"
+mechanism = "Agorot/shekel (ILA/ILS) 100x unit flips in Yahoo's weekday series, a behaviour yfinance documents: e.g. ESLT x98 for four weeks from 2011-03-14; 826 jumps near 100x in 141 tickers in 2024-2026, including 79 tickers on 2026-05-18 alone (the largest stocks did not move)."
+effect = "Wrong returns around each flip and wrong price levels after a permanent one; recent Israeli figures on the Screen and Markets tabs may be off for the affected tickers."
+status = "open"
+fix = "Needs a decision on which side of each flip is in the right units (a second price source or TASE Maya filings). Reverting flips are already kept out of model evaluation by the reversal screen."
+
+[[issue]]
+id = "isr-splices"
+market = "ISR"
+period = "2002-08-12; 2011-09-19"
+found = "2026-12-04"
+mechanism = "Same-day level shifts across many tickers: about 25 fall to 0.2-0.33 of their level on 2002-08-12, 9 fall to about 0.01 on 2011-09-19, with no corporate action recorded."
+effect = "One wrong monthly return per affected ticker at each date."
+status = "open"
+fix = "Mask by event date after checking a second source."
+
+[[issue]]
+id = "isr-dividends"
+market = "ISR"
+period = "various"
+found = "2026-12-04"
+mechanism = "216 of 6,232 Israeli dividend records exceed 100% of the share price (e.g. UPSL 1.65e8 against a price of 1.24e6)."
+effect = "Adjusted close becomes zero or negative for UPSL and ELRL (2,814 rows) and is distorted for 5 more tickers."
+status = "open"
+fix = "Treat dividends above 100% of the ex-date close as missing when adjusting."
+
+[[issue]]
+id = "gbr-2009-01-02"
+market = "GBR"
+period = "2009-01-02"
+found = "2026-12-04"
+mechanism = "23 UK tickers step permanently on 2009-01-02, mostly by about 10x or 5x (PNL.L by 100.7x), with volume on most: a vendor-side change on one day rather than a pence/pound switch."
+effect = "One wrong monthly return per ticker (Dec 2008 to Jan 2009)."
+status = "screened"
+fix = "Bounded at about +900% by winsorising; kept out of model training by the 2,000% cap. Source correction still open."
+
+[[issue]]
+id = "bra-nonreversing"
+market = "BRA"
+period = "various"
+found = "2026-12-04"
+mechanism = "A few tradable Brazilian stock-months with returns up to 1.1e8 that do not reverse (e.g. BRAP3 2000-07, +9,700x)."
+effect = "Reached the winsorised training target of the 3 Dec model run."
+status = "screened"
+fix = "Model amendments 5-6: the target uses tradable, screened returns and treats returns above +2,000% a month as errors."
+
+[[issue]]
+id = "model-run-20261203"
+market = "ALL"
+period = "model run 20261203-052331-13842f"
+found = "2026-12-04"
+mechanism = "The issues above reached the squared-error models' training target."
+effect = "Elastic net, LightGBM, neural net and average results of that run are not valid; OLS-3 (robust) stands."
+status = "screened"
+fix = "Corrected run under amendments 5-7; the Models tab marks the old run as partly invalid."
