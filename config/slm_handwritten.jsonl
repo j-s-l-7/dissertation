@@ -1,0 +1,70 @@
+{"question": "what's the latest on the policy rate in brazil? need the series code first", "gold": {"name": "search_series", "arguments": {"query": "policy rate", "country": "BRA"}}, "template": "handwritten"}
+{"question": "Look up any series on house prices in Australia.", "gold": {"name": "search_series", "arguments": {"query": "house prices", "country": "AUS"}}, "template": "handwritten"}
+{"question": "Find me series on the credit gap.", "gold": {"name": "search_series", "arguments": {"query": "credit gap"}}, "template": "handwritten"}
+{"question": "Search for GDP per capita series in Indonesia", "gold": {"name": "search_series", "arguments": {"query": "GDP per capita", "country": "IDN"}}, "template": "handwritten"}
+{"question": "Find the Dow Jones index series.", "gold": {"name": "search_series", "arguments": {"query": "Dow Jones"}}, "template": "handwritten"}
+{"question": "Military spending series for Israel?", "gold": {"name": "search_series", "arguments": {"query": "military spending", "country": "ISR"}}, "template": "handwritten"}
+{"question": "Plot USA.IDX.DJI since 2008.", "gold": {"name": "get_series", "arguments": {"code": "USA.IDX.DJI", "start": "2008-01-01"}}, "template": "handwritten"}
+{"question": "I want AUS.MAC.GGDEBT, annual, from 2000 to 2020.", "gold": {"name": "get_series", "arguments": {"code": "AUS.MAC.GGDEBT", "frequency": "annual", "start": "2000-01-01", "end": "2020-12-31"}}, "template": "handwritten"}
+{"question": "IND.DEF.MILEX_USD converted to INR", "gold": {"name": "get_series", "arguments": {"code": "IND.DEF.MILEX_USD", "inr": true}}, "template": "handwritten"}
+{"question": "Quarterly CHE.FIN.CREDIT_GDP.", "gold": {"name": "get_series", "arguments": {"code": "CHE.FIN.CREDIT_GDP", "frequency": "quarterly"}}, "template": "handwritten"}
+{"question": "Annual SAU.MAC.GDPPC from 1990", "gold": {"name": "get_series", "arguments": {"code": "SAU.MAC.GDPPC", "frequency": "annual", "start": "1990-01-01"}}, "template": "handwritten"}
+{"question": "Show the ten biggest Japanese companies.", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["JPN"]}, "sort": "market_cap_usd", "descending": true, "limit": 10}}, "template": "handwritten"}
+{"question": "Which Indian healthcare stocks rose more than 50% last year?", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["IND"], "sector": ["Healthcare"]}, "ranges": {"ret_1y": [0.5, null]}}}, "template": "handwritten"}
+{"question": "Any companies called 'Tata' in the database?", "gold": {"name": "screen_companies", "arguments": {"query": "Tata"}}, "template": "handwritten"}
+{"question": "Count Korean companies by size bucket.", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["KOR"]}, "count_by": "size"}}, "template": "handwritten"}
+{"question": "German utilities sorted by 1-year volatility, lowest first.", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["DEU"], "sector": ["Utilities"]}, "sort": "vol_1y", "descending": false}}, "template": "handwritten"}
+{"question": "List Swedish financial companies sorted by 5-year return", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["SWE"], "sector": ["Financial Services"]}, "sort": "ret_5y"}}, "template": "handwritten"}
+{"question": "Top 20 Chinese tech companies by market value", "gold": {"name": "screen_companies", "arguments": {"filters": {"iso3": ["CHN"], "sector": ["Technology"]}, "sort": "market_cap_usd", "descending": true, "limit": 20}}, "template": "handwritten"}
+{"question": "Tell me about 2318.HK.", "gold": {"name": "company_detail", "arguments": {"symbol": "2318.HK"}}, "template": "handwritten"}
+{"question": "What do we know about Takeda (4502.T)?", "gold": {"name": "company_detail", "arguments": {"symbol": "4502.T"}}, "template": "handwritten"}
+{"question": "Is TECOM.AE still listed? Show its record.", "gold": {"name": "company_detail", "arguments": {"symbol": "TECOM.AE"}}, "template": "handwritten"}
+{"question": "Hexagon's monthly price series please - HEXA-B.ST", "gold": {"name": "company_prices", "arguments": {"symbol": "HEXA-B.ST", "frequency": "monthly"}}, "template": "handwritten"}
+{"question": "Yearly returns for 2885.TW in INR since 2010", "gold": {"name": "company_prices", "arguments": {"symbol": "2885.TW", "frequency": "annual", "inr": true, "start": "2010-01-01"}}, "template": "handwritten"}
+{"question": "Show me SAMPO-SEK.ST's price history in rupees.", "gold": {"name": "company_prices", "arguments": {"symbol": "SAMPO-SEK.ST", "inr": true}}, "template": "handwritten"}
+{"question": "Give me MU's diluted EPS for the past 8 years.", "gold": {"name": "sec_financials", "arguments": {"ticker": "MU", "metrics": ["eps_diluted"], "years": 8}}, "template": "handwritten"}
+{"question": "Cash and long-term debt for CRM", "gold": {"name": "sec_financials", "arguments": {"ticker": "CRM", "metrics": ["cash", "long_term_debt"]}}, "template": "handwritten"}
+{"question": "Pull Walmart's financial statements (WMT).", "gold": {"name": "sec_financials", "arguments": {"ticker": "WMT"}}, "template": "handwritten"}
+{"question": "R&D spending at TMUS over 5 years", "gold": {"name": "sec_financials", "arguments": {"ticker": "TMUS", "metrics": ["rnd"], "years": 5}}, "template": "handwritten"}
+{"question": "How did Brazilian stocks do over the past 5 years, sector by sector?", "gold": {"name": "market_returns", "arguments": {"window": "5y", "countries": ["BRA"]}}, "template": "handwritten"}
+{"question": "Compare 10-year median returns in Japan, Korea and Taiwan in local currency.", "gold": {"name": "market_returns", "arguments": {"window": "10y", "stat": "median", "ccy": "local", "countries": ["JPN", "KOR", "TWN"]}}, "template": "handwritten"}
+{"question": "Energy sector returns over 3 years everywhere, equal weight.", "gold": {"name": "market_returns", "arguments": {"window": "3y", "stat": "ew", "sectors": ["Energy"]}}, "template": "handwritten"}
+{"question": "1-year sector returns in Ireland in INR", "gold": {"name": "market_returns", "arguments": {"window": "1y", "ccy": "inr", "countries": ["IRL"]}}, "template": "handwritten"}
+{"question": "Chart the Indian technology sector index.", "gold": {"name": "market_index", "arguments": {"iso3": "IND", "sector": "Technology"}}, "template": "handwritten"}
+{"question": "Whole-market index for Taiwan including delisted firms.", "gold": {"name": "market_index", "arguments": {"iso3": "TWN", "sector": "All sectors (incl. delisted)"}}, "template": "handwritten"}
+{"question": "Real estate index for Hong Kong, median based, in local currency.", "gold": {"name": "market_index", "arguments": {"iso3": "HKG", "sector": "Real Estate", "stat": "median", "ccy": "local"}}, "template": "handwritten"}
+{"question": "Healthcare index for Switzerland, equal weight", "gold": {"name": "market_index", "arguments": {"iso3": "CHE", "sector": "Healthcare", "stat": "ew"}}, "template": "handwritten"}
+{"question": "What's the 52-week-high ratio and max daily return history for 009150.KS?", "gold": {"name": "company_characteristics", "arguments": {"symbol": "009150.KS", "columns": ["high52", "max_ret_1m"]}}, "template": "handwritten"}
+{"question": "Characteristics for BRPT.JK between 2015 and 2020.", "gold": {"name": "company_characteristics", "arguments": {"symbol": "BRPT.JK", "start": "2015-01-01", "end": "2020-12-31"}}, "template": "handwritten"}
+{"question": "Show the characteristics of XYZ.AX.", "gold": {"name": "company_characteristics", "arguments": {"symbol": "XYZ.AX"}}, "template": "handwritten"}
+{"question": "When are PANW's earnings dates?", "gold": {"name": "us_company_events", "arguments": {"ticker": "PANW"}}, "template": "handwritten"}
+{"question": "Insider buying at HON over the last two years", "gold": {"name": "us_company_events", "arguments": {"ticker": "HON", "months": 24}}, "template": "handwritten"}
+{"question": "Short interest trend for C over 12 months", "gold": {"name": "us_company_events", "arguments": {"ticker": "C", "months": 12}}, "template": "handwritten"}
+{"question": "Is momentum profitable in China?", "gold": {"name": "signal_returns", "arguments": {"signal": "mom_12_1", "countries": ["CHN"]}}, "template": "handwritten"}
+{"question": "Reversal returns in India and Indonesia since 2005", "gold": {"name": "signal_returns", "arguments": {"signal": "rev", "countries": ["IND", "IDN"], "start": "2005-01-01"}}, "template": "handwritten"}
+{"question": "US momentum versus Ken French's UMD", "gold": {"name": "signal_returns", "arguments": {"signal": "mom_12_1", "countries": ["USA"]}}, "template": "handwritten"}
+{"question": "Does buying illiquid stocks pay in Vietnam?", "gold": {"name": "signal_returns", "arguments": {"signal": "amihud_3m", "countries": ["VNM"]}}, "template": "handwritten"}
+{"question": "Low-beta strategy in Germany and France", "gold": {"name": "signal_returns", "arguments": {"signal": "beta_36m", "countries": ["DEU", "FRA"]}}, "template": "handwritten"}
+{"question": "Scorecard for 2019 with the backtest.", "gold": {"name": "country_scorecard", "arguments": {"year": 2019, "include_backtest": true}}, "template": "handwritten"}
+{"question": "How did Italy rank on the scorecard in 2022?", "gold": {"name": "country_scorecard", "arguments": {"year": 2022, "countries": ["ITA"]}}, "template": "handwritten"}
+{"question": "Give me the scorecard for Brazil and South Africa, 2015", "gold": {"name": "country_scorecard", "arguments": {"year": 2015, "countries": ["BRA", "ZAF"]}}, "template": "handwritten"}
+{"question": "India vs Pakistan: wars, disputes and trade over time", "gold": {"name": "country_pair_history", "arguments": {"a": "IND", "b": "PAK"}}, "template": "handwritten"}
+{"question": "US-China relations since 1979", "gold": {"name": "country_pair_history", "arguments": {"a": "USA", "b": "CHN", "start": 1979}}, "template": "handwritten"}
+{"question": "Argentina and the UK between 1970 and 1990", "gold": {"name": "country_pair_history", "arguments": {"a": "ARG", "b": "GBR", "start": 1970, "end": 1990}}, "template": "handwritten"}
+{"question": "Russia-Ukraine record from 1991", "gold": {"name": "country_pair_history", "arguments": {"a": "RUS", "b": "UKR", "start": 1991}}, "template": "handwritten"}
+{"question": "Where does Turkey stand with Iran historically?", "gold": {"name": "country_pair_history", "arguments": {"a": "TUR", "b": "IRN"}}, "template": "handwritten"}
+{"question": "Is Israel's market in a high-volatility regime?", "gold": {"name": "market_regimes", "arguments": {"countries": ["ISR"]}}, "template": "handwritten"}
+{"question": "Tail indices and GARCH for every market", "gold": {"name": "market_regimes", "arguments": {}}, "template": "handwritten"}
+{"question": "Regime probabilities for Japan over the last 10 years", "gold": {"name": "market_regimes", "arguments": {"countries": ["JPN"], "history_months": 120}}, "template": "handwritten"}
+{"question": "Read me ADBE's latest results release.", "gold": {"name": "earnings_release", "arguments": {"ticker": "ADBE"}}, "template": "handwritten"}
+{"question": "The three most recent earnings press releases from MRVL", "gold": {"name": "earnings_release", "arguments": {"ticker": "MRVL", "n": 3}}, "template": "handwritten"}
+{"question": "What did HDB report last quarter?", "gold": {"name": "earnings_release", "arguments": {"ticker": "HDB"}}, "template": "handwritten"}
+{"question": "What's related to SGP.MAC.UNEMP?", "gold": {"name": "related_data", "arguments": {"kind": "series", "id": "SGP.MAC.UNEMP"}}, "template": "handwritten"}
+{"question": "Find peers of 2382.TW", "gold": {"name": "related_data", "arguments": {"kind": "company", "id": "2382.TW"}}, "template": "handwritten"}
+{"question": "How does Saudi Arabia compare with other countries?", "gold": {"name": "related_data", "arguments": {"kind": "country", "id": "SAU"}}, "template": "handwritten"}
+{"question": "Correlate FRA.MAC.TRADE with SAU.MAC.TRADE", "gold": {"name": "correlations", "arguments": {"items": ["FRA.MAC.TRADE", "SAU.MAC.TRADE"]}}, "template": "handwritten"}
+{"question": "Return correlation between JNJ.DE and ABBV.MX", "gold": {"name": "correlations", "arguments": {"items": ["EQ:JNJ.DE", "EQ:ABBV.MX"]}}, "template": "handwritten"}
+{"question": "Correlation of the levels of CHN.MAC.POP and VNM.MAC.OLDDEP", "gold": {"name": "correlations", "arguments": {"items": ["CHN.MAC.POP", "VNM.MAC.OLDDEP"], "transform": "level"}}, "template": "handwritten"}
+{"question": "Country card for the Netherlands", "gold": {"name": "country_card", "arguments": {"iso3": "NLD"}}, "template": "handwritten"}
+{"question": "Quick snapshot: Mexico", "gold": {"name": "country_card", "arguments": {"iso3": "MEX"}}, "template": "handwritten"}
+{"question": "How much of each market do you have prices for?", "gold": {"name": "data_coverage", "arguments": {}}, "template": "handwritten"}
