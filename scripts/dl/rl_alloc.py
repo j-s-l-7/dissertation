@@ -11,6 +11,7 @@ each, walk-forward by target year Y (train to Dec Y-2, select on Y-1, test on Y)
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,7 +28,10 @@ ROOT = Path(__file__).resolve().parents[2]
 D = ROOT / "data" / "curated" / "dl" / "country"
 TRIALS = ROOT / "data" / "curated" / "dl" / "trials.jsonl"
 COST = 0.001
-YEARS, SEEDS = range(2005, 2024), range(1, 11)
+SMOKE = os.environ.get("DL_SMOKE") == "1"  # one test year, one seed, short PPO, outputs to the scratchpad, no trials
+YEARS, SEEDS = (range(2010, 2011), range(1, 2)) if SMOKE else (range(2005, 2024), range(1, 11))
+PPO_STEPS = 2_000 if SMOKE else 20_000
+OUTD = Path("/private/tmp/claude-501/s/873854726663/scratchpad/dl_smoke") if SMOKE else D
 torch.set_num_threads(4)
 
 
@@ -132,7 +136,7 @@ def train_bandit(X, R, mask, tr, va, seed):
     return best_theta, best, ep + 1
 
 
-def train_ppo(X, R, mask, tr, seed, steps=20_000):
+def train_ppo(X, R, mask, tr, seed, steps=PPO_STEPS):
     import gymnasium as gym
     from stable_baselines3 import PPO
     N, F = X.shape[1], X.shape[2]
@@ -192,11 +196,11 @@ def main():
             act = train_ppo(X, R, mask, tr, seed)
             for i in np.where(te)[0]:
                 Wp[i] = act(i)
-            with TRIALS.open("a") as f:
+            with (open(os.devnull, "a") if SMOKE else TRIALS.open("a")) as f:
                 f.write(json.dumps({"piece": "allocation", "model": "bandit", "test_year": y, "seed": seed,
                                     "val_sharpe_monthly": vs, "epochs": eps}) + "\n")
                 f.write(json.dumps({"piece": "allocation", "model": "ppo", "test_year": y, "seed": seed,
-                                    "timesteps": 20_000}) + "\n")
+                                    "timesteps": PPO_STEPS}) + "\n")
         agents["bandit"][seed] = net_returns(Wb[test], R[test])
         agents["ppo"][seed] = net_returns(Wp[test], R[test])
         print(f"{time.strftime('%H:%M')} allocation seed {seed} done ({time.time() - t0:.0f}s)", flush=True)
@@ -215,8 +219,9 @@ def main():
     res["best_rule"] = best_rule
     out = pd.DataFrame({"month": np.array(months)[test], **{k: v for k, v in series.items()},
                         **{f"{a}_seed{s}": r for a, runs in agents.items() for s, r in runs.items()}})
-    out.to_parquet(D / "alloc_returns.parquet", index=False)
-    (D / "alloc_metrics.json").write_text(json.dumps(res, indent=1, default=float))
+    OUTD.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(OUTD / "alloc_returns.parquet", index=False)
+    (OUTD / "alloc_metrics.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps(res, indent=1, default=float))
 
 

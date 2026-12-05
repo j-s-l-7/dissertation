@@ -1,16 +1,23 @@
 #!/bin/zsh
-# Fetches the Qwen3 base weights (Apache-2.0, official Hugging Face repos) into data/models, resumable.
+# Fetches the Qwen3-0.6B base weights (Apache-2.0, official Hugging Face repo) into data/models, resumable. Each file is
+# fetched until its size equals the size the server reports, then a "COMPLETE <model>/<file>" line is logged
+# (scripts/dl/run_dl.sh waits for those lines). 1.7B is not fetched: at this connection's speed it would take days.
 cd "${0:A:h:h:h}" || exit 1
-for M in Qwen3-0.6B Qwen3-1.7B; do
-  D=data/models/$M; mkdir -p $D
-  if [ $M = Qwen3-0.6B ]; then FILES=(model.safetensors tokenizer.json config.json generation_config.json tokenizer_config.json vocab.json merges.txt LICENSE)
-  else FILES=(model-00001-of-00002.safetensors model-00002-of-00002.safetensors model.safetensors.index.json tokenizer.json config.json generation_config.json tokenizer_config.json vocab.json merges.txt LICENSE); fi
-  for F in $FILES; do
-    for i in 1 2 3 4 5 6 7 8; do
-      curl -sS -L --fail -C - --retry 5 --retry-delay 10 --connect-timeout 30 -o "$D/$F" "https://huggingface.co/Qwen/$M/resolve/main/$F" && break
-      echo "$(date +%H:%M) retry $i $M/$F"; sleep 20
-    done
-    echo "$(date +%H:%M) $M/$F $(stat -f %z "$D/$F") bytes"
+M=Qwen3-0.6B; D=data/models/$M; mkdir -p $D
+for F in tokenizer.json config.json generation_config.json tokenizer_config.json vocab.json merges.txt LICENSE model.safetensors; do
+  URL="https://huggingface.co/Qwen/$M/resolve/main/$F"
+  WANT=""
+  until [ -n "$WANT" ]; do
+    WANT=$(curl -sSI --connect-timeout 30 --max-time 120 "$URL" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-linked-size"{print $2}')
+    [ -z "$WANT" ] && WANT=$(curl -sSIL --connect-timeout 30 --max-time 120 "$URL" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-length"{v=$2} END{print v}')
+    [ -z "$WANT" ] && { echo "$(date +%H:%M) no size for $F yet"; sleep 60; }
   done
+  until [ -f "$D/$F" ] && [ "$(stat -f %z "$D/$F")" = "$WANT" ]; do
+    HAVE=$([ -f "$D/$F" ] && stat -f %z "$D/$F" || echo 0)
+    [ "$HAVE" -gt "$WANT" ] && rm -f "$D/$F"
+    curl -sS -L -C - --connect-timeout 30 --speed-limit 512 --speed-time 300 -o "$D/$F" "$URL" \
+      || { echo "$(date +%H:%M) $F: $(stat -f %z "$D/$F" 2>/dev/null || echo 0) of $WANT bytes, retrying"; sleep 30; }
+  done
+  echo "$(date +%H:%M) COMPLETE $M/$F $WANT bytes"
 done
-echo "$(date +%H:%M) all done"
+echo "$(date +%H:%M) COMPLETE $M all"

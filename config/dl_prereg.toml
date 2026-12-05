@@ -77,3 +77,8 @@ evaluation_sets = [
 conditions = ["base model, full tool schemas (native tools=), zero-shot", "base model, full schemas plus 3 examples", "base model, compact tool list", "adapter, compact tool list"]
 scoring = ["JSON validity", "tool name exact match", "required arguments exact", "optional arguments: must match where the question states them; extras allowed only if schema-valid", "schema validity against input_schema"]
 primary = "full-call match (tool name and arguments as scored above) on the hand-written set, adapter against the best base condition"
+
+[[amendments]]
+date = "2026-12-05"
+change = "Language model: Qwen3-1.7B is neither downloaded nor timed; Qwen3-0.6B is used without the registered size comparison. The 0.6B timing on 20 steps is still logged. Evaluation decodes greedily, one question at a time when the prompt prefix is long (the full-schema prefixes are about 5,500 tokens), so the cached keys and values stay under about 2 GB; this changes no output. The physics demo's L-BFGS stage is capped at 5,000 iterations to bound its run time."
+reason = "The laptop's connection ran at about 10-30 KB/s on 5 December, so the 4.1 GB 1.7B weights would take days. Registered before any language-model training or evaluation; no deep-learning result had been seen (the allocation rules' net Sharpe ratios were printed by a smoke test; they have no fitted parameters)."

@@ -172,7 +172,8 @@ def nets():
                 torch.manual_seed(seed)
                 net = cls()
                 opt = torch.optim.Adam(net.parameters(), lr=1e-3)
-                best, bad, best_state, ep = np.inf, 0, None, 0
+                best, bad, ep = np.inf, 0, 0
+                best_state = {k: v.clone() for k, v in net.state_dict().items()}  # kept if validation never improves
                 g = torch.Generator().manual_seed(seed)
                 for ep in range(30):
                     net.train()

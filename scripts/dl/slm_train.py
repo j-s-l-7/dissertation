@@ -260,9 +260,12 @@ def evaluate(model_name: str, adapter: str | None, conditions: list[str], log=pr
         LoRA.enabled = cond == "adapter"
         plen, kv = prefix_cache(model, tok, prefix_text(tok, cond, specs, shots))
         LoRA.enabled = cond == "adapter"
+        c = model.config
+        kv_bytes = c.num_hidden_layers * c.num_key_value_heads * getattr(c, "head_dim", c.hidden_size // c.num_attention_heads) * 2 * 4
+        gen_batch = max(1, min(8, int(2e9 // (plen * kv_bytes))))  # batch copies of the prefix cache under ~2 GB
         for name, rows in eval_sets().items():
             t0 = time.time()
-            outs = generate(model, tok, kv, plen, [r["question"] for r in rows])
+            outs = generate(model, tok, kv, plen, [r["question"] for r in rows], batch=gen_batch)
             scored = [score(r["gold"], parse_call(o), S) for r, o in zip(rows, outs)]
             agg = {k: sum(s[k] for s in scored) / len(scored) for k in scored[0]}
             res.setdefault(cond, {})[name] = {"n": len(rows), "prefix_tokens": plen, **agg,

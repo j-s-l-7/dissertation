@@ -20,12 +20,21 @@ import numpy as np
 import pandas as pd
 import torch
 
-torch.backends.mps.is_available = lambda: False  # before deepxde: it would pick the broken Metal device
+_mps_orig = torch.backends.mps.is_available
+
+
+def _no_mps() -> bool:  # before deepxde: it would pick the broken Metal device
+    return False
+
+
+_no_mps.__wrapped__ = getattr(_mps_orig, "__wrapped__", _mps_orig)  # torch._dynamo reads is_available.__wrapped__
+torch.backends.mps.is_available = _no_mps
 os.environ["DDE_BACKEND"] = "pytorch"
 import deepxde as dde  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "data" / "curated" / "dl" / "pinn"
+SMOKE = os.environ.get("DL_SMOKE") == "1"
+OUT = Path("/private/tmp/claude-501/s/873854726663/scratchpad/dl_smoke") if SMOKE else ROOT / "data" / "curated" / "dl" / "pinn"
 R_MIN, R_MAX, T_MAX = -0.02, 0.15, 10.0
 
 
@@ -70,7 +79,8 @@ def main():
     net.apply_output_transform(lambda x, y: 1 + x[:, 1:2] * y)  # P(0, r) = 1 exactly
     model = dde.Model(data, net)
     model.compile("adam", lr=1e-3)
-    model.train(iterations=15000, display_every=3000)
+    model.train(iterations=300 if SMOKE else 15000, display_every=3000)
+    dde.optimizers.config.set_LBFGS_options(maxiter=30 if SMOKE else 5000)  # bounded run time
     model.compile("L-BFGS")
     model.train()
     rr, tt = np.meshgrid(np.linspace(R_MIN, R_MAX, 101), np.linspace(0, T_MAX, 101))
