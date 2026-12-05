@@ -40,6 +40,7 @@ function Ladder({ meta }: { meta: Meta }) {
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<ModelRun | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [metric, setMetric] = useState<"ic" | "net">("ic");
 
   useEffect(() => {
     getModelRuns().then((r) => { setRuns(r.runs); setRunId((cur) => cur ?? r.runs[0]?.run_id ?? null); })
@@ -77,6 +78,9 @@ function Ladder({ meta }: { meta: Meta }) {
           </select>
         </label>
         {info && <span className="text-muted">test years {info.test_years[0]}–{info.test_years[1]} · {info.hours} h to fit · held out: {info.held_out.join(", ")}</span>}
+        {(run?.portfolios?.length ?? 0) > 0 && (
+          <Seg value={metric} onChange={setMetric} options={[["ic", "Rank IC"], ["net", "Long-short after costs"]]} />
+        )}
       </div>
 
       {run?.status && run.status.invalid_models.length > 0 && (
@@ -86,8 +90,21 @@ function Ladder({ meta }: { meta: Meta }) {
           {run.status.superseded_by && <p className="mt-1">Corrected run: <button className="underline" onClick={() => setRunId(run.status!.superseded_by)}>{run.status.superseded_by}</button></p>}
         </div>
       )}
+      {run?.status && run.status.invalid_models.length === 0 && run.status.summary && (
+        <details className="mb-3 rounded-md border border-line bg-surface-2 px-3 py-2 text-[12.5px] leading-snug">
+          <summary className="cursor-pointer font-semibold text-ink">
+            All models valid (checked {run.status.checked}){run.status.invalid_metrics.length > 0 && <span className="font-normal text-muted"> · {run.status.invalid_metrics.length} raw-return figures withheld</span>}
+          </summary>
+          <p className="mt-1 text-ink">{run.status.summary}</p>
+          {run.status.supersedes && <p className="mt-1">Replaces: <button className="underline" onClick={() => setRunId(run.status!.supersedes!)}>{run.status.supersedes}</button></p>}
+        </details>
+      )}
 
-      {run && (
+      {run && metric === "net" && (run.portfolios?.length ?? 0) > 0 && (
+        <Portfolios run={run} models={models.filter((m) => !invalid.has(m))} name={name} />
+      )}
+
+      {run && metric === "ic" && (
         <div className="overflow-auto">
           <table className="border-separate text-[12px]" style={{ borderSpacing: 2 }}>
             <thead>
@@ -145,6 +162,68 @@ function Ladder({ meta }: { meta: Meta }) {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+const pct = (v: number | null | undefined) => (v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
+
+/** Top-minus-bottom decile each month, net of trading costs: Sharpe ratio per market and model, with gross figures on hover. */
+function Portfolios({ run, models, name }: { run: ModelRun; models: string[]; name: Map<string, string> }) {
+  const at = useMemo(() => new Map((run.portfolios ?? []).map((p) => [`${p.iso3}|${p.model}`, p])), [run]);
+  const markets = useMemo(() => [...new Set((run.portfolios ?? []).filter((p) => p.iso3 !== "pooled" && p.net?.sharpe != null).map((p) => p.iso3))]
+    .sort((a, b) => (name.get(a) ?? a).localeCompare(name.get(b) ?? b)), [run, name]);
+  const cell = (iso3: string, m: string, strong = false) => {
+    const p = at.get(`${iso3}|${m}`);
+    const s = p?.net?.sharpe;
+    const tip = p ? [
+      `${iso3 === "pooled" ? "All markets" : name.get(iso3) ?? iso3} · ${MODEL_LABEL[m] ?? m}, ${p.net?.months ?? 0} months`,
+      `net of costs: ${pct(p.net?.ann_mean)} a year, Sharpe ${fx(p.net?.sharpe, 2)}, t ${fx(p.net?.t_nw, 1)}`,
+      `net, liquid stocks only: ${pct(p.net_ex_illiquid?.ann_mean)} a year, Sharpe ${fx(p.net_ex_illiquid?.sharpe, 2)}`,
+      `gross: ${pct(p.gross?.ann_mean)} a year, Sharpe ${fx(p.gross?.sharpe, 2)}`,
+      p.gross_capped ? `gross on raw returns capped at +2,000%: Sharpe ${fx(p.gross_capped.sharpe, 2)}` : "",
+    ].filter(Boolean).join("\n") : "no data";
+    return (
+      <td key={m} className="p-0">
+        <span className={`num block h-7 w-[92px] rounded-[4px] pt-1.5 text-center text-[11.5px] text-ink ${strong ? "font-semibold" : ""}`}
+          style={s != null ? { background: divColour(s, 1.5) } : { background: "var(--surface-2)" }} title={tip}>
+          {s != null ? fx(s, 2) : ""}
+        </span>
+      </td>
+    );
+  };
+  return (
+    <div className="overflow-auto">
+      <table className="border-separate text-[12px]" style={{ borderSpacing: 2 }}>
+        <thead>
+          <tr>
+            <th className="pr-2 text-left align-bottom font-semibold text-muted">Market</th>
+            {models.map((m) => <th key={m} className="w-[92px] px-1 align-bottom text-[11px] font-semibold leading-tight text-muted">{MODEL_LABEL[m] ?? m}</th>)}
+            <th className="px-1 align-bottom text-[11px] font-semibold text-muted">Months</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th className="pr-2 text-left font-semibold">All markets (equal weight)</th>
+            {models.map((m) => cell("pooled", m, true))}
+            <td />
+          </tr>
+          {markets.map((iso3) => (
+            <tr key={iso3}>
+              <th className="whitespace-nowrap pr-2 text-left font-normal">{name.get(iso3) ?? iso3}</th>
+              {models.map((m) => cell(iso3, m))}
+              <td className="num px-1 text-right text-muted">{at.get(`${iso3}|${models[0]}`)?.net?.months ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 max-w-3xl text-[11.5px] leading-snug text-muted">
+        Each month, buy the tenth of a market&apos;s stocks a model ranks highest and sell the tenth it ranks lowest, equal weight.
+        The cell is that strategy&apos;s annualised Sharpe ratio after trading costs: each stock replaced in a leg costs its estimated
+        bid-ask spread. Returns are winsorised within each market-month. Hover a cell for returns a year, the liquid-only version,
+        and the figure before costs. Markets with too few stocks for deciles (United Arab Emirates, Ireland) are left out.
+        {run.portfolio_note ? ` The capped raw-return figure is a robustness check that was not pre-registered.` : ""}
+      </p>
     </div>
   );
 }

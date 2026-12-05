@@ -270,6 +270,7 @@ export type RunStatus = {
   invalid_metrics: string[];
   summary: string;
   superseded_by: string | null;
+  supersedes?: string;
 };
 export type ModelRunInfo = { run_id: string; test_years: [number, number]; models: string[]; held_out: string[]; hours: number; status: RunStatus | null };
 export type Summ = { months: number; mean?: number; t_nw?: number; ann_mean?: number; sharpe?: number | null };
@@ -278,6 +279,9 @@ export type ModelRun = {
   models: string[];
   rows: { model: string; iso3: string; ic: number; t: number; months: number }[];
   pooled: Record<string, { rank_ic?: Summ } & Record<string, unknown>>;
+  /** Decile long-short per model and market ("pooled" = equal weight across markets), gross and net of costs. */
+  portfolios?: ({ model: string; iso3: string } & Partial<Record<"gross" | "net" | "net_ex_illiquid" | "gross_capped", Summ>>)[];
+  portfolio_note?: string | null;
   status: RunStatus | null;
 };
 export type RegimeRow = {

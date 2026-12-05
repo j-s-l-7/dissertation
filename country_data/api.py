@@ -338,7 +338,13 @@ def model_run(run_id: str):
             if ic.get("months"):
                 rows.append({"model": m, "iso3": iso3, "ic": ic.get("mean"), "t": ic.get("t_nw"), "months": ic["months"]})
     pooled = {m: {k: v for k, v in met[m]["pooled"].items() if k not in bad_metrics} for m in models}
+    # decile long-short by market, gross and net of trading costs (scripts/by_market_net.py), when computed
+    bm = _json(d / "by_market.json")
+    portfolios = [{"model": m, "iso3": iso3, **{k: v for k, v in s.items() if k not in bad_metrics}}
+                  for m, per in bm.get("models", {}).items() if m not in status.get("invalid_models", [])
+                  for iso3, s in per.items()]
     return JSONResponse(_clean({"run_id": run_id, "models": models, "rows": rows, "pooled": pooled,
+                                "portfolios": portfolios, "portfolio_note": bm.get("robustness_not_preregistered"),
                                 "manifest": _json(d / "manifest.json"), "status": status or None}))
 
 

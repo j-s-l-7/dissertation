@@ -93,7 +93,8 @@ def map_cusips(root: Path, cusips: list[str], log=print, api_key: str | None = N
     cache = cache_dir / "cusip_map.parquet"
     known = pd.read_parquet(cache) if cache.exists() else pd.DataFrame(columns=["cusip", "ticker", "name_figi",
                                                                                 "security_type", "exch", "figi"])
-    todo = [c for c in dict.fromkeys(cusips) if c not in set(known["cusip"])]
+    done = set(known["cusip"])  # built once: inside the comprehension it was rebuilt per CUSIP (minutes of CPU)
+    todo = [c for c in dict.fromkeys(cusips) if c not in done]
     log(f"OpenFIGI: {len(known):,} cached, {len(todo):,} to map")
     per_req, pause = (100, 0.25) if api_key else (10, 2.5)  # 25 requests a minute without a key
     headers = {"Content-Type": "application/json", **({"X-OPENFIGI-APIKEY": api_key} if api_key else {})}
@@ -108,7 +109,9 @@ def map_cusips(root: Path, cusips: list[str], log=print, api_key: str | None = N
                 log(f"OpenFIGI: {type(e).__name__}, retrying in 60s")
                 time.sleep(60)
                 continue
-            if r.status_code == 429:
+            if r.status_code == 429 or r.status_code >= 500:  # rate limit or a temporary server outage
+                if r.status_code >= 500:
+                    log(f"OpenFIGI: HTTP {r.status_code}, retrying")
                 time.sleep(min(30 * (attempt + 1), 300))
                 continue
             r.raise_for_status()
