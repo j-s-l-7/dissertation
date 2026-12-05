@@ -10,6 +10,8 @@ import Seg from "./Seg";
 type View = "ladder" | "regimes";
 const MODEL_LABEL: Record<string, string> = {
   ols3: "OLS-3 (robust)", enet: "Elastic net", lgbm: "LightGBM", mlp: "Neural net", avg: "Average of 3",
+  lgbm_huber: "LightGBM, Huber loss", enet_stock: "Elastic net, stock inputs", lgbm_stock: "LightGBM, stock inputs",
+  rank_avg3: "Rank average of 3", rank_avg4: "Rank average of 4",
 };
 const fx = (v: number | null | undefined, d = 3) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(d));
 const signed = (v: number | null | undefined, d = 3) => (v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}`);
@@ -43,7 +45,8 @@ function Ladder({ meta }: { meta: Meta }) {
   const [metric, setMetric] = useState<"ic" | "net">("ic");
 
   useEffect(() => {
-    getModelRuns().then((r) => { setRuns(r.runs); setRunId((cur) => cur ?? r.runs[0]?.run_id ?? null); })
+    // open the newest full ladder run (follow-up runs hold only variants, without OLS-3 to compare against)
+    getModelRuns().then((r) => { setRuns(r.runs); setRunId((cur) => cur ?? (r.runs.find((x) => x.models.includes("ols3")) ?? r.runs[0])?.run_id ?? null); })
       .catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
