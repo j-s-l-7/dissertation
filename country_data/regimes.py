@@ -82,6 +82,7 @@ def markov(rm: pd.Series) -> tuple[dict, pd.Series]:
 
 
 def run(root: Path, log=print) -> dict:
+    from .equity import drop_non_sessions
     from .knowledge import bench_code
     from .viewdata import Data
     root = Path(root)
@@ -100,6 +101,8 @@ def run(root: Path, log=print) -> dict:
         s = pd.Series(s).dropna()
         s.index = pd.DatetimeIndex(s.index)
         s = s[s > 0]
+        f = drop_non_sessions(pd.DataFrame({"date": s.index, "v": s.to_numpy()}), iso3)  # e.g. Tel Aviv Fridays
+        s = pd.Series(f["v"].to_numpy(), index=pd.DatetimeIndex(f["date"]))
         r = (np.log(s).diff().dropna() * 100)
         r = r[r.abs() < 50]  # obvious data errors (a 50% one-day index move)
         if len(r) < 750:
