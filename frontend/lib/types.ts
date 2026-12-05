@@ -294,4 +294,27 @@ export type RegimeRow = {
 };
 export type Regimes = { rows: RegimeRow[]; history: Record<string, number[]>; history_end: Record<string, string> };
 
+// ---- exploratory deep-learning tier (config/dl_prereg.toml)
+export type DlLoss = { qlike: number; mse_log: number; dm_t_vs_har?: number };
+export type DlSequence = {
+  markets: Record<string, { days: number } & Record<"har" | "garch" | "lstm" | "dlinear", DlLoss>>;
+  pooled: Record<string, { qlike: number; mse_log: number; markets_beating_har_dm_p05?: string }>;
+};
+export type DlGraph = {
+  months: number;
+  models: Record<string, { rank_ic: number; t_nw: number; seed_ic_min: number | null; seed_ic_max: number | null }>;
+  decision: { gcn_minus_mlp: { mean: number; t_nw: number }; gcn_minus_gcn_shuffled: { mean: number; t_nw: number }; gcn_shows_value: boolean };
+};
+export type DlAllocation = {
+  months: number; best_rule: string;
+  rules: Record<string, { sharpe: number; ann_return: number }>;
+  agents: Record<string, { sharpe_by_seed: Record<string, number>; median_seed_sharpe: number; deflated: { dsr: number; n_trials: number }; beats_rules: boolean }>;
+};
+export type DlPhysics = { k: number; theta: number; sigma: number; max_abs_price_error: number; mean_abs_yield_error_bp: number; max_abs_yield_error_bp: number };
+export type DlEvalCell = { n: number; prefix_tokens: number; json_valid: number; name: number; required: number; stated_optional: number; schema_valid: number; full: number };
+export type DeepLearning = {
+  sequence: DlSequence | null; graph: DlGraph | null; allocation: DlAllocation | null; physics: DlPhysics | null;
+  language_model: { eval: Record<string, Record<string, DlEvalCell>> | null; train: { seconds_per_step?: number; steps?: number; examples?: number } | null };
+};
+
 export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open"; fix: string };

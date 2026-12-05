@@ -1,4 +1,4 @@
-import type { BacktestRow, KnownIssue, ModelRun, ModelRunInfo, Regimes, Scorecard, ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
+import type { BacktestRow, DeepLearning, KnownIssue, ModelRun, ModelRunInfo, Regimes, Scorecard, ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -93,4 +93,5 @@ export const getScorecardBacktest = () => api<{ rows: BacktestRow[] }>("/scoreca
 export const getModelRuns = () => api<{ runs: ModelRunInfo[] }>("/models/runs");
 export const getModelRun = (id: string) => api<ModelRun>(`/models/run/${encodeURIComponent(id)}`);
 export const getRegimes = (months = 240) => api<Regimes>(`/regimes?months=${months}`);
+export const getDeepLearning = () => api<DeepLearning>("/dl");
 export const getIssues = () => api<{ issues: KnownIssue[] }>("/issues");

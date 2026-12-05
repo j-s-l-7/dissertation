@@ -5,9 +5,10 @@ import { getModelRun, getModelRuns, getRegimes } from "@/lib/api";
 import type { Meta, ModelRun, ModelRunInfo, Regimes } from "@/lib/types";
 import type { Focus } from "@/lib/focus";
 import AskButton from "./AskButton";
+import DeepLearning from "./DeepLearning";
 import Seg from "./Seg";
 
-type View = "ladder" | "regimes";
+type View = "ladder" | "regimes" | "dl";
 const MODEL_LABEL: Record<string, string> = {
   ols3: "OLS-3 (robust)", enet: "Elastic net", lgbm: "LightGBM", mlp: "Neural net", avg: "Average of 3",
   lgbm_huber: "LightGBM, Huber loss", enet_stock: "Elastic net, stock inputs", lgbm_stock: "LightGBM, stock inputs",
@@ -30,9 +31,9 @@ export default function Models({ meta, onAsk }: { meta: Meta; onAsk?: (f: Focus)
   return (
     <section className="min-w-0 rounded-lg border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Seg value={view} onChange={setView} options={[["ladder", "Stock-return models"], ["regimes", "Market regimes"]]} />
+        <Seg value={view} onChange={setView} options={[["ladder", "Stock-return models"], ["regimes", "Market regimes"], ["dl", "Deep learning (exploratory)"]]} />
       </div>
-      {view === "ladder" ? <Ladder meta={meta} /> : <RegimeTable meta={meta} onAsk={onAsk} />}
+      {view === "ladder" ? <Ladder meta={meta} /> : view === "regimes" ? <RegimeTable meta={meta} onAsk={onAsk} /> : <DeepLearning meta={meta} />}
     </section>
   );
 }

@@ -348,6 +348,21 @@ def model_run(run_id: str):
                                 "manifest": _json(d / "manifest.json"), "status": status or None}))
 
 
+@app.get("/api/dl")
+def deep_learning():
+    """Exploratory deep-learning tier and tool-call fine-tune (config/dl_prereg.toml): each piece's metrics once its
+    step has finished, else null."""
+    d = DATA_DIR / "curated" / "dl"
+    slm = d / "slm" / "Qwen3-0.6B"
+    return JSONResponse(_clean({
+        "sequence": _json(d / "seq" / "metrics.json") or None,
+        "graph": _json(d / "country" / "graph_metrics.json") or None,
+        "allocation": _json(d / "country" / "alloc_metrics.json") or None,
+        "physics": _json(d / "pinn" / "vasicek.json") or None,
+        "language_model": {"eval": _json(slm / "eval.json") or None, "train": {k: v for k, v in (_json(slm / "train.json") or {}).items() if k != "losses"} or None},
+    }))
+
+
 @app.get("/api/regimes")
 def regimes(months: int = Query(240, ge=12, le=1200)):
     """Per benchmark index: GARCH/GJR volatility, tail index, two-regime Markov parameters, and the filtered
