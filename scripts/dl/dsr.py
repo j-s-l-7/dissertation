@@ -14,10 +14,14 @@ EULER = 0.5772156649015329
 N01 = NormalDist()
 
 
-def trial_count() -> int:
-    """Every logged configuration: the ladder registry plus the deep-learning registry (as registered)."""
+REGISTRIES = {"ml": ROOT / "data/curated/ml/trials.jsonl", "dl": ROOT / "data/curated/dl/trials.jsonl"}
+
+
+def trial_count(registries: tuple[str, ...] = ("ml", "dl")) -> int:
+    """Logged configurations in the named registries: amendment 8 (f) counts the ladder registry ("ml") only;
+    config/dl_prereg.toml counts both."""
     n = 0
-    for p in (ROOT / "data/curated/ml/trials.jsonl", ROOT / "data/curated/dl/trials.jsonl"):
+    for p in (REGISTRIES[r] for r in registries):
         if p.exists():
             n += sum(1 for line in p.open() if line.strip())
     return n

@@ -1,7 +1,7 @@
 """Amendment 8 (e) and (f) on the combined predictions (registered models of the base run plus the follow-ups):
 (e) long-only top decile minus the equal-weight return of all tradable stocks in the market-month, net of the long
 leg's costs (replaced fraction x mean spread, as in _decile_ls_net); (f) deflated Sharpe ratio of the net
-long-short, SR variance across these models, trial count from both registries. Winsorised returns y.
+long-short, SR variance across these models, trial count from the ladder registry (trials.jsonl). Winsorised returns y.
 
     ../venv/bin/python scripts/amend8_ef.py  ->  data/curated/ml/runs/20261205-134924-amend8/ef.json
 """
@@ -53,7 +53,7 @@ def main():
     pooled = lambda s: s.groupby(level="month").mean()
     net_ls = {m: pooled(_decile_ls_net(d, m)) for m in MODELS}
     sr = [s.mean() / s.std(ddof=1) for s in net_ls.values()]
-    var_sr, n = float(np.var(sr, ddof=1)), trial_count()
+    var_sr, n = float(np.var(sr, ddof=1)), trial_count(("ml",))  # amendment 8 (f): the ladder registry only
     out = {"note": "winsorised returns; long-only = top decile minus equal-weight market, net of the long leg's costs",
            "n_trials": n, "var_sr_monthly": var_sr, "models": {}}
     for m in MODELS:
