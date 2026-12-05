@@ -50,7 +50,8 @@ def compact_tools(specs: list[dict], max_desc: int = 70) -> str:
 
 
 SYSTEM_COMPACT = ("You answer questions about a research data store by calling exactly one of these tools. "
-                  "Reply with a single tool call.\nTools:\n{tools}")
+                  "Reply with a single tool call in this format:\n<tool_call>\n{{\"name\": <tool-name>, "
+                  "\"arguments\": <args-json-object>}}\n</tool_call>\nTools ('?' marks optional arguments):\n{tools}")
 
 
 # ---------------------------------------------------------------- schema validation
