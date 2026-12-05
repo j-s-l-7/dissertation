@@ -381,6 +381,9 @@ def cmd_ml(args) -> int:
     if args.action == "evaluate":
         ml_models.reevaluate(args.data_dir, args.resume, log=log)
         return 0
+    if args.action == "combine":  # amendment 8: follow-up variants evaluated with a base run's models
+        ml_models.combine(args.data_dir, args.base, args.resume, log=log)
+        return 0
     ml_models.run(args.data_dir, args.models, tuple(args.years) if args.years else None, args.threads, args.markets,
                   log=log, resume=args.resume)
     return 0
@@ -445,8 +448,10 @@ def main(argv=None) -> int:
     dy = sub.add_parser("dyads")
     dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
-    ml.add_argument("action", choices=["canaries", "run", "evaluate"])
-    ml.add_argument("--models", nargs="+", choices=["zero", "ols3", "enet", "lgbm", "mlp", "avg"])
+    ml.add_argument("action", choices=["canaries", "run", "evaluate", "combine"])
+    ml.add_argument("--models", nargs="+", choices=["zero", "ols3", "enet", "lgbm", "mlp", "avg",
+                                                     "lgbm_huber", "enet_stock", "lgbm_stock"])
+    ml.add_argument("--base", help="combine: the base run whose registered models the follow-up run is compared with")
     ml.add_argument("--years", nargs=2, type=int, metavar=("FIRST", "LAST"))
     ml.add_argument("--markets", nargs="+")
     ml.add_argument("--threads", type=int, default=3)

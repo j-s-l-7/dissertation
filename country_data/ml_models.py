@@ -31,8 +31,11 @@ from .scorecard import newey_west_t
 
 PREREG = Path(__file__).resolve().parents[1] / "config" / "ml_prereg.toml"
 MODELS = ["zero", "ols3", "enet", "lgbm", "mlp", "avg"]
+VARIANTS = ["lgbm_huber", "enet_stock", "lgbm_stock"]  # amendment 8: follow-ups, secondary to the ladder
+RANK_AVGS = {"rank_avg3": ["enet", "lgbm", "mlp"], "rank_avg4": ["ols3", "enet", "lgbm", "mlp"]}  # amendment 8 (c)
 OLS3 = ["mom_12_1", "ret_1m", "vol_3m"]
 MIN_STOCKS = 50  # per market-month for decile portfolios
+CAP_RETURN = 20.0  # +2,000% a month: Tobek's error threshold (amendments 6 and 8)
 
 
 def prereg() -> dict:
@@ -50,6 +53,10 @@ def settings(cfg: dict) -> dict:
 def features(cfg: dict) -> list[str]:
     f = cfg["features"]
     return f["stock"] + f["market"] + f["country"] + f["global"]
+
+
+def stock_features(cfg: dict) -> list[str]:
+    return list(cfg["features"]["stock"])
 
 
 def ml_dir(root: Path) -> Path:
@@ -207,6 +214,7 @@ def evaluate(pred: pd.DataFrame, models: list[str], spreads: pd.DataFrame | None
     pred = pred[pred["tradable"]]
     if spreads is not None and len(spreads):
         pred = pred.assign(symbol=pred["symbol"].astype(str)).merge(spreads, on=["symbol", "month"], how="left")
+    pred = pred.assign(ret_capped=pred["ret_eval"].where(pred["ret_eval"] <= CAP_RETURN))  # amendment 8 (d)
     liquid = pred[~pred["illiquid"]]
     for m in models:
         ic = _rank_ic(pred, m, "ret_eval")
@@ -214,7 +222,8 @@ def evaluate(pred: pd.DataFrame, models: list[str], spreads: pd.DataFrame | None
         pooled = lambda s: s.groupby(level="month").mean()  # equal weight across markets each month
         res = {"pooled": {"rank_ic": _summ(pooled(ic), False), "r2_raw": _r2(pred, m, "ret_next"),
                           "r2_screened": _r2(pred, m, "ret_eval"), "r2_cross_section": _r2(pred, m, "y_cs"), "decile_ls_screened_raw": _summ(pooled(_decile_ls(pred, m, "ret_eval")), True),
-                          "r2_winsorised": _r2(pred, m, "y"),
+                          "r2_winsorised": _r2(pred, m, "y"), "r2_capped": _r2(pred, m, "ret_capped"),
+                          "decile_ls_capped_raw": _summ(pooled(_decile_ls(pred, m, "ret_capped")), True),
                           "decile_ls": _summ(pooled(ls), True), "decile_ls_ex_illiquid": _summ(pooled(ls_liq), True)},
                "markets": {}}
         for iso3 in sorted(pred["iso3"].unique()):
@@ -233,6 +242,43 @@ def evaluate(pred: pd.DataFrame, models: list[str], spreads: pd.DataFrame | None
                 res["pooled"][f"dm_vs_{base}_t"] = newey_west_t(d, 3)  # positive: m has lower squared error
         out[m] = res
     return out
+
+
+def add_rank_averages(pred: pd.DataFrame) -> list[str]:
+    """Amendment 8 (c): equal-weight average of within-market-month percentile ranks of the member models."""
+    made = []
+    g = pred.groupby(["iso3", "month"], observed=True)
+    for name, members in RANK_AVGS.items():
+        if all(c in pred for c in members):
+            pred[name] = sum(g[c].rank(pct=True) for c in members) / len(members)
+            made.append(name)
+    return made
+
+
+def combine(root: Path, base_run: str, followup_run: str, log=print) -> dict:
+    """Evaluate a follow-up run's variants together with a base run's registered models on the same rows
+    (amendment 8), plus the rank averages; writes metrics_combined.json in the follow-up run's folder."""
+    runs = ml_dir(root) / "runs"
+    keys = ["symbol", "month"]
+    base = pd.read_parquet(runs / base_run / "predictions.parquet")
+    fol = pd.read_parquet(runs / followup_run / "predictions.parquet")
+    for d in (base, fol):
+        d["month"] = pd.to_datetime(d["month"]).astype("datetime64[ns]")
+        d["symbol"] = d["symbol"].astype(str)
+    var = [m for m in VARIANTS if m in fol]
+    pred = base.merge(fol[keys + var], on=keys, how="inner")
+    log(f"combined: {len(base):,} base rows, {len(fol):,} follow-up rows, {len(pred):,} matched")
+    models = [m for m in MODELS if m in pred] + var + add_rank_averages(pred)
+    metrics = evaluate(pred, models, _spreads(root, sorted(pred["iso3"].astype(str).unique())))
+    out = runs / followup_run / "metrics_combined.json"
+    out.write_text(json.dumps({"base_run": base_run, "followup_run": followup_run, "metrics": metrics}, indent=1, default=float))
+    for m in models:
+        if m != "zero":
+            pm = metrics[m]["pooled"]
+            log(f"{m:10s} rank IC {pm['rank_ic'].get('mean', float('nan')):+.4f} (t {pm['rank_ic'].get('t_nw', float('nan')):.1f})"
+                f" | net Sharpe {pm.get('decile_ls_net', {}).get('sharpe') or float('nan'):.2f}")
+    log(f"-> {out}")
+    return metrics
 
 
 # ---------------------------------------------------------------- models
@@ -269,32 +315,40 @@ def fit_ols3(tr, va, te, trials, year):
     return m.predict(te[OLS3].to_numpy("float32"))
 
 
-def fit_enet(tr, va, te, feats, trials, year):
+def fit_enet(tr, va, te, feats, trials, year, name="enet"):
     from sklearn.linear_model import ElasticNet
     Xtr, Xva, Xte = _standardise(tr, feats, va, te)
     best = None
     for alpha in (1e-4, 1e-3, 1e-2):
         m = ElasticNet(alpha=alpha, l1_ratio=0.5, max_iter=2000, tol=1e-4).fit(Xtr, tr["y_cs"].to_numpy())
         ic = _val_ic(va, m.predict(Xva))
-        trials.add("enet", year, {"alpha": alpha, "l1_ratio": 0.5}, ic, False)
+        trials.add(name, year, {"alpha": alpha, "l1_ratio": 0.5}, ic, False)
         if best is None or ic > best[0]:
             best = (ic, m)
     return best[1].predict(Xte)
 
 
-def fit_lgbm(tr, va, te, feats, trials, year, threads):
+def fit_lgbm(tr, va, te, feats, trials, year, threads, name="lgbm", huber_mult: float | None = None):
+    """`huber_mult` (amendment 8): Huber loss with threshold huber_mult x the training target's robust scale
+    (1.4826 x median absolute deviation), instead of squared error."""
     import lightgbm as lgb
     dtr = lgb.Dataset(tr[feats], tr["y_cs"], free_raw_data=True)
     dva = lgb.Dataset(va[feats], va["y_cs"], reference=dtr)
+    loss = {"objective": "regression"}
+    if huber_mult is not None:
+        y = tr["y_cs"].to_numpy("float64")
+        scale = 1.4826 * float(np.median(np.abs(y - np.median(y))))
+        loss = {"objective": "huber", "alpha": huber_mult * scale}
     best = None
     for leaves in (15, 63):
-        params = {"objective": "regression", "learning_rate": 0.05, "num_leaves": leaves, "min_data_in_leaf": 2000,
+        params = {**loss, "learning_rate": 0.05, "num_leaves": leaves, "min_data_in_leaf": 2000,
                   "feature_fraction": 0.8, "bagging_fraction": 0.8, "bagging_freq": 1, "lambda_l2": 1.0,
                   "num_threads": threads, "verbose": -1, "seed": year}
         m = lgb.train(params, dtr, num_boost_round=1000, valid_sets=[dva],
                       callbacks=[lgb.early_stopping(50, verbose=False)])
         ic = _val_ic(va, m.predict(va[feats], num_iteration=m.best_iteration))
-        trials.add("lgbm", year, {"num_leaves": leaves, "trees": m.best_iteration}, ic, False)
+        trials.add(name, year, {"num_leaves": leaves, "trees": m.best_iteration,
+                                **({"huber_alpha": round(loss["alpha"], 5)} if "alpha" in loss else {})}, ic, False)
         if best is None or ic > best[0]:
             best = (ic, m)
     return best[1].predict(te[feats], num_iteration=best[1].best_iteration)
@@ -360,7 +414,8 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
     root = Path(root)
     cfg = prereg()
     models = models or MODELS
-    feats = features(cfg)
+    feats, sfeats = features(cfg), stock_features(cfg)
+    huber_mult = settings(cfg).get("huber_scale_mult", 1.35)
     t0 = time.time()
     x = load(root, cfg, markets)
     held = set(cfg["held_out"]["countries"])
@@ -407,6 +462,12 @@ def run(root: Path, models: list[str] | None = None, years: tuple[int, int] | No
                 p[m] = fit_lgbm(tr, va, te, feats, trials, year, threads)
             elif m == "mlp":
                 p[m] = fit_mlp(tr, va, te, feats, trials, year)
+            elif m == "lgbm_huber":
+                p[m] = fit_lgbm(tr, va, te, feats, trials, year, threads, name=m, huber_mult=huber_mult)
+            elif m == "enet_stock":
+                p[m] = fit_enet(tr, va, te, sfeats, trials, year, name=m)
+            elif m == "lgbm_stock":
+                p[m] = fit_lgbm(tr, va, te, sfeats, trials, year, threads, name=m)
             elif m == "avg":
                 have = [c for c in ("enet", "lgbm", "mlp") if c in p]
                 p[m] = p[have].mean(axis=1) if have else np.nan
@@ -490,7 +551,7 @@ def reevaluate(root: Path, run_id: str, log=print) -> dict:
     out = ml_dir(root) / "runs" / run_id
     pred = pd.read_parquet(out / "predictions.parquet")
     pred["month"] = pd.to_datetime(pred["month"]).astype("datetime64[ns]")
-    models = [m for m in MODELS if m in pred]
+    models = [m for m in MODELS + VARIANTS if m in pred]
     metrics = evaluate(pred, models, _spreads(root, sorted(pred["iso3"].astype(str).unique())))
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1, default=float))
     for m in models:
