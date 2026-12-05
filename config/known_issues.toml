@@ -81,3 +81,13 @@ mechanism = "The reversal (Ince-Porter) screen only removes spikes that reverse 
 effect = "Raw-return figures are meaningless in run 20261204-215000-amend7: OLS-3's raw-return long-short averages 9.8 a month because of one stock-month (8303.T, August 2023, +1.96e7), and raw and screened R2 are near zero for every model. Rank IC and the long-short on winsorised returns are unaffected; the training target already drops these rows (amendment 6)."
 status = "screened"
 fix = "Those three metrics are withheld for the run (its status.json). A capped evaluation return (the same +2,000% rule) is reported as a robustness check, labelled as not pre-registered; making it the evaluation return needs a dated amendment. Source correction per ticker is still open."
+
+[[issue]]
+id = "isr-index-fridays"
+market = "ISR"
+period = "1992-2014 (and 2019-01)"
+found = "2026-12-05"
+mechanism = "The TA-125 daily index file has 1,130 Friday rows and no Sunday rows, although the exchange traded Sunday to Thursday until 5 Jan 2026. 1,083 of them repeat the previous close (zero return); the series also lacks the Sunday sessions."
+effect = "Daily Israeli index volatility is understated and its weekly pattern is wrong. The market regime models (GARCH, tail index) were fitted with these rows; monthly index returns are unaffected unless a month ends on such a Friday."
+status = "open"
+fix = "The deep-learning tier drops Friday rows dated before 2026-01-05 (config/dl_prereg.toml). The regime models still need the same filter, and the missing Sunday sessions need a second source."

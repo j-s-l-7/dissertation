@@ -1,0 +1,79 @@
+# Pre-registration for the deep-learning tier and the small-language-model fine-tune. Committed before any of these
+# models was fitted (git timestamp is the record). Later changes are dated [[amendments]] entries, never edits.
+registered = "2026-12-05"
+
+[decision]
+# Why this runs at all. Both are exploratory and cannot change the stock-model ladder verdict of run
+# 20261204-215000-amend7 (config/ml_prereg.toml).
+by = "user, in chat on 2026-12-05: 'run both deep learning and small language model fine tuning'"
+gates_failed = [
+  "Deep-learning tier: gated on the ladder; the neural net failed its rung (beat LightGBM in 1 of 21 markets) and no complex model beat OLS-3 in a majority of markets.",
+  "Language model: the model plan's gate ('only start if the assistant's current tool-call error rate is a real problem') was not measured; the assistant uses Claude through the API.",
+]
+deviations_from_model_plan = [
+  "The plan put the language-model adapter on a 3-4 billion parameter model on a free cloud GPU. Only this laptop's CPU (4 cores, 16 GB, no usable GPU) is used, so the base is Qwen3-0.6B or Qwen3-1.7B.",
+]
+
+[common]
+lockbox_first_date = "2024-01-01"  # no target date on or after this is used to train, validate, tune or report
+held_out_countries = ["MEX", "SAU", "SGP", "SWE"]  # excluded from every country-level piece (as in the ladder)
+first_test_year = 2005
+last_test_year = 2023
+refit = "annual: train on targets ending by 31 Dec of Y-2, validate (early stopping, tuning) on targets ending in Y-1, test on Y"
+trials_file = "data/curated/dl/trials.jsonl"  # every configuration and seed, for the deflated Sharpe trial count
+deflated_sharpe = "Bailey and Lopez de Prado (2014), trial count from trials_file plus data/curated/ml/trials.jsonl"
+non_session_rows = "dropped: weekend rows; Tel Aviv Friday rows dated before 2026-01-05 (the index file repeats the previous close on 1,083 of 1,130 such Fridays)"
+
+[sequence]
+# A. Sequence networks as challengers to classical volatility models, on daily benchmark indices.
+data = "one broad benchmark index per market (knowledge.bench_code, layer indices_broad), local currency, held-out countries excluded"
+target = "log of realised variance over the next 22 trading days: sum of squared daily log returns t+1..t+22; origins whose window passes 2023-12-31 are dropped"
+inputs = "the past 66 daily log returns of the same index"
+baselines = ["HAR in logs (log RV of the last 1, 5 and 22 days), OLS per market", "GARCH(1,1) with Student-t errors per market, re-estimated each year and filtered forward"]
+challengers = ["LSTM, 1 layer, 32 units, pooled across markets", "DLinear (trend/remainder decomposition, linear heads), pooled across markets"]
+seeds = 5  # challengers: predictions averaged over seeds; seed dispersion reported
+metrics = ["QLIKE on the variance (primary)", "MSE on log variance", "Diebold-Mariano against HAR, Newey-West with 22 lags, per market"]
+decision = "a challenger beats HAR only if its QLIKE is lower with DM p < 0.05 in a majority of markets"
+
+[graph]
+# B. Graph network over country links for the cross-section of country returns.
+universe = "markets with a broad benchmark index, held-out countries excluded"
+target = "next-month index return in INR (FX known on each date), ranked across countries within the month"
+node_features = "index 12-1 momentum, 1-month return and 3-month volatility (INR), plus the ladder panel's country inputs as known at formation"
+edges = "bilateral trade intensity: imports plus exports over the 12 months known by formation (known_from on or before the month end), row-normalised"
+models = ["GCN, 2 layers, 16 units", "MLP with identical node features (no edges)", "GCN with edges shuffled across country pairs each month", "12-1 momentum", "zero"]
+seeds = 10
+metric = "monthly rank IC across countries, Newey-West t (3 lags); about 19 countries a month, so power is low"
+decision = "the GCN shows value only if it beats both the MLP and the shuffled-edge GCN on rank IC, with Newey-West t >= 2 on the monthly difference"
+
+[allocation]
+# C. Reinforcement learning against simple allocation rules.
+universe = "as [graph]; long-only, fully invested, monthly rebalancing, INR returns"
+costs = "10 basis points per unit of one-way turnover"
+baselines = ["1/N", "inverse 12-month volatility", "Ledoit-Wolf shrinkage minimum variance on 60 months", "momentum tilt: weights proportional to 1 + (cross-sectional rank of 12-1 momentum - 0.5)"]
+agents = ["linear softmax policy over the [graph] node features, trained by policy gradient on net return (contextual bandit)", "PPO (stable-baselines3) on the same observations, as an upper bound"]
+seeds = 10
+metric = "net Sharpe ratio over 2005-2023; distribution across seeds; deflated Sharpe"
+decision = "an agent beats the rules only if its median-seed net Sharpe exceeds the best baseline's and its deflated Sharpe probability exceeds 0.95"
+
+[physics]
+# D. Physics-informed network: a demonstration, no predictive claim.
+task = "Vasicek zero-coupon bond PDE, P_t + k(theta - r)P_r + 0.5 sigma^2 P_rr - rP = 0 with P(T, r) = 1, solved with DeepXDE for maturities to 10 years"
+parameters = "k, theta, sigma from an AR(1) fit to the US short rate, monthly, 1990-2023"
+check = "maximum absolute error of bond prices and of yields against the closed-form solution"
+
+[language_model]
+# E. LoRA adapter so a small local model calls the store's 19 read-only chat tools (country_data/chat.py) correctly.
+base = "Qwen/Qwen3-0.6B or Qwen/Qwen3-1.7B (Apache-2.0, safetensors), fp32 on CPU; 1.7B only if 2 epochs fit in about 12 hours, measured on 20 steps"
+weights_location = "data/models (gitignored); weights, adapter and training data are never pushed or uploaded"
+adapter = "LoRA rank 16, alpha 32, dropout 0.05, on q, k, v, o, gate, up and down projections; learning rate 2e-4; 2 epochs; loss on the tool-call tokens only"
+format = "Qwen3's own chat template with enable_thinking=False and its native <tool_call> JSON format"
+training_data = "synthetic question -> tool-call pairs from question templates over the 19 tools, filled with real values from the store (series codes, symbols, tickers, countries)"
+evaluation_sets = [
+  "held-out templates: question templates never used in training",
+  "held-out entities: about 20% of countries, series codes and symbols never used in training",
+  "hand-written: at least 60 questions not generated from any template, written and committed before training",
+]
+conditions = ["base model, full tool schemas (native tools=), zero-shot", "base model, full schemas plus 3 examples", "base model, compact tool list", "adapter, compact tool list"]
+scoring = ["JSON validity", "tool name exact match", "required arguments exact", "optional arguments: must match where the question states them; extras allowed only if schema-valid", "schema validity against input_schema"]
+primary = "full-call match (tool name and arguments as scored above) on the hand-written set, adapter against the best base condition"
