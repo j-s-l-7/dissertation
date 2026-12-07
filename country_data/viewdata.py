@@ -133,10 +133,11 @@ class Data:
             g = pd.read_parquet(p)
             g = g[g["country_iso3"] == iso]
             out["geo_facts"] = g.iloc[0].to_dict() if len(g) else None
-        p = self.root / "curated" / "events" / "leaders.parquet"
+        p = self.root / "curated" / "events" / "leaders_current.parquet"
         if p.exists():
             lead = pd.read_parquet(p)
-            out["leaders"] = lead[lead["country_iso3"] == iso][["role", "person", "start", "end"]].to_dict("records")
+            out["leaders"] = (lead[lead["country_iso3"] == iso].sort_values("order")
+                              [["title", "person", "cia_updated"]].to_dict("records"))
         return out
 
 

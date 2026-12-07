@@ -204,7 +204,7 @@ export type TextSnap = {
   retrieved_at: string;
 };
 
-export type Leader = { role: string; person: string; start: string | null; end: string | null };
+export type Leader = { title: string; person: string; cia_updated: string | null };
 
 export type GeoFacts = {
   capital: string | null;

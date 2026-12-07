@@ -363,20 +363,33 @@ def portwatch(root: Path, log=print) -> int:
     import json as _json
     base = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/{}/FeatureServer/0/query"
     d, total = raw(root, "portwatch"), 0
+
+    def get_json(url: str, params: dict, timeout: int = 180) -> dict:  # the connection drops often: retry
+        for attempt in range(1, 7):
+            try:
+                return requests.get(url, params=params, headers=UA, timeout=timeout).json()
+            except (requests.RequestException, ValueError):
+                if attempt == 6:
+                    raise
+                time.sleep(20 * attempt)
+        return {}
+
     rows, offset = [], 0
-    while True:
+    only_missing = bool(os.environ.get("PORTWATCH_MISSING_ONLY")) and (d / "Daily_Chokepoints_Data.json").exists()
+    while not only_missing:
         params = {"where": "1=1", "outFields": "*", "f": "json", "resultOffset": offset, "resultRecordCount": 1000,
                   "orderByFields": "ObjectId"}
-        j = requests.get(base.format("Daily_Chokepoints_Data"), params=params, headers=UA, timeout=120).json()
+        j = get_json(base.format("Daily_Chokepoints_Data"), params, 120)
         feats = j.get("features") or []
         rows += [f.get("attributes", {}) for f in feats]
         if len(feats) < 1000:
             break
         offset += len(feats)
         time.sleep(0.3)
-    (d / "Daily_Chokepoints_Data.json").write_text(_json.dumps(rows))
-    log(f"PortWatch chokepoints: {len(rows):,} rows")
-    total += len(rows)
+    if not only_missing:
+        (d / "Daily_Chokepoints_Data.json").write_text(_json.dumps(rows))
+        log(f"PortWatch chokepoints: {len(rows):,} rows")
+        total += len(rows)
     # country-level daily trade (PortWatch's own country aggregates; server-side statistics are refused)
     keep = "ISO3,country,date,portcalls,portcalls_container,portcalls_tanker,portcalls_dry_bulk,import,export"
     from .catalogue import load_series
@@ -389,7 +402,7 @@ def portwatch(root: Path, log=print) -> int:
             params = {"where": f"ISO3='{iso3}'", "outFields": keep, "orderByFields": "date", "resultOffset": offset,
                       "resultRecordCount": 1000, "f": "json"}
             try:
-                j = requests.get(base.format("Daily_Trade_Data_REG"), params=params, headers=UA, timeout=180).json()
+                j = get_json(base.format("Daily_Trade_Data_REG"), params)
             except Exception as e:  # noqa: BLE001
                 log(f"  {iso3} @ {offset}: {type(e).__name__}")
                 break

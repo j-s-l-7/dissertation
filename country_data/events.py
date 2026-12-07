@@ -1,53 +1,74 @@
-"""Dated political events: heads of government and heads of state per country, from Wikidata (CC0).
+"""Current leaders per country, from the CIA's "World Leaders" directory (Chiefs of State and Cabinet Members of
+Foreign Governments; US government work, public domain). Names as of now only: no history (user, 2026-12-07).
 
-These are records with start/end dates, so a model can see only what was true on a given date
-(no look-ahead). Wikidata is crowd-edited: statements dated after your own verified knowledge, and
-rows with no start date, should be checked before use.
+Each country page carries the CIA's own `date_updated`; it is kept, because the directory is revised irregularly.
+The directory covers foreign governments only, so the United States is not in it. Each run also stores a dated
+copy, so names seen on a past date stay on record.
+
+Earlier this module read heads of state and government with start and end dates from Wikidata; that history was
+dropped on 2026-12-07 (Wikipedia-family sources are not used) and set aside in data/excluded/.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pandas as pd
 import requests
 
-QIDS = {"USA": "Q30", "GBR": "Q145", "FRA": "Q142", "DEU": "Q183", "NLD": "Q55", "ITA": "Q38", "CHE": "Q39",
-        "JPN": "Q17", "HKG": "Q8646", "CHN": "Q148", "CAN": "Q16", "IRL": "Q27", "TWN": "Q865", "BRA": "Q155",
-        "AUS": "Q408", "KOR": "Q884", "MEX": "Q96", "IDN": "Q252", "SGP": "Q334", "IND": "Q668"}
-QUERY = """
-SELECT ?iso ?role ?person ?personLabel ?start ?end WHERE {
-  VALUES (?country ?iso) { %s }
-  { ?country p:P6 ?st . ?st ps:P6 ?person . BIND("head_of_government" AS ?role) }
-  UNION
-  { ?country p:P35 ?st . ?st ps:P35 ?person . BIND("head_of_state" AS ?role) }
-  OPTIONAL { ?st pq:P580 ?start }
-  OPTIONAL { ?st pq:P582 ?end }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
-}"""
-LICENCE = "Wikidata: CC0 (public domain dedication)"
+URL = "https://www.cia.gov/resources/world-leaders/page-data/foreign-governments/{}/page-data.json"
+UA = {"User-Agent": "Mozilla/5.0 (country-data research pipeline)"}
+LICENCE = "CIA World Leaders: US government work, public domain"
+# CIA page names; the first that answers is used (unverified alternatives are tried in order)
+SLUGS = {"GBR": ["united-kingdom"], "KOR": ["korea-south", "south-korea"], "TUR": ["turkey-turkiye", "turkey"],
+         "HKG": ["hong-kong"], "ARE": ["united-arab-emirates"], "SAU": ["saudi-arabia"], "ZAF": ["south-africa"],
+         "NZL": ["new-zealand"], "VNM": ["vietnam", "viet-nam"], "RUS": ["russia"], "IRN": ["iran"],
+         "CZE": ["czechia"], "USA": []}
 
 
-def fetch_leaders(retrieved_at: str) -> pd.DataFrame:
-    values = " ".join(f'(wd:{q} "{iso}")' for iso, q in QIDS.items())
-    r = requests.get("https://query.wikidata.org/sparql", params={"query": QUERY % values, "format": "json"},
-                     headers={"User-Agent": "country-data-research-pipeline/0.1", "Accept": "application/sparql-results+json"},
-                     timeout=120)
-    r.raise_for_status()
-    rows = []
-    for b in r.json()["results"]["bindings"]:
-        g = lambda k: b.get(k, {}).get("value")
-        rows.append({"country_iso3": g("iso"), "role": g("role"), "person": g("personLabel"),
-                     "person_qid": g("person").rsplit("/", 1)[-1], "start": (g("start") or "")[:10] or None,
-                     "end": (g("end") or "")[:10] or None})
-    df = pd.DataFrame(rows).drop_duplicates()
-    df["source"], df["licence"], df["retrieved_at"] = "wikidata", LICENCE, retrieved_at
-    return df.sort_values(["country_iso3", "role", "start"], na_position="first").reset_index(drop=True)
+def _slugs(iso3: str, name: str) -> list[str]:
+    return SLUGS.get(iso3, [name.lower().replace(" ", "-")])
+
+
+def fetch_leaders(retrieved_at: str, countries: dict[str, str] | None = None, log=print) -> pd.DataFrame:
+    """countries: ISO3 -> English name (default: every market in the store)."""
+    if countries is None:
+        from .catalogue import load_countries
+        countries = {c.iso3: c.name for c in load_countries() if not c.reference}
+    rows, missing = [], []
+    s = requests.Session()
+    s.headers.update(UA)
+    for iso3, name in countries.items():
+        page = None
+        for slug in _slugs(iso3, name):
+            try:
+                r = s.get(URL.format(slug), timeout=(20, 120))
+            except requests.RequestException:
+                time.sleep(5)
+                continue
+            if r.ok and r.headers.get("content-type", "").startswith("application/json"):
+                page = r.json()["result"]["data"]["page"]
+                break
+            time.sleep(0.5)
+        if page is None:
+            missing.append(iso3)
+            continue
+        for i, l in enumerate(page.get("leaders") or []):
+            rows.append({"country_iso3": iso3, "order": i, "title": (l.get("title") or "").strip(),
+                         "person": (l.get("name") or "").strip(), "cia_country": page.get("country"),
+                         "cia_updated": (page.get("date_updated") or "")[:10] or None})
+        time.sleep(0.5)
+    if missing:
+        log(f"leaders: no CIA page for {missing}")
+    df = pd.DataFrame(rows)
+    df["source"], df["licence"], df["retrieved_at"] = "cia_world_leaders", LICENCE, retrieved_at
+    return df
 
 
 def store_leaders(root: Path, df: pd.DataFrame) -> Path:
-    """Latest copy plus a dated vintage, so a later edit on Wikidata never silently rewrites history."""
+    """Latest copy plus a dated copy."""
     d = Path(root) / "curated" / "events"
     d.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(d / f"leaders_{df['retrieved_at'].iloc[0][:10]}.parquet", index=False)
-    df.to_parquet(d / "leaders.parquet", index=False)
-    return d / "leaders.parquet"
+    df.to_parquet(d / f"leaders_current_{df['retrieved_at'].iloc[0][:10]}.parquet", index=False)
+    df.to_parquet(d / "leaders_current.parquet", index=False)
+    return d / "leaders_current.parquet"

@@ -92,8 +92,8 @@ def _leaders(root: Path, run: dict) -> None:
         df = events.fetch_leaders(now_utc())
         path = events.store_leaders(root, df)
         run.setdefault("series", []).append({"code": "events.leaders", "n_obs": len(df)})
-        print(f"leaders timeline: {len(df)} rows, {df['country_iso3'].nunique()} countries, "
-              f"{int(df['start'].isna().sum())} without a start date -> {path}")
+        print(f"leaders (CIA World Leaders, names as of now): {len(df)} rows, "
+              f"{df['country_iso3'].nunique()} countries -> {path}")
     except Exception as e:
         run.setdefault("failures", []).append({"code": "events.leaders", "error": str(e)[:200]})
         print(f"leaders timeline FAILED: {str(e)[:100]}")

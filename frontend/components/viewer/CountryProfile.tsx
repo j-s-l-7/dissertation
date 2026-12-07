@@ -46,8 +46,6 @@ export default function CountryProfile({ meta, country, onPlot, onAsk }: {
   const pol = profile.politics[snap];
   const geo = profile.geography[0];
   const gf = profile.geo_facts;
-  const leaders = (role: string) => profile.leaders.filter((l) => l.role === role)
-    .sort((a, b) => (b.start ?? "").localeCompare(a.start ?? "")).slice(0, 12);
 
   return (
     <div className="ra-fade-in grid gap-4">
@@ -124,27 +122,20 @@ export default function CountryProfile({ meta, country, onPlot, onAsk }: {
         </section>
 
         <section className="rounded-lg border border-line bg-surface p-4">
-          <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-muted">Heads of government and state</h3>
+          <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-muted">Leaders now</h3>
           {profile.leaders.length ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {["head_of_government", "head_of_state"].map((role) => (
-                <div key={role}>
-                  <h4 className="mb-1 text-[13px] font-semibold">{role === "head_of_government" ? "Government" : "State"}</h4>
-                  <table className="w-full text-[12.5px]">
-                    <tbody>
-                      {leaders(role).map((l, i) => (
-                        <tr key={i} className="border-b border-line">
-                          <td className="py-1 pr-2">{l.person}</td>
-                          <td className="num text-right text-[11.5px] text-muted">{l.start?.slice(0, 7) ?? "?"} – {l.end?.slice(0, 7) ?? "now"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </div>
-          ) : <p className="text-muted">No leader records.</p>}
-          <p className="mt-2 text-[11.5px] text-muted">Wikidata (CC0), crowd-edited: coverage varies by country, and recent entries should be checked.</p>
+            <table className="w-full text-[12.5px]">
+              <tbody>
+                {profile.leaders.slice(0, 14).map((l, i) => (
+                  <tr key={i} className="border-b border-line">
+                    <td className="py-1 pr-3 text-muted">{l.title}</td>
+                    <td className="py-1">{l.person}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="text-muted">No leader records (the CIA directory covers foreign governments only).</p>}
+          <p className="mt-2 text-[11.5px] text-muted">CIA World Leaders (public domain){profile.leaders[0]?.cia_updated ? `, last revised by the CIA on ${profile.leaders[0].cia_updated}` : ""}. Names as of now; no history.</p>
         </section>
       </div>
 
