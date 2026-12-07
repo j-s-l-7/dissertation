@@ -116,8 +116,11 @@ def build(root: Path, countries: list[str] | None = None, log=print) -> dict:
     scorecard = pd.read_parquet(scp) if scp.exists() else None
     out = out_dir(root)
     files = sorted((d / "characteristics").glob("*.parquet"))
-    if countries:
-        files = [f for f in files if f.stem in countries]
+    # Pinned to the markets of the registered panel (config/ml_prereg.toml): the top-50 expansion of 2026-12-07 adds
+    # markets to the store, which must not silently enter a rebuilt panel. Pass `countries` to choose explicitly.
+    from .universe import load as universe_load
+    registered = {row[1] for row in universe_load()["existing"]}
+    files = [f for f in files if f.stem in (set(countries) if countries else registered)]
     allm = pd.date_range("1960-01-31", pd.Timestamp.today() + pd.offsets.MonthEnd(0), freq="ME")
     glob_f = pd.DataFrame({"vix": _monthly_known(data, GLOBAL["vix"], 0, allm),
                            "brent_chg12": _monthly_known(data, GLOBAL["brent"], 0, allm, "chg12"),
