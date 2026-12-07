@@ -412,30 +412,6 @@ COUNTRY_ARTICLES = {"USA": "United_States", "GBR": "United_Kingdom", "FRA": "Fra
                     "EMU": "Eurozone"}
 
 
-def pageviews(root: Path, log=print) -> int:
-    """Wikipedia (English) daily pageviews of each country's article and its economy article, from July 2015."""
-    import json as _json
-    d, ok = raw(root, "pageviews"), 0
-    h = {"User-Agent": "country-data-research-pipeline/0.1 (research; contact via project)"}
-    end = date.today().strftime("%Y%m%d")
-    for iso3, title in COUNTRY_ARTICLES.items():
-        for t in (title, f"Economy_of_{title}" if iso3 != "EMU" else "Euro"):
-            url = (f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
-                   f"{requests.utils.quote(t, safe='')}/daily/20150701/{end}")
-            try:
-                r = requests.get(url, headers=h, timeout=120)
-                if r.status_code == 200:
-                    (d / f"{iso3}__{t}.json").write_text(_json.dumps(r.json().get("items", [])))
-                    ok += 1
-                else:
-                    log(f"  {t}: HTTP {r.status_code}")
-            except requests.RequestException as e:
-                log(f"  {t}: {type(e).__name__}")
-            time.sleep(0.5)
-    log(f"pageviews: {ok} articles")
-    return ok
-
-
 def bis_more(root: Path, log=print) -> int:
     """More BIS bulk files: long CPI series, global liquidity, debt securities, commercial property, central bank
     total assets, locational and consolidated banking statistics."""
@@ -496,5 +472,5 @@ def cboe_more(root: Path, log=print) -> int:
 
 
 JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gleif, "twse_margin": twse_margin,
-             "portwatch": portwatch, "pageviews": pageviews, "bis_more": bis_more, "macro_history": macro_history,
+             "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
              "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more})
