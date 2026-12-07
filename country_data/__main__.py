@@ -445,6 +445,8 @@ def main(argv=None) -> int:
     sub.add_parser("esef")
     sub.add_parser("atlas")
     sub.add_parser("regimes")
+    un = sub.add_parser("universe", help="top-50 markets: probe Yahoo candidates, then build their catalogue rows")
+    un.add_argument("action", choices=["probe", "build"])
     dy = sub.add_parser("dyads")
     dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
@@ -481,8 +483,15 @@ def main(argv=None) -> int:
                 "fsds": cmd_fsds, "esef": cmd_esef,
                 "atlas": cmd_atlas, "india": cmd_india,
                 "ml-panel": cmd_ml_panel, "ml": cmd_ml,
-                "dyads": cmd_dyads, "regimes": cmd_regimes}
+                "dyads": cmd_dyads, "regimes": cmd_regimes, "universe": cmd_universe}
     return handlers[args.cmd](args) or 0
+
+
+def cmd_universe(args) -> None:
+    from . import universe
+    if args.action == "probe":
+        universe.probe()
+    universe.build()
 
 
 if __name__ == "__main__":

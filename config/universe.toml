@@ -1,0 +1,494 @@
+# Coverage rule (decided 2026-12-07):
+#   1. Equity markets: the 50 largest stock markets by market capitalisation of listed domestic companies
+#      (World Bank CM.MKT.LCAP.CD, most recent non-empty value per economy, fetched 2026-12-07), with the 26 markets
+#      already in config/countries.toml as a floor. Taiwan is kept although the World Bank does not report it.
+#      Finland is added because its World Bank value dates from 2004 and badly understates its market today.
+#   2. Macro and country indicators for every economy with data (a later tier; see [macro_tier]).
+# The values below are the World Bank's as fetched; mcap_year shows how stale each is (Sweden 2003, Denmark 2004,
+# Italy 2014 ...). Ranks are by these values, so stale ones can mis-rank; re-derive when the store re-downloads them.
+#
+# Per new market:
+#   iso2, currency     ISO 3166-1 alpha-2 and ISO 4217 codes; euro members also give legacy (pre-euro) currency
+#   oecd               OECD member (the OECD finance dataset then has its 3-month and 10-year rates)
+#   yahoo_exchanges    candidate Yahoo screener codes; UNVERIFIED until `universe probe` finds listings
+#   bench, etf         candidate Yahoo tickers (broad index, US-listed country ETF); UNVERIFIED until probed
+# Only probed-and-found Yahoo rows enter the catalogue (config/series_universe.toml, generated).
+
+# Rank, iso3, US$ bn, year, listed domestic companies, year: existing markets (already in countries.toml).
+existing = [
+  [1, "USA", 68937.9, 2025, 3908, 2025], [2, "CHN", 15508.9, 2025, 11149, 2025], [3, "IND", 10559.6, 2025, 8510, 2025],
+  [4, "JPN", 7610.5, 2025, 3942, 2025], [5, "HKG", 6089.2, 2025, 2508, 2025], [6, "CAN", 4621.2, 2025, 4377, 2025],
+  [7, "GBR", 3096.0, 2022, 1606, 2022], [8, "DEU", 2898.6, 2025, 416, 2025], [9, "KOR", 2756.7, 2025, 2653, 2025],
+  [10, "CHE", 2514.3, 2025, 201, 2025], [11, "FRA", 2366.0, 2018, 457, 2018], [12, "SAU", 2358.6, 2025, 391, 2025],
+  [13, "AUS", 2047.9, 2025, 1782, 2025], [14, "ZAF", 1397.9, 2025, 212, 2025], [16, "ARE", 1111.4, 2025, 153, 2025],
+  [17, "NLD", 1100.1, 2017, 103, 2018], [18, "IDN", 949.6, 2025, 956, 2025], [19, "BRA", 871.4, 2025, 357, 2025],
+  [20, "SGP", 824.3, 2025, 394, 2025], [22, "ITA", 587.3, 2014, 290, 2014], [23, "MEX", 560.4, 2025, 131, 2023],
+  [28, "ISR", 330.9, 2024, 511, 2024], [31, "VNM", 316.0, 2025, 400, 2025], [33, "SWE", 289.9, 2003, 278, 2002],
+  [44, "IRL", 110.2, 2018, 43, 2018], [0, "TWN", 0, 0, 0, 0],
+]
+
+
+[source]
+indicator = "CM.MKT.LCAP.CD"
+url = "https://api.worldbank.org/v2/country/all/indicator/CM.MKT.LCAP.CD?format=json&mrnev=1&per_page=400"
+fetched = "2026-12-07"
+
+[macro_tier]
+rule = "every economy in the World Bank country list (aggregates excluded), for World Bank, IMF, BIS and uncertainty series"
+status = "not built yet"
+
+[[market]]
+iso3 = "ESP"
+name = "Spain"
+rank = 15
+mcap_bn = 1297.6
+mcap_year = 2025
+listed = 272
+listed_year = 2025
+iso2 = "ES"
+currency = "EUR"
+legacy = "ESP"
+oecd = true
+region = "Europe"
+sub_region = "Southern Europe"
+yahoo_exchanges = ["MCE"]
+bench = "^IBEX"
+etf = "EWP"
+
+[[market]]
+iso3 = "RUS"
+name = "Russia"
+rank = 21
+mcap_bn = 650.5
+mcap_year = 2023
+listed = 194
+listed_year = 2023
+iso2 = "RU"
+currency = "RUB"
+oecd = false
+region = "Europe"
+sub_region = "Eastern Europe"
+yahoo_exchanges = ["MCX"]
+bench = "IMOEX.ME"
+etf = "ERUS"
+note = "Closed to foreign investors since 2022; Yahoo's Moscow data stops then. Exchange source: MOEX ISS (free)."
+
+[[market]]
+iso3 = "THA"
+name = "Thailand"
+rank = 24
+mcap_bn = 512.4
+mcap_year = 2025
+listed = 868
+listed_year = 2025
+iso2 = "TH"
+currency = "THB"
+oecd = false
+region = "Asia"
+sub_region = "South-eastern Asia"
+yahoo_exchanges = ["SET"]
+bench = "^SET.BK"
+etf = "THD"
+
+[[market]]
+iso3 = "MYS"
+name = "Malaysia"
+rank = 25
+mcap_bn = 487.4
+mcap_year = 2025
+listed = 1072
+listed_year = 2025
+iso2 = "MY"
+currency = "MYR"
+oecd = false
+region = "Asia"
+sub_region = "South-eastern Asia"
+yahoo_exchanges = ["KLS"]
+bench = "^KLSE"
+etf = "EWM"
+
+[[market]]
+iso3 = "CHL"
+name = "Chile"
+rank = 26
+mcap_bn = 486.7
+mcap_year = 2025
+listed = 433
+listed_year = 2025
+iso2 = "CL"
+currency = "CLP"
+oecd = true
+region = "Americas"
+sub_region = "Latin America and the Caribbean"
+yahoo_exchanges = ["SGO"]
+bench = "^IPSA"
+etf = "ECH"
+
+[[market]]
+iso3 = "TUR"
+name = "Turkey"
+rank = 27
+mcap_bn = 404.3
+mcap_year = 2025
+listed = 569
+listed_year = 2025
+iso2 = "TR"
+currency = "TRY"
+oecd = true
+region = "Asia"
+sub_region = "Western Asia"
+yahoo_exchanges = ["IST"]
+bench = "XU100.IS"
+etf = "TUR"
+
+[[market]]
+iso3 = "BEL"
+name = "Belgium"
+rank = 29
+mcap_bn = 321.1
+mcap_year = 2018
+listed = 117
+listed_year = 2015
+iso2 = "BE"
+currency = "EUR"
+legacy = "BEF"
+oecd = true
+region = "Europe"
+sub_region = "Western Europe"
+yahoo_exchanges = ["BRU"]
+bench = "^BFX"
+etf = "EWK"
+
+[[market]]
+iso3 = "POL"
+name = "Poland"
+rank = 30
+mcap_bn = 316.5
+mcap_year = 2025
+listed = 737
+listed_year = 2025
+iso2 = "PL"
+currency = "PLN"
+oecd = true
+region = "Europe"
+sub_region = "Eastern Europe"
+yahoo_exchanges = ["WSE"]
+bench = "WIG20.WA"
+etf = "EPOL"
+
+[[market]]
+iso3 = "NOR"
+name = "Norway"
+rank = 32
+mcap_bn = 295.5
+mcap_year = 2019
+listed = 180
+listed_year = 2017
+iso2 = "NO"
+currency = "NOK"
+oecd = true
+region = "Europe"
+sub_region = "Northern Europe"
+yahoo_exchanges = ["OSL"]
+bench = "OSEBX.OL"
+etf = "ENOR"
+
+[[market]]
+iso3 = "PHL"
+name = "Philippines"
+rank = 34
+mcap_bn = 232.1
+mcap_year = 2025
+listed = 279
+listed_year = 2025
+iso2 = "PH"
+currency = "PHP"
+oecd = false
+region = "Asia"
+sub_region = "South-eastern Asia"
+yahoo_exchanges = ["PHS"]
+bench = "PSEI.PS"
+etf = "EPHE"
+
+[[market]]
+iso3 = "AUT"
+name = "Austria"
+rank = 35
+mcap_bn = 211.1
+mcap_year = 2025
+listed = 67
+listed_year = 2025
+iso2 = "AT"
+currency = "EUR"
+legacy = "ATS"
+oecd = true
+region = "Europe"
+sub_region = "Western Europe"
+yahoo_exchanges = ["VIE"]
+bench = "^ATX"
+etf = "EWO"
+
+[[market]]
+iso3 = "IRN"
+name = "Iran"
+rank = 36
+mcap_bn = 185.6
+mcap_year = 2025
+listed = 630
+listed_year = 2025
+iso2 = "IR"
+currency = "IRR"
+oecd = false
+region = "Asia"
+sub_region = "Southern Asia"
+yahoo_exchanges = []
+bench = ""
+etf = ""
+note = "Tehran Stock Exchange is not on Yahoo; needs an exchange source."
+
+[[market]]
+iso3 = "QAT"
+name = "Qatar"
+rank = 37
+mcap_bn = 176.9
+mcap_year = 2025
+listed = 54
+listed_year = 2025
+iso2 = "QA"
+currency = "QAR"
+oecd = false
+region = "Asia"
+sub_region = "Western Asia"
+yahoo_exchanges = ["DOH"]
+bench = "^QSI"
+etf = "QAT"
+
+[[market]]
+iso3 = "KWT"
+name = "Kuwait"
+rank = 38
+mcap_bn = 172.1
+mcap_year = 2025
+listed = 135
+listed_year = 2025
+iso2 = "KW"
+currency = "KWD"
+oecd = false
+region = "Asia"
+sub_region = "Western Asia"
+yahoo_exchanges = ["KUW"]
+bench = ""
+etf = "KWT"
+
+[[market]]
+iso3 = "KAZ"
+name = "Kazakhstan"
+rank = 39
+mcap_bn = 158.4
+mcap_year = 2025
+listed = 80
+listed_year = 2025
+iso2 = "KZ"
+currency = "KZT"
+oecd = false
+region = "Asia"
+sub_region = "Central Asia"
+yahoo_exchanges = []
+bench = ""
+etf = ""
+note = "KASE is not on Yahoo; needs an exchange source."
+
+[[market]]
+iso3 = "DNK"
+name = "Denmark"
+rank = 40
+mcap_bn = 151.3
+mcap_year = 2004
+listed = 178
+listed_year = 2004
+iso2 = "DK"
+currency = "DKK"
+oecd = true
+region = "Europe"
+sub_region = "Northern Europe"
+yahoo_exchanges = ["CPH"]
+bench = "^OMXC25"
+etf = "EDEN"
+
+[[market]]
+iso3 = "COL"
+name = "Colombia"
+rank = 41
+mcap_bn = 132.5
+mcap_year = 2025
+listed = 61
+listed_year = 2025
+iso2 = "CO"
+currency = "COP"
+oecd = true
+region = "Americas"
+sub_region = "Latin America and the Caribbean"
+yahoo_exchanges = ["BVC"]
+bench = "^COLCAP"
+etf = "GXG"
+
+[[market]]
+iso3 = "GRC"
+name = "Greece"
+rank = 42
+mcap_bn = 129.0
+mcap_year = 2025
+listed = 139
+listed_year = 2025
+iso2 = "GR"
+currency = "EUR"
+legacy = "GRD"
+oecd = true
+region = "Europe"
+sub_region = "Southern Europe"
+yahoo_exchanges = ["ATH"]
+bench = "GD.AT"
+etf = "GREK"
+
+[[market]]
+iso3 = "MAR"
+name = "Morocco"
+rank = 43
+mcap_bn = 114.0
+mcap_year = 2025
+listed = 78
+listed_year = 2025
+iso2 = "MA"
+currency = "MAD"
+oecd = false
+region = "Africa"
+sub_region = "Northern Africa"
+yahoo_exchanges = []
+bench = ""
+etf = ""
+note = "Casablanca is not on Yahoo; needs an exchange source."
+
+[[market]]
+iso3 = "PER"
+name = "Peru"
+rank = 45
+mcap_bn = 105.2
+mcap_year = 2025
+listed = 176
+listed_year = 2025
+iso2 = "PE"
+currency = "PEN"
+oecd = false
+region = "Americas"
+sub_region = "Latin America and the Caribbean"
+yahoo_exchanges = ["LIM"]
+bench = "^SPBLPGPT"
+etf = "EPU"
+
+[[market]]
+iso3 = "NZL"
+name = "New Zealand"
+rank = 46
+mcap_bn = 103.2
+mcap_year = 2025
+listed = 106
+listed_year = 2025
+iso2 = "NZ"
+currency = "NZD"
+oecd = true
+region = "Oceania"
+sub_region = "Australia and New Zealand"
+yahoo_exchanges = ["NZE"]
+bench = "^NZ50"
+etf = "ENZL"
+
+[[market]]
+iso3 = "NGA"
+name = "Nigeria"
+rank = 47
+mcap_bn = 86.9
+mcap_year = 2025
+listed = 165
+listed_year = 2025
+iso2 = "NG"
+currency = "NGN"
+oecd = false
+region = "Africa"
+sub_region = "Sub-Saharan Africa"
+yahoo_exchanges = []
+bench = ""
+etf = "NGE"
+note = "Nigerian Exchange is not on Yahoo; needs an exchange source."
+
+[[market]]
+iso3 = "ROU"
+name = "Romania"
+rank = 48
+mcap_bn = 70.9
+mcap_year = 2025
+listed = 83
+listed_year = 2025
+iso2 = "RO"
+currency = "RON"
+oecd = false
+region = "Europe"
+sub_region = "Eastern Europe"
+yahoo_exchanges = []
+bench = ""
+etf = ""
+note = "Bucharest Stock Exchange is not on Yahoo; needs an exchange source."
+
+[[market]]
+iso3 = "PAK"
+name = "Pakistan"
+rank = 49
+mcap_bn = 70.3
+mcap_year = 2025
+listed = 535
+listed_year = 2025
+iso2 = "PK"
+currency = "PKR"
+oecd = false
+region = "Asia"
+sub_region = "Southern Asia"
+yahoo_exchanges = ["KAR"]
+bench = "^KSE"
+etf = "PAK"
+
+[[market]]
+iso3 = "LUX"
+name = "Luxembourg"
+rank = 50
+mcap_bn = 69.4
+mcap_year = 2025
+listed = 28
+listed_year = 2025
+iso2 = "LU"
+currency = "EUR"
+legacy = "LUF"
+oecd = true
+region = "Europe"
+sub_region = "Western Europe"
+yahoo_exchanges = []
+bench = ""
+etf = ""
+note = "Most Luxembourg-listed equities are foreign companies; local listings to be checked."
+
+[[market]]
+iso3 = "FIN"
+name = "Finland"
+rank = 0
+mcap_bn = 20.3
+mcap_year = 2004
+listed = 134
+listed_year = 2004
+iso2 = "FI"
+currency = "EUR"
+legacy = "FIM"
+oecd = true
+region = "Europe"
+sub_region = "Northern Europe"
+yahoo_exchanges = ["HEL"]
+bench = "^OMXH25"
+etf = "EFNL"
+note = "Added outside the top-50 cut: its only World Bank value is from 2004."

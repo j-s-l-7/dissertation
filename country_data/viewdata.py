@@ -41,13 +41,16 @@ class Data:
 
     # Single-country euro-area series use their own BIS series, which before 1999 moves with the legacy
     # currency (DEM, FRF, ITL, NLG, IEP). Multi-country euro series (EMU) keep the synthetic euro.
-    LEGACY_EURO = {"DEU", "FRA", "ITA", "NLD", "IRL"}
+    @property
+    def legacy_euro(self) -> set[str]:
+        return {s.country_iso3 for s in self.catalogue.values()
+                if s.layer == "fx_bis" and s.unit == "EUR per USD" and s.country_iso3 != "EMU"}
 
     @lru_cache(maxsize=64)
     def per_usd(self, currency: str, country: str | None = None) -> pd.Series | None:
         """Units of `currency` per 1 USD over the longest history the stored FX layers allow."""
         parts: dict[str, pd.Series] = {}
-        legacy = currency == "EUR" and country in self.LEGACY_EURO
+        legacy = currency == "EUR" and country in self.legacy_euro
         for s in self.catalogue.values():
             if s.layer not in self.FX_PRIORITY or s.code not in self.codes:
                 continue

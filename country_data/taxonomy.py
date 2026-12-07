@@ -28,6 +28,7 @@ BROAD = {  # suffix -> subcategory (index coverage)
                      "IDX.FTSEMIB", "IDX.NKY", "IDX.HSI", "IDX.HSCEI", "IDX.AS51", "IDX.MEXBOL", "IDX.STI",
                      "IDX.NIFTY", "IDX.SENSEX", "IDX.OMXS30", "IDX.TA125", "IDX.IBOV"], "Large cap"),
     **dict.fromkeys(["IDX.RUT", "IDX.MCX"], "Mid and small cap"),
+    "IDX.MAIN": "Main market benchmark (top-50 markets; coverage in the series name)",
     **dict.fromkeys(["IDX.IXIC", "IDX.ISEQ", "IDX.SHCOMP", "IDX.TWSE", "IDX.KOSPI", "IDX.TSX", "IDX.JCI"],
                     "All-share or composite"),
     **dict.fromkeys(["IDX.SX5E", "IDX.SXXP"], "Regional (multi-country)"),
@@ -172,14 +173,18 @@ OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "world
 
 @lru_cache(maxsize=None)
 def regions() -> dict[str, dict]:
-    return tomllib.loads((CONFIG / "regions.toml").read_text())
+    from .universe import markets  # top-50 markets carry their UN M49 region in config/universe.toml
+    out = tomllib.loads((CONFIG / "regions.toml").read_text())
+    for m in markets():
+        out.setdefault(m["iso3"], {"region": m["region"], "sub_region": m["sub_region"]})
+    return out
 
 
 def stage_of(layer: str) -> int:
     return next(k for k, (_, layers) in STAGES.items() if layer in layers)
 
 
-LEGACY_EURO = {"DEM", "FRF", "ITL", "NLG", "IEP"}
+LEGACY_EURO = {"DEM", "FRF", "ITL", "NLG", "IEP", "ESP", "BEF", "ATS", "GRD", "LUF", "FIM"}
 
 
 def _currency_group(ccy: str) -> str:

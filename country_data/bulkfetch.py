@@ -15,6 +15,7 @@ Requests are sequential and paced; a 403/404 is logged and skipped, never retrie
 from __future__ import annotations
 
 import re
+import os
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -378,8 +379,11 @@ def portwatch(root: Path, log=print) -> int:
     total += len(rows)
     # country-level daily trade (PortWatch's own country aggregates; server-side statistics are refused)
     keep = "ISO3,country,date,portcalls,portcalls_container,portcalls_tanker,portcalls_dry_bulk,import,export"
-    for iso3 in ["WLD", "USA", "GBR", "FRA", "DEU", "NLD", "ITA", "IRL", "JPN", "HKG", "CHN", "TWN", "AUS", "KOR", "CAN",
-                 "BRA", "MEX", "IDN", "SGP", "SWE", "ISR", "ZAF", "SAU", "ARE", "VNM", "IND", "CHE"]:
+    from .catalogue import load_series
+    have = {p.stem.removeprefix("trade_country_") for p in d.glob("trade_country_*.json")}
+    wanted = ["WLD"] + sorted({x.source_code.split(":")[1] for x in load_series() if x.source == "portwatch"
+                               and x.source_code.startswith("trade:")})
+    for iso3 in [c for c in wanted if c not in have or not os.environ.get("PORTWATCH_MISSING_ONLY")]:
         out, offset = [], 0
         while True:
             params = {"where": f"ISO3='{iso3}'", "outFields": keep, "orderByFields": "date", "resultOffset": offset,

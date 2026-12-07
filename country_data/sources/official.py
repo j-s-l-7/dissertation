@@ -69,7 +69,9 @@ BIS_XRU_AREAS = ["IN", "GB", "XM", "CH", "JP", "HK", "CN", "TW", "AU", "KR", "CA
 def _bis_xru(freq: str) -> pd.DataFrame:
     # Collection A = average of the period (the daily rate for D). Monthly A reaches back furthest
     # (GBP from 1791, ZAR from 1900; probed 2026-12-02).
-    url = (f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_XRU/1.0/{freq}.{'+'.join(BIS_XRU_AREAS)}..A"
+    from ..universe import markets
+    areas = BIS_XRU_AREAS + [m["iso2"] for m in markets() if m["iso2"] not in BIS_XRU_AREAS]
+    url = (f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_XRU/1.0/{freq}.{'+'.join(areas)}..A"
            "?format=csv&detail=dataonly")
     return pd.read_csv(io.StringIO(_get(url).text))
 

@@ -36,6 +36,7 @@ class Country:
     access: str
     routes: tuple[str, ...]
     reference: bool = False
+    tier: str = "gift"  # gift = GIFT City list (countries.toml); top50 = config/universe.toml
 
     @property
     def score(self) -> int:
@@ -44,8 +45,13 @@ class Country:
 
 def load_countries(path: Path = CONFIG / "countries.toml") -> list[Country]:
     raw = tomllib.loads(path.read_text())["country"]
-    return [Country(c["iso3"], c["name"], c["relevance"], c["time_to_data"], c["access"],
-                    tuple(c.get("routes", [])), c.get("reference", False)) for c in raw]
+    out = [Country(c["iso3"], c["name"], c["relevance"], c["time_to_data"], c["access"],
+                   tuple(c.get("routes", [])), c.get("reference", False)) for c in raw]
+    if path == CONFIG / "countries.toml":  # markets added by the top-50 coverage rule rank after the GIFT City list
+        from .universe import markets
+        have = {c.iso3 for c in out}
+        out += [Country(m["iso3"], m["name"], 1, 3, "none", (), False, "top50") for m in markets() if m["iso3"] not in have]
+    return out
 
 
 def ranked(countries: list[Country]) -> list[Country]:
@@ -55,6 +61,11 @@ def ranked(countries: list[Country]) -> list[Country]:
 
 def load_series(path: Path = CONFIG / "series.toml") -> list[Series]:
     layers = tomllib.loads(path.read_text())["layers"]
+    generated = CONFIG / "series_universe.toml"  # rows for the top-50 markets (country_data.universe)
+    if path == CONFIG / "series.toml" and generated.exists():
+        for layer, body in tomllib.loads(generated.read_text())["layers"].items():
+            layers.setdefault(layer, {"rows": []})
+            layers[layer] = {**layers[layer], "rows": layers[layer]["rows"] + body["rows"]}
     out = []
     for layer, body in layers.items():
         for row in body["rows"]:

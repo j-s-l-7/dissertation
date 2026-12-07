@@ -431,9 +431,8 @@ SCOPE_TEXT = {
 
 
 def regions_map() -> dict[str, dict]:
-    import tomllib
-    p = Path(__file__).resolve().parent.parent / "config" / "regions.toml"
-    return tomllib.loads(p.read_text()) if p.exists() else {}
+    from .taxonomy import regions
+    return regions()
 
 
 def _company_row(tools, symbol: str):

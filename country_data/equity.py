@@ -46,6 +46,19 @@ LOCAL_CCY = {"USA": "USD", "GBR": "GBP", "FRA": "EUR", "DEU": "EUR", "NLD": "EUR
              "JPN": "JPY", "CHE": "CHF", "HKG": "HKD", "CHN": "CNY", "CAN": "CAD", "TWN": "TWD", "BRA": "BRL",
              "AUS": "AUD", "KOR": "KRW", "MEX": "MXN", "IDN": "IDR", "SGP": "SGD", "SWE": "SEK", "ISR": "ILS",
              "ZAF": "ZAR", "SAU": "SAR", "ARE": "AED", "VNM": "VND"}
+
+
+def _add_universe() -> None:
+    from .universe import markets, probes
+    found = probes()
+    for m in markets():
+        ex = [e for e in m.get("yahoo_exchanges", []) if found.get(m["iso3"], {}).get(f"listings_{e}", 0) > 0]
+        if ex:
+            EXCHANGES.setdefault(m["iso3"], ex)
+            LOCAL_CCY.setdefault(m["iso3"], m["currency"])
+
+
+_add_universe()
 MINOR_UNITS = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ZAC": ("ZAR", 0.01),
                "ILA": ("ILS", 0.01)}
 PRICE_COLS = ["open", "high", "low", "close", "adj_close"]
