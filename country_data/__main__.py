@@ -134,9 +134,9 @@ def _jobs(countries_text: list[str]) -> tuple[list[tuple[str, list[str]]], list[
     yahoo = {l for g in yahoo_groups for l in g}
     phase1 = [(f"yahoo-{'+'.join(g)}", ["fetch", "--layer", *g]) for g in yahoo_groups]
     phase1 += [(layer, ["fetch", "--layer", layer]) for layer in LAYERS if layer not in yahoo and layer != "credit"]
-    # Wikipedia text is not here: it answers parallel clients with 429 and changes slowly, so it runs on
-    # its own, weekly (scripts/refresh.sh weekly, or: python -m country_data text wikipedia).
-    phase1 += [("geofacts", ["text", "geofacts"]), ("leaders", ["text", "leaders"])]
+    # No Wikipedia text or Wikidata facts (user, 2026-12-07: not a reliable source). Leaders (Wikidata) stay until a
+    # primary leader-tenure source replaces them, because the scorecard's politics rule reads them.
+    phase1 += [("leaders", ["text", "leaders"])]
     return phase1, [("credit", ["fetch", "--layer", "credit"])]
 
 

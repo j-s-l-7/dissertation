@@ -14,7 +14,7 @@ cd "$REPO" || exit 1
   echo "=== $(date '+%Y-%m-%d %H:%M:%S %Z') refresh $MODE"
   case "$MODE" in
     daily)  "$PY" -m country_data run-all --parallel 18 ;;
-    weekly) "$PY" -m country_data text wikipedia ;;
+    weekly) echo "weekly: no jobs (Wikipedia text dropped 2026-12-07)" ;;
     *)      echo "unknown mode: $MODE"; exit 2 ;;
   esac
   rc=$?
