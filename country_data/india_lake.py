@@ -158,4 +158,7 @@ def run(root: Path, snapshot: Path | None = None, log=print) -> dict:
     log(f"India: {written:,} price files ({int((comp['status'] == 'Listed').sum()):,} listed, "
         f"{int((comp['status'] == 'Delisted').sum()):,} delisted); fundamentals {len(ff):,} facts; "
         f"daily returns within 0.5% of the lake's Yahoo adjusted closes on {match:.1%} of days ({len(rows)} stocks)")
+    from . import india_history  # the 1994-2010 NSE history goes back under the rewritten lake files
+    if (root / "curated" / "equity" / "exchange" / "IND" / india_history.HISTORY).exists():
+        india_history.splice(root, log=log)
     return {"files": written, "match": match}

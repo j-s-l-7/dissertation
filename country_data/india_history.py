@@ -2,13 +2,17 @@
 for the years the Scraper lake does not hold (its NSE files start 2010-01-01).
 
   python -m country_data india-history download     raw daily files -> data/raw/nse_bhav/<year>/ (resumable)
+  python -m country_data india-history build        all files -> curated/equity/exchange/IND/nse_1994_2010.parquet
+  python -m country_data india-history splice       under the lake's 2010+ prices; pre-2010 exits added as delisted
   python -m country_data india-history status
 
 One client, one host, a pause between requests. 404 = no session that day (holiday), remembered in missing.json.
 HTTP 401/403/429 or a bot-check page stops the run: it is never worked around.
 
-The build step (prices per symbol, splits and bonuses adjusted from NSE's own previous-close field, spliced under the
-lake's 2010+ files and checked against them on the first half of 2010) comes once the files are in.
+Adjustment: on an ex-date NSE sets the previous close to the adjusted base price, so factor = PREVCLOSE / prior
+CLOSE (1 on ordinary days) captures splits, bonuses and rights; ordinary dividends are not adjusted before 2010.
+Checked on Dec 2009 - Feb 2010 against the lake: daily returns match on 99.8% of overlap days once 8 Feb 2010 is
+left out (the lake lacks the Saturday 6 Feb 2010 session; known issue ind-weekend-sessions).
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
 import requests
 
 URL = "https://nsearchives.nseindia.com/content/historical/EQUITIES/{d:%Y}/{mon}/cm{d:%d}{mon}{d:%Y}bhav.csv.zip"
@@ -40,10 +45,11 @@ def path_for(root: Path, d: date) -> Path:
 
 
 def days(first: date = FIRST, last: date = LAST):
+    """Every calendar day: NSE has held weekend sessions (e.g. Saturday 6 Feb 2010); without them the next
+    day's previous close would look like a corporate action. Non-session days answer 404 once and are remembered."""
     d = first
     while d <= last:
-        if d.weekday() < 5:
-            yield d
+        yield d
         d += timedelta(days=1)
 
 
@@ -98,3 +104,167 @@ def status(root: Path) -> dict:
     return {"files": len(files), "non_session_days": len(missing),
             "left": len(all_days) - len(files) - len(missing),
             "first": files[0].name if files else None, "last": files[-1].name if files else None}
+
+
+# ---------------------------------------------------------------- build: adjusted prices 1994-2010
+
+SERIES = ("EQ", "BE", "BZ")  # rolling settlement, trade-for-trade, and Z-group trade-for-trade: one company's equity
+ADJ_TOL = 0.002              # |PREVCLOSE / prior CLOSE - 1| below this is rounding, not a corporate action
+HISTORY = "nse_1994_2010.parquet"
+ADJUSTMENT = ("NSE previous-close reference before 2010 (splits, bonuses, rights; ordinary dividends not adjusted), "
+              "scaled to the lake's adjusted close on the first common day; lake corporate-action factors from 2010")
+
+
+def _read_day(p: Path) -> pd.DataFrame:
+    import io
+    import zipfile
+    with zipfile.ZipFile(p) as z:
+        df = pd.read_csv(io.BytesIO(z.read(z.namelist()[0])), dtype=str)
+    df.columns = [c.strip().upper() for c in df.columns]
+    df = df[df["SERIES"].str.strip().isin(SERIES)]
+    out = pd.DataFrame({"symbol": df["SYMBOL"].str.strip(), "series": df["SERIES"].str.strip(),
+                        "date": pd.to_datetime(df["TIMESTAMP"].str.strip(), format="%d-%b-%Y")})
+    for src, dst in (("OPEN", "open"), ("HIGH", "high"), ("LOW", "low"), ("CLOSE", "close"),
+                     ("PREVCLOSE", "prevclose"), ("TOTTRDQTY", "volume"), ("TOTTRDVAL", "value")):
+        out[dst] = pd.to_numeric(df[src], errors="coerce")
+    return out
+
+
+def _rename(df: pd.DataFrame, changes: pd.DataFrame) -> pd.DataFrame:
+    """Rows of an old symbol dated before its change take the new symbol; applied in date order, so chains
+    (A -> B -> C) resolve and a symbol later reused by another company keeps its later rows."""
+    import numpy as np
+    df = df.reset_index(drop=True)
+    sym = df["symbol"].to_numpy(dtype=object, copy=True)
+    dates = df["date"].to_numpy()
+    pos = {k: np.asarray(v) for k, v in df.groupby("symbol").indices.items()}
+    for old, new, eff in changes[["old", "new", "eff"]].itertuples(index=False):
+        idx = pos.get(old)
+        if idx is None or not len(idx):
+            continue
+        before = dates[idx] < np.datetime64(eff)
+        if not before.any():
+            continue
+        sym[idx[before]] = new
+        pos[new] = np.concatenate([pos.get(new, np.array([], dtype=int)), idx[before]])
+        pos[old] = idx[~before]
+    return df.assign(symbol=sym)
+
+
+def build(root: Path, log=print) -> dict:
+    """All daily files -> one table of split/bonus-adjusted prices per symbol (latest NSE symbol as of mid-2010)."""
+    files = sorted(raw_dir(root).glob("*/cm*bhav.csv.zip"))
+    if not files:
+        raise FileNotFoundError("no NSE daily files; run `india-history download` first")
+    df = pd.concat([_read_day(p) for p in files], ignore_index=True)
+    # one row per symbol and day: the rolling-settlement series first
+    df["rank"] = df["series"].map({s: i for i, s in enumerate(SERIES)})
+    df = df.sort_values(["symbol", "date", "rank"]).drop_duplicates(["symbol", "date"]).drop(columns="rank")
+    sc = pd.read_csv(raw_dir(root) / "symbolchange.csv", dtype=str)
+    sc.columns = [c.strip() for c in sc.columns]
+    changes = pd.DataFrame({"old": sc["OLD SYMBOL"].str.strip(), "new": sc["NEW SYMBOL"].str.strip(),
+                            "eff": pd.to_datetime(sc["EFFECTIVE DATE"].str.strip(), format="%d-%b-%Y")})
+    changes = changes.sort_values("eff")  # every change to today: the lake names companies by their latest symbol
+    df = _rename(df, changes)
+    df = df.sort_values(["symbol", "date"]).drop_duplicates(["symbol", "date"], keep="last").reset_index(drop=True)
+    prior = df.groupby("symbol")["close"].shift()
+    f = (df["prevclose"] / prior).where(prior.notna() & df["prevclose"].gt(0), 1.0)
+    df["factor"] = f.where((f - 1).abs() >= ADJ_TOL, 1.0)
+    # a day on which many stocks' previous close differs from the stored prior close follows a session we do not
+    # hold; corporate actions never touch a fifth of the market on one day
+    share = df.groupby("date")["factor"].transform(lambda x: (x != 1).mean())
+    gaps = sorted(df.loc[share > 0.2, "date"].dt.date.astype(str).unique())
+    df.loc[share > 0.2, "factor"] = 1.0
+    if gaps:
+        log(f"  days after a missing session (factors reset): {gaps}")
+    out = raw_dir(root).parents[1] / "curated" / "equity" / "exchange" / "IND"
+    out.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(out / HISTORY, index=False)
+    n_ca = int((df["factor"] != 1).sum())
+    log(f"NSE 1994-2010: {len(df):,} rows, {df['symbol'].nunique():,} symbols, {df['date'].nunique():,} days, "
+        f"{n_ca:,} corporate-action days, {len(changes):,} symbol changes applied")
+    return {"rows": len(df), "symbols": int(df["symbol"].nunique()), "days": int(df["date"].nunique()),
+            "corporate_action_days": n_ca}
+
+
+def splice(root: Path, log=print) -> dict:
+    """Put the 1994-2010 history under each company's lake prices (anchored on the first common day, checked on
+    the overlap), and add companies that left NSE before 2010 as delisted (IND:<symbol>). Idempotent; runs after
+    `india` (india_lake), which rewrites the lake files and the company table."""
+    import numpy as np
+    from .equity import price_path
+    root = Path(root)
+    ex = root / "curated" / "equity" / "exchange" / "IND"
+    hist = pd.read_parquet(ex / HISTORY)
+    comp_path = root / "curated" / "equity" / "india_companies.parquet"
+    comp = pd.read_parquet(comp_path)
+    start = pd.Timestamp("2010-01-01")
+    stats = {"extended": 0, "new_delisted": 0, "anchor_mismatch": 0, "overlap_days": 0, "overlap_match": 0}
+    added = []
+    for sym, h in hist.groupby("symbol", sort=False):
+        h = h.sort_values("date").reset_index(drop=True)
+        cands = [f"{sym}.NS", f"IND:{sym}"]
+        lake, path = None, None
+        for c in cands:
+            p = price_path(root, "IND", c)
+            if p.exists():
+                lk = pd.read_parquet(p)
+                lk = lk[pd.to_datetime(lk["date"]) >= start]
+                if len(lk) and pd.to_datetime(lk["date"]).min() <= h["date"].max():
+                    lake, path, name = lk, p, c
+                    break
+        if lake is not None:
+            lake = lake.assign(date=pd.to_datetime(lake["date"])).sort_values("date")
+            L = lake["date"].iloc[0]
+            hh = h[h["date"] <= L]
+            if hh.empty or hh["date"].iloc[-1] != L:
+                stats["anchor_mismatch"] += 1
+                continue
+            lc, hc = float(lake["close"].iloc[0]), float(hh["close"].iloc[-1])
+            if not (hc > 0 and abs(lc / hc - 1) < 0.01):
+                stats["anchor_mismatch"] += 1
+                continue
+            # adjusted on the overlap, anchored at L, against the lake's adjusted returns
+            ov = h[h["date"] >= L].set_index("date")
+            ov_adj = ov["close"] * ov["factor"].iloc[::-1].cumprod().iloc[::-1].shift(-1, fill_value=1.0)
+            r1 = ov_adj.pct_change().dropna()
+            r2 = lake.set_index("date")["adj_close"].pct_change().reindex(r1.index).dropna()
+            r1 = r1.reindex(r2.index)
+            stats["overlap_days"] += len(r2)
+            stats["overlap_match"] += int(((r1 - r2).abs() < 0.005).sum())
+            scale = float(lake["adj_close"].iloc[0]) / hc
+            cum = hh["factor"].iloc[::-1].cumprod().iloc[::-1].shift(-1, fill_value=1.0)  # factors after each day, up to L
+            pre = hh[hh["date"] < L]
+            adj = (pre["close"] * cum.iloc[:len(pre)].to_numpy() * scale).to_numpy()
+            day = pre["date"].dt.strftime("%Y-%m-%d")  # the lake stores dates as text
+            new = pd.DataFrame({"symbol": name, "date": day, "open": pre["open"], "high": pre["high"],
+                                "low": pre["low"], "close": pre["close"], "adj_close": adj,
+                                "volume": pre["volume"].astype(float), "available_from": day})
+            full = pd.read_parquet(path)
+            full = full[pd.to_datetime(full["date"]) >= start]
+            pd.concat([new.astype(full.dtypes.to_dict()), full], ignore_index=True).to_parquet(path, index=False)
+            stats["extended"] += 1
+        elif h["date"].max() < start:
+            name = f"IND:{sym}"
+            p = price_path(root, "IND", name)
+            if p.exists():  # a different, later company under the same delisted name
+                name = f"IND:{sym}~{h['date'].max():%Y}"
+                p = price_path(root, "IND", name)
+            cum = h["factor"].iloc[::-1].cumprod().iloc[::-1].shift(-1, fill_value=1.0)
+            day = h["date"].dt.strftime("%Y-%m-%d")
+            pd.DataFrame({"symbol": name, "date": day, "open": h["open"], "high": h["high"], "low": h["low"],
+                          "close": h["close"], "adj_close": h["close"] * cum, "volume": h["volume"].astype(float),
+                          "available_from": day}).to_parquet(p, index=False)
+            added.append({"symbol": name, "iso3": "IND", "exchange": "NSI", "exchange_name": "NSE (daily files 1994-2010)",
+                          "name": sym, "currency": "INR", "exit_date": f"{h['date'].max():%Y-%m-%d}",
+                          "source": "NSE bhavcopy 1994-2010",
+                          "adjustment": "NSE previous-close reference (splits, bonuses, rights; ordinary dividends not adjusted)",
+                          "adjusted": True, "security_type": "Common", "listing_type": "primary", "status": "Delisted"})
+            stats["new_delisted"] += 1
+    if added:
+        comp = comp[~comp["symbol"].isin({a["symbol"] for a in added})]
+        add = pd.DataFrame(added)
+        pd.concat([comp, add], ignore_index=True).to_parquet(comp_path, index=False)
+    stats["overlap_match_share"] = round(stats["overlap_match"] / max(stats["overlap_days"], 1), 4)
+    log(f"India 1994-2010 splice: {stats}")
+    return stats

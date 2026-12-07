@@ -91,3 +91,23 @@ mechanism = "The TA-125 daily index file has 1,130 Friday rows and no Sunday row
 effect = "Daily Israeli index volatility is understated and its weekly pattern is wrong. The market regime models (GARCH, tail index) were fitted with these rows; monthly index returns are unaffected unless a month ends on such a Friday."
 status = "open"
 fix = "The deep-learning tier drops Friday rows dated before 2026-01-05 (config/dl_prereg.toml), and since 5 Dec so do the regime models (equity.drop_non_sessions): Israel's annual volatility rose from 20.1% to 21.7% and GARCH persistence fell from 1.000 to 0.994. Still open: the missing Sunday sessions need a second source."
+
+[[issue]]
+id = "survivorship"
+market = "USA, JPN, KOR, HKG, GBR, CAN, AUS, DEU, FRA and the other markets without delisted prices"
+period = "all history"
+found = "2026-12-07"
+mechanism = "Company prices come from Yahoo, which keeps only companies listed today. Delisted companies with prices exist only for CHN (343, adjusted), TWN (183, adjusted), IND (836, from the NSE bhavcopy lake) and BRA (613, raw, excluded). The US alone has 11,313 known exits with no prices."
+effect = "In the survivor-only markets the past cross-section misses companies that later failed or were taken over. Average returns are biased up, and long-short results can be biased in either direction (most likely through the small and distressed names). The stock-model ladder (run 20261204-215000-amend7 and amendment 8) was built on this panel; its pre-registration does not mention survivorship."
+status = "open"
+fix = "Not fixed. Planned: compare results in CHN, TWN and IND with and without their delisted companies to size the bias; look for a free delisted-inclusive source per market. Until then the net-of-cost figures are read as upper bounds in survivor-only markets."
+
+[[issue]]
+id = "ind-weekend-sessions"
+market = "IND"
+period = "2010 onward (Scraper lake NSE files); fixed for 1994-2010 in country_data.india_history"
+found = "2026-12-07"
+mechanism = "The Scraper lake's NSE daily-file fetcher asks for weekdays only, so NSE's weekend sessions (Saturday 6 Feb 2010; budget-day Saturdays; Diwali muhurat sessions on weekends) are missing. On the next session the stored return spans two sessions."
+effect = "Daily returns and volatility on those days are wrong (608 stocks on 8 Feb 2010); monthly returns are unaffected unless a month ends on a missing weekend session. Found while checking the 1994-2010 NSE history against the lake (99.8% of overlap days match once 8 Feb 2010 is left out)."
+status = "open"
+fix = "The 1994-2010 download tries every calendar day. The lake's fetcher needs the same change, then a refetch of the weekend dates."

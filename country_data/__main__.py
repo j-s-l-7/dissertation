@@ -446,7 +446,7 @@ def main(argv=None) -> int:
     sub.add_parser("atlas")
     sub.add_parser("regimes")
     ih = sub.add_parser("india-history", help="NSE daily files 1994-2010 (before the Scraper lake's 2010 start)")
-    ih.add_argument("action", choices=["download", "status"])
+    ih.add_argument("action", choices=["download", "build", "splice", "status"])
     un = sub.add_parser("universe", help="top-50 markets: probe Yahoo candidates, then build their catalogue rows")
     un.add_argument("action", choices=["probe", "build"])
     dy = sub.add_parser("dyads")
@@ -491,8 +491,13 @@ def main(argv=None) -> int:
 
 def cmd_india_history(args) -> None:
     from . import india_history as ih
+    log = lambda m: print(m, flush=True)  # noqa: E731
     if args.action == "download":
-        print(ih.download(args.data_dir, log=lambda m: print(m, flush=True)))
+        print(ih.download(args.data_dir, log=log))
+    elif args.action == "build":
+        ih.build(args.data_dir, log=log)
+    elif args.action == "splice":
+        ih.splice(args.data_dir, log=log)
     print(ih.status(args.data_dir))
 
 
