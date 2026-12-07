@@ -366,3 +366,108 @@ def rebuild_events(root: Path, log=print) -> pd.DataFrame:
     ev.to_parquet(out / "sec_earnings_events.parquet", index=False)
     log(f"SEC earnings events: {len(ev):,} ({ev['item'].value_counts().to_dict()}), {ev['filed'].min()} to {ev['filed'].max()}")
     return ev
+
+
+# ---------------------------------------------------------------- foreign private issuers (20-F, 40-F, 6-K)
+# Non-US companies listed in the US file annual reports (20-F; 40-F for Canadians) and current reports (6-K: earnings
+# releases, results presentations, often call transcripts) with the SEC: free, regulated, same format in every country.
+
+FOREIGN_FORMS = {"20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A"}
+FOREIGN_SCHEMA = pa.schema([("cik", pa.string()), ("accession", pa.string()), ("form", pa.string()),
+                            ("filed", pa.string()), ("accepted", pa.string()), ("report_date", pa.string()),
+                            ("primary_doc", pa.string()), ("doc_desc", pa.string()), ("size", pa.int64())])
+ISSUER_SCHEMA = pa.schema([("cik", pa.string()), ("name", pa.string()), ("tickers", pa.string()),
+                           ("exchanges", pa.string()), ("country", pa.string()), ("country_code", pa.string()),
+                           ("incorporated", pa.string()), ("category", pa.string()), ("foreign_location", pa.bool_())])
+COUNTRY_ALIASES = {"INDIA": "IND", "CANADA (FEDERAL LEVEL)": "CAN", "KOREA, REPUBLIC OF": "KOR", "KOREA (SOUTH)": "KOR", "SOUTH KOREA": "KOR", "TAIWAN, PROVINCE OF CHINA": "TWN",
+                   "TAIWAN": "TWN", "HONG KONG": "HKG", "CHINA": "CHN", "UNITED KINGDOM": "GBR", "RUSSIAN FEDERATION": "RUS",
+                   "RUSSIA": "RUS", "VIET NAM": "VNM", "VIETNAM": "VNM", "TURKEY": "TUR", "TURKIYE": "TUR",
+                   "IRAN, ISLAMIC REPUBLIC OF": "IRN", "UNITED ARAB EMIRATES": "ARE", "NETHERLANDS": "NLD",
+                   "CZECH REPUBLIC": "CZE", "CZECHIA": "CZE"}
+
+
+def _foreign_part(job: tuple) -> tuple[int, int]:
+    path, names, out_f, out_i = job
+    cols = {f.name: [] for f in FOREIGN_SCHEMA}
+    prof = {f.name: [] for f in ISSUER_SCHEMA}
+    with zipfile.ZipFile(path) as z:
+        for name in names:
+            j = json.loads(z.read(name))
+            main = "-submissions-" not in name
+            block = j.get("filings", {}).get("recent", {}) if main else j
+            forms = block.get("form") or []
+            hits = [i for i, f in enumerate(forms) if f in FOREIGN_FORMS]
+            cik = name[3:13]
+            for i in hits:
+                cols["cik"].append(cik)
+                for k, src in (("accession", "accessionNumber"), ("form", "form"), ("filed", "filingDate"),
+                               ("accepted", "acceptanceDateTime"), ("report_date", "reportDate"),
+                               ("primary_doc", "primaryDocument"), ("doc_desc", "primaryDocDescription"), ("size", "size")):
+                    v = block.get(src) or []
+                    cols[k].append(v[i] if i < len(v) else None)
+            if main:
+                b = (j.get("addresses") or {}).get("business") or {}
+                if hits or b.get("isForeignLocation") == 1:
+                    prof["cik"].append(cik)
+                    prof["name"].append(j.get("name"))
+                    prof["tickers"].append(",".join(j.get("tickers") or []))
+                    prof["exchanges"].append(",".join(x or "" for x in (j.get("exchanges") or [])))
+                    prof["country"].append(b.get("country") or b.get("stateOrCountryDescription"))
+                    prof["country_code"].append(b.get("countryCode") or b.get("stateOrCountry"))
+                    prof["incorporated"].append(j.get("stateOfIncorporationDescription") or j.get("stateOfIncorporation"))
+                    prof["category"].append(j.get("category"))
+                    prof["foreign_location"].append(b.get("isForeignLocation") == 1)
+    cols["size"] = [int(x) if x is not None else None for x in cols["size"]]
+    pq.write_table(pa.Table.from_pydict(cols, schema=FOREIGN_SCHEMA), out_f)
+    pq.write_table(pa.Table.from_pydict(prof, schema=ISSUER_SCHEMA), out_i)
+    return len(cols["cik"]), len(prof["cik"])
+
+
+def _iso3(country: str | None, names: dict[str, str]) -> str | None:
+    if not isinstance(country, str) or not country.strip():
+        return None
+    c = country.strip().upper()
+    if c.endswith(", CANADA"):  # Canadian filers carry their province
+        return "CAN"
+    return COUNTRY_ALIASES.get(c) or names.get(c)
+
+
+def write_foreign(root: Path, workers: int = 3, chunks: int = 48, log=print) -> pd.DataFrame:
+    """sec_foreign_filings.parquet (every 20-F, 40-F and 6-K) and sec_foreign_issuers.parquet (filer, country by business
+    address, counts). `earnings` flags 6-Ks whose own description says results of operations / earnings / results."""
+    from concurrent.futures import ProcessPoolExecutor
+    from .catalogue import load_countries
+    path = raw_dir(root) / "submissions.zip"
+    names = _json_names(path)
+    out = out_dir(root)
+    parts = out / "sec_foreign_parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    jobs = [(str(path), names[i::chunks], str(parts / f"f-{i:03d}.parquet"), str(parts / f"i-{i:03d}.parquet"))
+            for i in range(chunks)]
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(_foreign_part, jobs))
+    f = pd.concat([pd.read_parquet(j[2]) for j in jobs], ignore_index=True).drop_duplicates("accession")
+    iss = pd.concat([pd.read_parquet(j[3]) for j in jobs], ignore_index=True).drop_duplicates("cik")
+    for j in jobs:
+        Path(j[2]).unlink()
+        Path(j[3]).unlink()
+    parts.rmdir()
+    d = f["doc_desc"].fillna("").str.upper()
+    f["earnings"] = f["form"].str.startswith("6-K") & d.str.contains(
+        r"RESULTS OF OPERATION|EARNINGS|FINANCIAL RESULTS|QUARTERLY RESULTS|RESULTS FOR|INTERIM REPORT|HALF[- ]YEAR")
+    f["transcript"] = d.str.contains("TRANSCRIPT")
+    names_map = {c.name.upper(): c.iso3 for c in load_countries()}
+    iss["country_iso3"] = [_iso3(c, names_map) for c in iss["country"]]
+    g = f.groupby("cik")
+    iss = iss.merge(pd.DataFrame({"n_annual": g["form"].apply(lambda s: s.str.match(r"(20|40)-F").sum()),
+                                  "n_6k": g["form"].apply(lambda s: s.str.startswith("6-K").sum()),
+                                  "n_earnings": g["earnings"].sum(), "first_filed": g["filed"].min(),
+                                  "last_filed": g["filed"].max()}).reset_index(), on="cik", how="left")
+    f.to_parquet(out / "sec_foreign_filings.parquet", index=False)
+    iss.to_parquet(out / "sec_foreign_issuers.parquet", index=False)
+    filers = iss[iss["n_annual"].fillna(0) + iss["n_6k"].fillna(0) > 0]
+    log(f"SEC foreign issuers: {len(f):,} filings (20-F/40-F {int(f['form'].str.match(r'(20|40)-F').sum()):,}, "
+        f"6-K {int(f['form'].str.startswith('6-K').sum()):,}, flagged earnings {int(f['earnings'].sum()):,}, "
+        f"transcripts {int(f['transcript'].sum()):,}) from {len(filers):,} filers in "
+        f"{filers['country'].nunique()} countries; {f['filed'].min()} to {f['filed'].max()}")
+    return iss
