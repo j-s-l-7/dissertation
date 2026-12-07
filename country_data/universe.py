@@ -126,7 +126,9 @@ def build(log=print) -> dict[str, int]:
         lines.append(f"[layers.{layer}]\nrows = [")
         lines += [f"  {json.dumps(r, ensure_ascii=False)}," for r in rows]
         lines.append("]\n")
-    GENERATED.write_text("\n".join(lines))
+    tmp = GENERATED.with_suffix(".tmp")  # atomic: other processes may be reading the catalogue
+    tmp.write_text("\n".join(lines))
+    tmp.replace(GENERATED)
     counts = {k: len(v) for k, v in layers.items()}
     log(f"universe: {sum(counts.values())} series for {len(markets())} new markets -> {GENERATED.name}")
     return counts
