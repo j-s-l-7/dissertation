@@ -141,3 +141,33 @@ mechanism = "IMF (IMF.RATE_POLICY) and BIS (RATE.POLICY) policy rates agree to 0
 effect = "A policy-rate series for these markets depends on the source; month-end vs average timing also shows around rate changes."
 status = "open"
 fix = "Pick one source per market and state it; for Switzerland before 2019 and Turkey before 2018 check the central bank's own definition."
+
+[[issue]]
+id = "irn-tsetmc-code-switch"
+market = "IRN"
+period = "2004-2026"
+found = "2026-12-08"
+mechanism = "When TSETMC moves a share to a new instrument code, the new code starts with placeholder rows (1,000 rials, no trades), and its first trade reports that placeholder as the previous close. Chaining closes on the exchange's reference prices read it as an 11-62x jump (e.g. IRO1KVRZ0001 on 2015-03-18: raw close 14,366 -> 14,418, adjusted x14.4)."
+effect = "17 false non-reversing 10x steps in 689 Iranian shares in the first build (8 Dec)."
+status = "fixed"
+fix = "Fixed 2026-12-08 (exchange_eod.tsetmc_build): the chain runs over traded days only, and on the first trade of a new code it chains from the old code's last close (a step beyond +-50% counts as no change). Non-reversing 10x steps fell from 21 to 6, daily moves beyond 50% from 992 to 852; the 6 left are steps in the exchange's own raw closes (see eod-level-steps)."
+
+[[issue]]
+id = "phl-raw-closes"
+market = "PHL"
+period = "all"
+found = "2026-12-08"
+mechanism = "PSE Edge chart data are raw closes with no corporate-action adjustment. Splits and stock dividends appear as level steps: 14 non-reversing 10x steps in 281 companies (e.g. COSCO x102 on 2013-05-14, APL x0.012 on 2016-10-20)."
+effect = "Returns across a split are wrong in the raw series."
+status = "screened"
+fix = "The companies carry adjusted = false, so their prices never enter aggregates, characteristics or portfolios (the rule that applies to Brazil's raw COTAHIST files). Usable once the PSE's stock-dividend and split disclosures are parsed into adjustment factors."
+
+[[issue]]
+id = "eod-level-steps"
+market = "IRN; NGA; PER"
+period = "various"
+found = "2026-12-08"
+mechanism = "Level steps of 10x or more that do not reverse within 5 trading days, present in the exchanges' own closes: Iran 6 of 689 shares (IRO1SLMN0001 x0.1 2004-02-23, IRO1TBHM0001 x0.08 2007-12-31, IRO1PELC0001 2009-09-26, IRO1NOSH0001 2012-12-17, IRO1BENB0001 x19.5 after a 36-day halt in 2014, IRO3SRMY0001 2026-07-14); Nigeria 3 funds and ETFs (MERGROWTH, MERVALUE, VSPBONDETF, 2024); Peru 3 after halts of 75 days to 7 years (AGMR, PIURAI1, SEALDC1)."
+effect = "One wrong return per step. Rates of daily moves beyond 50% (0.08-0.09%) are in line with Yahoo files (Thailand 0.05%)."
+status = "screened"
+fix = "The equity build flags month-end steps above 10x, and flagged companies stay out of characteristics and portfolios. Each step needs a corporate-action record or a second source before it can be corrected."

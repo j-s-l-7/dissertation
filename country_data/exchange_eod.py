@@ -341,7 +341,7 @@ def tsetmc_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFr
         for code in [*v.get("old", []), v["index"]]:  # previous codes first; the current code wins on shared days
             p = d / "daily" / f"{code}.json.gz"
             if p.exists():
-                parts.append(pd.DataFrame(_read_json(p)))
+                parts.append(pd.DataFrame(_read_json(p)).assign(code=str(code)))
         if not parts or all(x.empty for x in parts):
             continue
         g = pd.concat([x for x in parts if not x.empty], ignore_index=True)
@@ -349,11 +349,20 @@ def tsetmc_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFr
         g = g[g["pClosing"] > 0]
         if g.empty:
             continue
-        adj = chain(g["pClosing"].to_numpy(float), g["priceYesterday"].to_numpy(float))
-        g = g.assign(adj=adj)
         g = g[g["zTotTran"] > 0]  # days with trades only (a halted share keeps a stale close)
         if g.empty:
             continue
+        # A new instrument code starts with placeholder rows (1,000 rials, no trades), so the reference price on its
+        # first trade is the placeholder, not the old code's last close (found 2026-12-08: 17 false 11-62x jumps).
+        # There, chain from the old code's last close; a step beyond +-50% is left out (Tehran's daily limits are a
+        # few percent), so the adjusted series shows no change that day.
+        close, ref = g["pClosing"].to_numpy(float), g["priceYesterday"].to_numpy(float).copy()
+        switch = (g["code"] != g["code"].shift()).to_numpy(copy=True)
+        switch[0] = False
+        prev = np.r_[np.nan, close[:-1]]
+        ok = (close / prev > 2 / 3) & (close / prev < 1.5)
+        ref[switch] = np.where(ok[switch], prev[switch], np.nan)
+        g = g.assign(adj=chain(close, ref))
         dates = pd.to_datetime(g["dEven"].astype(int).astype(str), format="%Y%m%d")
         sym = f"IRN:{isin}"
         ds = dates.dt.strftime("%Y-%m-%d")
