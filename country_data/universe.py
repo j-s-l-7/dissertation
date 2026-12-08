@@ -34,6 +34,11 @@ JST_TEMPLATE = "DEU"
 JST_MARKETS = {"BEL", "DNK", "ESP", "FIN", "NOR", "PRT"}  # JST R6 countries among possible new markets
 ECB_CCY = {"AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "GBP", "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY",
            "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR"}
+# Areas with OECD monthly share prices (DF_FINMARK measure SHARE), probed 2026-12-08; the existing 20 are in series.toml
+OECD_SHARE = {"AUS", "AUT", "BEL", "BGR", "BRA", "CAN", "CHE", "CHL", "CHN", "COL", "CRI", "CZE", "DEU", "DNK", "ESP",
+              "EST", "FIN", "FRA", "GBR", "GRC", "HRV", "HUN", "IDN", "IND", "IRL", "ISL", "ISR", "ITA", "JPN", "KOR",
+              "LTU", "LUX", "LVA", "MEX", "NLD", "NOR", "NZL", "POL", "PRT", "ROU", "RUS", "SVK", "SVN", "SWE", "TUR",
+              "USA", "ZAF"}
 LANDLOCKED = {"AUT", "LUX", "CHE", "CZE", "HUN", "SVK"}  # no seaborne trade in PortWatch
 BIS_BULK = {"FIN.RPP_REAL": ("WS_SPP", "Q.{}.R.628", "Residential property prices, real (BIS, 2010 = 100)", "index", "fin_cycle", "macro_indicator"),
             "FIN.CREDIT_GAP": ("WS_CREDIT_GAP", "Q.{}.P.A.C", "Credit-to-GDP gap, private non-financial sector (actual minus one-sided HP trend)", "pp of GDP", "fin_cycle", "macro_indicator"),
@@ -92,6 +97,10 @@ def macro_rows(x: str, x2: str, template: dict[str, list], bulk_keys: dict[str, 
     for suffix, (sheet, col, name, unit, layer) in UNCERTAINTY.items():
         if col.format(x) in unc_cols.get(sheet, ()):
             add(layer, _row(f"{x}.{suffix}", x, "uncertainty", f"{sheet}:{col.format(x)}", name, unit, "", "uncertainty_index"))
+    if x in OECD_SHARE:
+        add("indices_monthly", _row(f"{x}.IDX.OECD_SHARE", x, "oecd", f"{x}:SHARE",
+                                    "Share price index, monthly (OECD from national sources, 2015 = 100)",
+                                    "index, 2015 = 100", "", "price_index"))
     return out
 
 

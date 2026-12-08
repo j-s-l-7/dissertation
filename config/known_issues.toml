@@ -111,3 +111,13 @@ mechanism = "The Scraper lake's NSE daily-file fetcher asks for weekdays only, s
 effect = "Daily returns and volatility on those days are wrong (608 stocks on 8 Feb 2010); monthly returns are unaffected unless a month ends on a missing weekend session. Found while checking the 1994-2010 NSE history against the lake (99.8% of overlap days match once 8 Feb 2010 is left out)."
 status = "open"
 fix = "The 1994-2010 download tries every calendar day. The lake's fetcher needs the same change, then a refetch of the weekend dates."
+
+[[issue]]
+id = "can-oecd-share-basis"
+market = "CAN"
+period = "before 2000"
+found = "2026-12-08"
+mechanism = "OECD's Canadian share price index (CAN.IDX.OECD_SHARE) is an end-of-month value before 2000 and a monthly average from 2000. Against the TSX from Yahoo, monthly returns correlate 1.00 with month-end closes in the 1980s-1990s and 0.996-1.000 with monthly averages from 2000. The other 19 OECD/Yahoo overlaps are monthly averages throughout (decade correlations 0.91-1.00, median 0.99)."
+effect = "A return across January 2000 mixes the two bases, and pre-2000 monthly volatility is higher than an average-based series would show; comparisons with other OECD countries before 2000 are on different bases."
+status = "open"
+fix = "Use the TSX month-end closes for Canada where they exist (1979+), or treat the OECD series before 2000 as month-end when comparing with other countries."

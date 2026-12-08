@@ -226,6 +226,7 @@ export type Profile = {
 
 export const LAYER_LABELS: Record<string, string> = {
   indices_broad: "Broad indices",
+  indices_monthly: "Share prices (monthly, OECD)",
   fx: "FX vs USD (Yahoo)",
   fx_official: "FX vs EUR (ECB official)",
   fx_bis: "FX vs USD (BIS official, daily)",

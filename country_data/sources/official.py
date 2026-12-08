@@ -160,7 +160,10 @@ def fetch_bisxru(source_code: str, kind: str = "") -> pd.Series:
 def fetch_oecd(source_code: str, kind: str = "") -> pd.Series:
     area, measure = source_code.split(":")
     df = _oecd_measure(measure)
-    return _series(df[df["REF_AREA"] == area], "TIME_PERIOD", "OBS_VALUE", "M", f"OECD {source_code}")
+    s = _series(df[df["REF_AREA"] == area], "TIME_PERIOD", "OBS_VALUE", "M", f"OECD {source_code}")
+    if kind == "price_index":  # a price index is never 0: OECD's zeros are placeholders (CHL 2026-09..11, SVN 1994)
+        s = s[s > 0]           # or values rounded away at the 2015 base (BRA before 1988-10, about 1e-8)
+    return s
 
 
 def fetch_ecb(source_code: str, kind: str = "") -> pd.Series:

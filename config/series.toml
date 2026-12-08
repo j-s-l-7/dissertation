@@ -2039,3 +2039,31 @@ rows = [
   ["ARE.DEF.ARMS_IMP", "ARE", "worldbank", "ARE:MS.MIL.MPRT.KD", "Arms imports (SIPRI trend-indicator values)", "SIPRI TIV", "", "macro_indicator"],
   ["VNM.DEF.ARMS_IMP", "VNM", "worldbank", "VNM:MS.MIL.MPRT.KD", "Arms imports (SIPRI trend-indicator values)", "SIPRI TIV", "", "macro_indicator"],
 ]
+
+# Second, independent source for the Yahoo broad indices (and a longer history): OECD Financial market dataset
+# (DSD_STES@DF_FINMARK, measure SHARE), compiled from national sources. Probed 2026-12-08: 48 areas, from 1950-2000.
+[layers.indices_monthly]
+freq = "M"
+rows = [
+  ["USA.IDX.OECD_SHARE", "USA", "oecd", "USA:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CHN.IDX.OECD_SHARE", "CHN", "oecd", "CHN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["IND.IDX.OECD_SHARE", "IND", "oecd", "IND:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["JPN.IDX.OECD_SHARE", "JPN", "oecd", "JPN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CAN.IDX.OECD_SHARE", "CAN", "oecd", "CAN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["GBR.IDX.OECD_SHARE", "GBR", "oecd", "GBR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["DEU.IDX.OECD_SHARE", "DEU", "oecd", "DEU:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["KOR.IDX.OECD_SHARE", "KOR", "oecd", "KOR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CHE.IDX.OECD_SHARE", "CHE", "oecd", "CHE:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["FRA.IDX.OECD_SHARE", "FRA", "oecd", "FRA:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["AUS.IDX.OECD_SHARE", "AUS", "oecd", "AUS:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["ZAF.IDX.OECD_SHARE", "ZAF", "oecd", "ZAF:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["NLD.IDX.OECD_SHARE", "NLD", "oecd", "NLD:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["IDN.IDX.OECD_SHARE", "IDN", "oecd", "IDN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["BRA.IDX.OECD_SHARE", "BRA", "oecd", "BRA:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["ITA.IDX.OECD_SHARE", "ITA", "oecd", "ITA:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["MEX.IDX.OECD_SHARE", "MEX", "oecd", "MEX:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["ISR.IDX.OECD_SHARE", "ISR", "oecd", "ISR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["SWE.IDX.OECD_SHARE", "SWE", "oecd", "SWE:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["IRL.IDX.OECD_SHARE", "IRL", "oecd", "IRL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["EMU.IDX.OECD_SHARE", "EMU", "oecd", "EA20:SHARE", "Share price index, euro area 20, monthly (OECD, 2015 = 100)", "index, 2015 = 100", "EUR", "price_index"],
+]

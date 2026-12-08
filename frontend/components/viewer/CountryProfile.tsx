@@ -9,7 +9,7 @@ import AskButton from "./AskButton";
 import type { Focus } from "@/lib/focus";
 
 const LAYER_ORDER = ["rates", "rates_daily", "yields", "yields_daily", "credit", "political", "political_monthly",
-  "macro", "geographic", "indices_broad", "etf_country", "fx", "fx_official", "indices_sector", "commodities", "commodities_monthly"];
+  "macro", "geographic", "indices_broad", "indices_monthly", "etf_country", "fx", "fx_official", "indices_sector", "commodities", "commodities_monthly"];
 
 export default function CountryProfile({ meta, country, onPlot, onAsk }: {
   meta: Meta; country: string | null; onPlot: (code: string) => void; onAsk?: (f: Focus) => void;

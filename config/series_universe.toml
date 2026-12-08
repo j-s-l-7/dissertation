@@ -8902,6 +8902,37 @@ rows = [
   ["VEN.POL.GPR", "VEN", "uncertainty", "gpr:GPRC_VEN", "Geopolitical Risk index, country (share of news articles)", "pct of articles", "", "uncertainty_index"],
 ]
 
+[layers.indices_monthly]
+rows = [
+  ["ESP.IDX.OECD_SHARE", "ESP", "oecd", "ESP:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["RUS.IDX.OECD_SHARE", "RUS", "oecd", "RUS:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CHL.IDX.OECD_SHARE", "CHL", "oecd", "CHL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["TUR.IDX.OECD_SHARE", "TUR", "oecd", "TUR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["BEL.IDX.OECD_SHARE", "BEL", "oecd", "BEL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["POL.IDX.OECD_SHARE", "POL", "oecd", "POL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["NOR.IDX.OECD_SHARE", "NOR", "oecd", "NOR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["AUT.IDX.OECD_SHARE", "AUT", "oecd", "AUT:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["DNK.IDX.OECD_SHARE", "DNK", "oecd", "DNK:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["COL.IDX.OECD_SHARE", "COL", "oecd", "COL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["GRC.IDX.OECD_SHARE", "GRC", "oecd", "GRC:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["NZL.IDX.OECD_SHARE", "NZL", "oecd", "NZL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["ROU.IDX.OECD_SHARE", "ROU", "oecd", "ROU:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["LUX.IDX.OECD_SHARE", "LUX", "oecd", "LUX:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["FIN.IDX.OECD_SHARE", "FIN", "oecd", "FIN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["BGR.IDX.OECD_SHARE", "BGR", "oecd", "BGR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CRI.IDX.OECD_SHARE", "CRI", "oecd", "CRI:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["CZE.IDX.OECD_SHARE", "CZE", "oecd", "CZE:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["EST.IDX.OECD_SHARE", "EST", "oecd", "EST:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["HRV.IDX.OECD_SHARE", "HRV", "oecd", "HRV:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["HUN.IDX.OECD_SHARE", "HUN", "oecd", "HUN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["ISL.IDX.OECD_SHARE", "ISL", "oecd", "ISL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["LTU.IDX.OECD_SHARE", "LTU", "oecd", "LTU:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["LVA.IDX.OECD_SHARE", "LVA", "oecd", "LVA:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["PRT.IDX.OECD_SHARE", "PRT", "oecd", "PRT:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["SVK.IDX.OECD_SHARE", "SVK", "oecd", "SVK:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+  ["SVN.IDX.OECD_SHARE", "SVN", "oecd", "SVN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
+]
+
 [layers.rates]
 rows = [
   ["ESP.RATE.POLICY", "ESP", "bis", "ES", "Central bank policy rate", "pct", "", "rate_pct"],
