@@ -312,7 +312,7 @@ def oecd_index_checks(root: Path) -> pd.DataFrame:
     data = Data(Path(root))
     cat = data.catalogue
     rows = []
-    for o in (s for s in cat.values() if s.layer == "indices_monthly" and s.code in data.codes):
+    for o in (s for s in cat.values() if s.layer == "indices_monthly" and s.source == "oecd" and s.code in data.codes):
         ro = np.log(data.series(o.code)).diff().dropna()
         ro.index = pd.DatetimeIndex(ro.index).as_unit("ns")
         best = None
@@ -332,6 +332,42 @@ def oecd_index_checks(root: Path) -> pd.DataFrame:
                                 "first": str(j.min().date()), "correlation": c}
         rows.append({"iso3": o.country_iso3, "oecd": o.code, **(best or {"index": "", "basis": "", "months": 0,
                                                                        "first": "", "correlation": float("nan")})})
+    return pd.DataFrame(rows)
+
+
+IMF_SHARE_BASIS = {"IMF.SHARE_EOP": "month end", "IMF.SHARE_AVG": "monthly average"}
+
+
+def imf_index_checks(root: Path) -> pd.DataFrame:
+    """IMF share price indices (second source) vs each Yahoo broad index of the same market, like with like: the
+    end-of-month series against Yahoo month-end closes, the monthly-average series against the mean of Yahoo's daily
+    closes. Correlation of monthly log returns over all common months; the best-matching Yahoo index is reported."""
+    from .viewdata import Data
+    data = Data(Path(root))
+    cat = data.catalogue
+    rows = []
+    for o in (s for s in cat.values() if s.layer == "indices_monthly" and s.source == "imfsdmx" and s.code in data.codes):
+        basis = next(b for suffix, b in IMF_SHARE_BASIS.items() if o.code.endswith(suffix))
+        ro = np.log(data.series(o.code).where(lambda v: v > 0)).diff().dropna()
+        ro.index = pd.DatetimeIndex(ro.index).as_unit("ns").to_period("M")
+        best = None
+        for y in (s for s in cat.values() if s.layer == "indices_broad" and s.country_iso3 == o.country_iso3
+                  and s.code in data.codes):
+            d = data.series(y.code)
+            d = d[d > 0]
+            d.index = pd.DatetimeIndex(d.index).as_unit("ns")
+            m = d.resample("ME").last() if basis == "month end" else d.resample("ME").mean()
+            r = np.log(m).diff().dropna()
+            r = r[r.index < r.index.max()]  # the month in progress is partial
+            r.index = r.index.to_period("M")
+            j = ro.index.intersection(r.index)
+            if len(j) >= 36:
+                c = float(np.corrcoef(ro[j], r[j])[0, 1])
+                if best is None or c > best["correlation"]:
+                    best = {"index": y.code, "months": int(len(j)), "first": str(j.min()), "last": str(j.max()),
+                            "correlation": c}
+        rows.append({"iso3": o.country_iso3, "imf": o.code, "basis": basis,
+                     **(best or {"index": "", "months": 0, "first": "", "last": "", "correlation": float("nan")})})
     return pd.DataFrame(rows)
 
 
@@ -505,6 +541,11 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     oi.to_parquet(verify_dir(root) / "oecd_index.parquet", index=False)
     for r in oi[oi["months"] > 0].itertuples(index=False):
         summary.append({"iso3": r.iso3, "check": f"OECD monthly share prices vs {r.index} ({r.basis}; monthly return correlation)",
+                        "checked": r.months, "failed": int(not (r.correlation >= 0.9)), "median_diff": r.correlation})
+    ii = imf_index_checks(root)
+    ii.to_parquet(verify_dir(root) / "imf_index.parquet", index=False)
+    for r in ii[ii["months"] > 0].itertuples(index=False):
+        summary.append({"iso3": r.iso3, "check": f"IMF share prices ({r.basis}) vs {r.index} (monthly return correlation)",
                         "checked": r.months, "failed": int(not (r.correlation >= 0.9)), "median_diff": r.correlation})
     ib = imf_bis_checks(root)
     ib.to_parquet(verify_dir(root) / "imf_bis.parquet", index=False)

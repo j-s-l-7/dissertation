@@ -171,3 +171,33 @@ mechanism = "Level steps of 10x or more that do not reverse within 5 trading day
 effect = "One wrong return per step. Rates of daily moves beyond 50% (0.08-0.09%) are in line with Yahoo files (Thailand 0.05%)."
 status = "screened"
 fix = "The equity build flags month-end steps above 10x, and flagged companies stay out of characteristics and portfolios. Each step needs a corporate-action record or a second source before it can be corrected."
+
+[[issue]]
+id = "imf-share-irl-before-2008"
+market = "IRL"
+period = "1997-2007"
+found = "2026-12-09"
+mechanism = "The IMF's end-of-month Irish share index (IRL.IMF.SHARE_EOP) matches Yahoo's ISEQ month-end closes exactly from 2008 (monthly return correlation 1.00, 110 months) but only at 0.37 in 1997-2007, while Yahoo's ISEQ agrees with the OECD series in both periods (0.999 and 1.00). The IMF values before 2008 are a different series."
+effect = "Irish monthly returns from the IMF series before 2008 are not ISEQ returns."
+status = "open"
+fix = "Use Yahoo's ISEQ or the OECD series for Ireland before 2008. The IMF series is kept as published."
+
+[[issue]]
+id = "imf-share-dnk-after-2006"
+market = "DNK"
+period = "2007-2026"
+found = "2026-12-09"
+mechanism = "The IMF's Danish monthly-average share index (DNK.IMF.SHARE_AVG) equals the OECD series in 1996-2006 (correlation 1.00) but drifts from it afterwards: 0.91 in 2007-2016 and 0.54 in 2017-2026. The OECD series agrees with Yahoo's OMXC25 in 2017-2026 (0.93), so the IMF series is the outlier."
+effect = "Danish returns from the IMF series after 2006 do not follow the market index."
+status = "open"
+fix = "Use the OECD series (or Yahoo's OMXC25 from 2017) for Denmark. The IMF series is kept as published."
+
+[[issue]]
+id = "imf-share-coverage"
+market = "all"
+period = "various"
+found = "2026-12-09"
+mechanism = "IMF MFS share price indices are nationally defined and many stop in 2017 (the IMF stopped updating them): Pakistan ends 2017-04, Russia 2017-04, Peru 2023-04, 35 of the 76 series end more than a year ago (25 before 2018); 32 run to mid-2026 or later. Some are monthly averages of daily values (e.g. Hong Kong, Thailand), which smooth returns and add autocorrelation; end-of-month and average series are stored separately and never spliced."
+effect = "Morocco has a current index only from the IMF; Pakistan has none after April 2017. Thailand, the Philippines, Qatar, Kuwait and Peru had no local index before (Yahoo has only their US-listed ETF): checked against the ETF in local currency, monthly return correlations are 0.98, 0.87, 0.92, 0.92 and 0.91."
+status = "open"
+fix = "Where the IMF series is a monthly average, do not use its returns as month-end returns. Current indices for Pakistan, Peru and Russia need an exchange or central-bank source (PSX is blocked to scripts; MOEX ISS has IMOEX)."

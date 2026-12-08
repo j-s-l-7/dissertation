@@ -101,6 +101,11 @@ IMF_ALL = {
     "IMF.RATE_LENDING": ("MFS_IR", ".MFS162_RT_PT_A_PT.M", "Bank lending rate (IMF MFS)", "pct", "rates", "rate_pct"),
     "IMF.RATE_DEPOSIT": ("MFS_IR", ".MFS135_RT_PT_A_PT.M", "Bank deposit rate (IMF MFS)", "pct", "rates", "rate_pct"),
     "IMF.YLD_GOVT": ("MFS_IR", ".S13BOND_RT_PT_A_PT.M", "Government bond yield, national benchmark maturity (IMF MFS)", "pct", "yields", "yield_pct"),
+    # MFS financial market prices (probed 2026-12-09): each country's own share index, nationally defined. Month-end
+    # and monthly-average values are separate series and are never spliced: returns on averages are smoothed and
+    # autocorrelated. A second source for Yahoo indices, and the only index for Morocco (and Pakistan to 2017).
+    "IMF.SHARE_EOP": ("MFS_FMP", ".EQTS.EOP_IX.M", "Share price index, end of month (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
+    "IMF.SHARE_AVG": ("MFS_FMP", ".EQTS.PA_IX.M", "Share price index, monthly average of daily values (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
 }
 # areas outside the World Bank list that the BIS reports
 BIS_EXTRA_AREAS = {"EMU": "XM", "TWN": "TW"}
@@ -249,14 +254,15 @@ def imf_keys() -> dict[tuple[str, str], dict[str, list[str]]]:
 
 def imf_rows(x: str, keys: dict[tuple[str, str], dict[str, list[str]]], ccy: str = "") -> dict[str, list]:
     """IMF_ALL rows for one economy. Level series carry their currency: USD for USD amounts, the economy's own
-    currency (ccy) for national-currency amounts, which also becomes their unit."""
+    currency (ccy) for national-currency amounts, which also becomes their unit, and for share price indices (as the
+    OECD indices do, so the INR view converts them like the Yahoo indices)."""
     out: dict[str, list] = {}
     for suffix, (flow, pattern, name, unit, layer, kind) in IMF_ALL.items():
         found = keys.get((flow, pattern), {}).get(x, [])
         if not found:
             continue
         key = next((k for k in found if ".XDC." in k), found[0])
-        cur = "USD" if unit == "USD" or ".USD." in key else ccy if unit == "national currency" else ""
+        cur = "USD" if unit == "USD" or ".USD." in key else ccy if unit == "national currency" or kind == "price_index" else ""
         if unit == "national currency" and cur:
             unit = cur
         out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "imfsdmx", f"{flow}:{pattern}:{key}", name, unit, cur, kind))

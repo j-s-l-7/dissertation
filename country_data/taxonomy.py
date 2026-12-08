@@ -76,6 +76,8 @@ G10 = {"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "SEK", "NOK", "NZD"}
 USD_PEGS = {"HKD", "SAR", "AED"}  # HKD linked rate (7.75-7.85), SAR 3.75, AED 3.6725
 FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "IDX.OECD_SHARE": (D_EQ, "Broad market index", "All-share index, monthly (OECD, national sources)", {}),
+    "IMF.SHARE_EOP": (D_EQ, "Broad market index", "Share prices, end of month (IMF, national definition)", {}),
+    "IMF.SHARE_AVG": (D_EQ, "Broad market index", "Share prices, monthly average (IMF, national definition)", {}),
     "RATE.POLICY": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.SELIC_D": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.3M": (D_RATES, "Short-term rates", "3-month interbank rate", {}),
