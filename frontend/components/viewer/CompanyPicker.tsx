@@ -11,7 +11,7 @@ export function companyAsSeries(c: Company): SeriesMeta {
     source: "yahoo", source_code: c.symbol, unit: c.currency, currency: c.currency, freq: "D", kind: "etf_total_return",
     licence: "Yahoo Finance: personal research use only", n_obs: c.n_days ?? 0, first_date: c.first_year ? `${c.first_year}-01-01` : null,
     last_date: c.last_date, non_positive: 0, max_gap_days: null, retrieved_at: "", stage: 9, domain: "Companies",
-    category: c.sector, subcategory: c.industry, instrument: "Company (adjusted close)", region: "", sub_region: "",
+    category: c.sector, subcategory: c.industry, instrument: "Company (adjusted close)", region: "", sub_region: "", coverage: "", income: "",
     licence_class: "Personal use only (Yahoo)",
   };
 }

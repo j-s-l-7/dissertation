@@ -454,7 +454,7 @@ def main(argv=None) -> int:
     ih = sub.add_parser("india-history", help="NSE daily files 1994-2010 (before the Scraper lake's 2010 start)")
     ih.add_argument("action", choices=["download", "build", "splice", "status"])
     un = sub.add_parser("universe", help="top-50 markets: probe Yahoo candidates, then build their catalogue rows")
-    un.add_argument("action", choices=["probe", "build"])
+    un.add_argument("action", choices=["probe", "build", "economies"])
     dy = sub.add_parser("dyads")
     dy.add_argument("action", choices=["download", "build"])
     ml = sub.add_parser("ml")
@@ -511,6 +511,8 @@ def cmd_universe(args) -> None:
     from . import universe
     if args.action == "probe":
         universe.probe()
+    if args.action == "economies":  # the macro tier's country list; build then adds its rows
+        universe.write_economies()
     universe.build()
 
 

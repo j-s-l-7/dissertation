@@ -26,6 +26,8 @@ export type SeriesMeta = {
   instrument: string;
   region: string;
   sub_region: string;
+  coverage: string;
+  income: string;
   licence_class: string;
   sector?: string;
   industry_detail?: string;

@@ -86,10 +86,16 @@ def _oecd_measure(measure: str) -> pd.DataFrame:
 
 @lru_cache(maxsize=None)
 def _worldbank_indicator(indicator: str) -> pd.DataFrame:
-    url = f"https://api.worldbank.org/v2/country/all/indicator/{indicator}?format=json&per_page=20000"
-    j = _get(url).json()
-    rows = [(o["countryiso3code"], o["date"], o["value"]) for o in (j[1] if len(j) > 1 and j[1] else [])
-            if o.get("value") is not None]
+    # 296 areas x 66 years is about 19,500 rows, near one page's 20,000: follow the pages so a new year never
+    # silently drops the last rows
+    rows, page, pages = [], 1, 1
+    while page <= pages:
+        url = f"https://api.worldbank.org/v2/country/all/indicator/{indicator}?format=json&per_page=20000&page={page}"
+        j = _get(url).json()
+        pages = int(j[0].get("pages", 1)) if j and isinstance(j[0], dict) else 1
+        rows += [(o["countryiso3code"], o["date"], o["value"]) for o in (j[1] if len(j) > 1 and j[1] else [])
+                 if o.get("value") is not None]
+        page += 1
     return pd.DataFrame(rows, columns=["iso3", "year", "value"])
 
 

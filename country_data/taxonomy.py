@@ -173,10 +173,28 @@ OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "world
 
 @lru_cache(maxsize=None)
 def regions() -> dict[str, dict]:
-    from .universe import markets  # top-50 markets carry their UN M49 region in config/universe.toml
+    from .universe import economies, markets  # top-50 markets carry their UN M49 region in config/universe.toml
     out = tomllib.loads((CONFIG / "regions.toml").read_text())
     for m in markets():
         out.setdefault(m["iso3"], {"region": m["region"], "sub_region": m["sub_region"]})
+    for e in economies():  # macro tier: UN M49 region from config/economies.toml
+        out.setdefault(e["iso3"], {"region": e["region"], "sub_region": e["sub_region"]})
+    return out
+
+
+@lru_cache(maxsize=None)
+def economy_facts() -> dict[str, dict]:
+    """Coverage tier and World Bank income group per ISO3, for the viewer's filters."""
+    from .universe import economies, markets
+    gift = {c["iso3"]: c.get("reference", False) for c in tomllib.loads((CONFIG / "countries.toml").read_text())["country"]}
+    top = {m["iso3"] for m in markets()}
+    out = {}
+    for e in economies():
+        out[e["iso3"]] = {"income": e["income"] or "Not classified"}
+    for x in set(gift) | top | set(out):
+        tier = ("Reference / aggregate" if gift.get(x) else "Stock market (top 50)" if x in gift or x in top
+                else "Macro only (all economies)")
+        out.setdefault(x, {"income": "Not classified by the World Bank"})["coverage"] = tier
     return out
 
 
@@ -231,6 +249,8 @@ def classify_series(s: Series) -> dict:
         "stage": stage_of(s.layer), "domain": dom, "category": cat, "subcategory": sub,
         "instrument": INSTRUMENT[s.kind],
         "region": reg.get("region", "Unassigned"), "sub_region": reg.get("sub_region", "Unassigned"),
+        "coverage": economy_facts().get(s.country_iso3, {}).get("coverage", "Reference / aggregate"),
+        "income": economy_facts().get(s.country_iso3, {}).get("income", "Not classified by the World Bank"),
         "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
         else "Derived" if s.source == "derived"
         else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe"

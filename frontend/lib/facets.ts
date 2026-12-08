@@ -25,6 +25,8 @@ export type SeriesFilter = {
   subcategory: string;
   region: string;
   sub_region: string;
+  coverage: string;
+  income: string;
   freq: string;
   source: string;
   instrument: string;
@@ -36,12 +38,12 @@ export type SeriesFilter = {
 };
 
 export const EMPTY_FILTER: SeriesFilter = {
-  stage: 0, layer: "", domain: "", category: "", subcategory: "", region: "", sub_region: "", freq: "",
+  stage: 0, layer: "", domain: "", category: "", subcategory: "", region: "", sub_region: "", coverage: "", income: "", freq: "",
   source: "", instrument: "", licence_class: "", sector: "", gov_level: "", startsBy: 0, quality: "",
 };
 
 /** Text fields matched by equality against the series' own value. */
-export const TEXT_FIELDS = ["layer", "domain", "category", "subcategory", "region", "sub_region", "freq", "source",
+export const TEXT_FIELDS = ["layer", "domain", "category", "subcategory", "region", "sub_region", "coverage", "income", "freq", "source",
   "instrument", "licence_class", "sector", "gov_level"] as const;
 export type TextField = (typeof TEXT_FIELDS)[number];
 

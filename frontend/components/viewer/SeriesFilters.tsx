@@ -84,11 +84,13 @@ export default function SeriesFilters({ meta, country, f, setF, q, setQ, onOpenC
           <Facet label="Subcategory" field="subcategory" f={f} set={set} counts={c("subcategory")} />
           <Facet label="Sector (same 11 as companies)" field="sector" f={f} set={set} counts={c("sector")} />
           <Facet label="Government level" field="gov_level" f={f} set={set} counts={c("gov_level")} />
-          <details className="mt-1 border-t border-line pt-2" open={active.some((k) => ["region", "sub_region", "freq", "source", "instrument", "licence_class", "startsBy", "quality"].includes(k))}>
+          <details className="mt-1 border-t border-line pt-2" open={active.some((k) => ["region", "sub_region", "coverage", "income", "freq", "source", "instrument", "licence_class", "startsBy", "quality"].includes(k))}>
             <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted">More filters</summary>
             <div className="mt-2 grid gap-2">
               <Facet label="Region (UN M49)" field="region" f={f} set={set} counts={c("region")} />
               <Facet label="Sub-region" field="sub_region" f={f} set={set} counts={c("sub_region")} />
+              <Facet label="Coverage tier" field="coverage" f={f} set={set} counts={c("coverage")} />
+              <Facet label="Income group (World Bank)" field="income" f={f} set={set} counts={c("income")} />
               <Facet label="Frequency" field="freq" f={f} set={set} counts={c("freq")} render={(v) => FREQ_LABELS[v] ?? v} />
               <Facet label="Source" field="source" f={f} set={set} counts={c("source")} render={(v) => SOURCE_LABELS[v] ?? v} />
               <Facet label="Instrument" field="instrument" f={f} set={set} counts={c("instrument")} />

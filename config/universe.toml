@@ -35,7 +35,7 @@ fetched = "2026-12-07"
 
 [macro_tier]
 rule = "every economy in the World Bank country list (aggregates excluded), for World Bank, IMF, BIS and uncertainty series"
-status = "not built yet"
+status = "built 2026-12-08: config/economies.toml (217 World Bank economies, UN M49 regions); 166 outside the markets get World Bank, IMF, BIS bulk and uncertainty rows"
 
 [[market]]
 iso3 = "ESP"

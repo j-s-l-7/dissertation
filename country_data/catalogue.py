@@ -36,7 +36,7 @@ class Country:
     access: str
     routes: tuple[str, ...]
     reference: bool = False
-    tier: str = "gift"  # gift = GIFT City list (countries.toml); top50 = config/universe.toml
+    tier: str = "gift"  # gift = GIFT City list (countries.toml); top50 = config/universe.toml; macro = macro tier
 
     @property
     def score(self) -> int:
@@ -48,9 +48,11 @@ def load_countries(path: Path = CONFIG / "countries.toml") -> list[Country]:
     out = [Country(c["iso3"], c["name"], c["relevance"], c["time_to_data"], c["access"],
                    tuple(c.get("routes", [])), c.get("reference", False)) for c in raw]
     if path == CONFIG / "countries.toml":  # markets added by the top-50 coverage rule rank after the GIFT City list
-        from .universe import markets
+        from .universe import macro_tier, markets
         have = {c.iso3 for c in out}
         out += [Country(m["iso3"], m["name"], 1, 3, "none", (), False, "top50") for m in markets() if m["iso3"] not in have]
+        # every other World Bank economy (config/economies.toml): macro rows only, ranked last
+        out += [Country(e["iso3"], e["name"], 0, 5, "none", (), False, "macro") for e in macro_tier()]
     return out
 
 
