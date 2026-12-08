@@ -201,3 +201,13 @@ mechanism = "IMF MFS share price indices are nationally defined and many stop in
 effect = "Morocco has a current index only from the IMF; Pakistan has none after April 2017. Thailand, the Philippines, Qatar, Kuwait and Peru had no local index before (Yahoo has only their US-listed ETF): checked against the ETF in local currency, monthly return correlations are 0.98, 0.87, 0.92, 0.92 and 0.91."
 status = "open"
 fix = "Where the IMF series is a monthly average, do not use its returns as month-end returns. Current indices for Pakistan, Peru and Russia need an exchange or central-bank source (PSX is blocked to scripts; MOEX ISS has IMOEX)."
+
+[[issue]]
+id = "rus-moex-raw-closes"
+market = "RUS"
+period = "1997-2026"
+found = "2026-12-09"
+mechanism = "MOEX ISS quotes before 1 Jan 1998 are in pre-redenomination rubles (1,000 old = 1 new): every share trading across the new year showed a x0.001 step (e.g. 1,200 on 1997-12-30, 1.24 on 1998-01-06). After that fix, 60 non-reversing 10x steps remain in 52 of 1,153 securities (e.g. IRAO x107 on 2015-01-20, AFLT x130 on 1999-09-22): share consolidations and splits missing from the MOEX split register. Dividends are not reinvested."
+effect = "Returns across each remaining step are wrong; daily moves beyond 50% are 0.14% of rows against about 0.05% in Yahoo files."
+status = "screened"
+fix = "Redenomination fixed 2026-12-09 (exchange_eod.moex_build restates pre-1998 prices in new rubles; 20 steps removed). The companies carry adjusted = false, so their prices stay out of aggregates, characteristics and portfolios until corporate actions come from a second source."

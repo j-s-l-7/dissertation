@@ -161,7 +161,13 @@ def moex_history(root: Path) -> pd.DataFrame:
 def moex_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
     h = moex_history(root)
     h = h[~h["BOARDID"].str.match(MOEX_SKIP) & h["CURRENCYID"].fillna("SUR").isin(["SUR", "RUB"])]
-    h = h[h["CLOSE"].notna() & (h["CLOSE"] > 0)]
+    h = h[h["CLOSE"].notna() & (h["CLOSE"] > 0)].copy()
+    # the ruble was redenominated 1,000:1 on 1 Jan 1998 and the ISS keeps earlier quotes in old rubles (e.g. one share
+    # 1,200 on 1997-12-30, 1.24 on 1998-01-06): restate them in new rubles so the series has no false x0.001 step
+    old = pd.to_datetime(h["TRADEDATE"]) < pd.Timestamp("1998-01-01")
+    for c in ("OPEN", "HIGH", "LOW", "CLOSE", "LEGALCLOSEPRICE", "WAPRICE", "MARKETPRICE3"):
+        if c in h:
+            h.loc[old, c] = pd.to_numeric(h.loc[old, c], errors="coerce") / 1000.0
     rank = {b: i for i, b in enumerate(MOEX_ORDER)}
     h = h.assign(_r=h["BOARDID"].map(rank).fillna(len(rank))).sort_values(["SECID", "TRADEDATE", "_r"])
     h = h.drop_duplicates(["SECID", "TRADEDATE"])  # one ordinary-market row per security and day
