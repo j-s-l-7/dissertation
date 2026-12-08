@@ -14,6 +14,11 @@ projects on GitHub document the endpoints; this is our own client, written after
          Instrument codes, current and previous, from the symbol list in github.com/Glyphack/pytse-client
          (pytse_client/data/symbols_name.json at commit 9d6ea6f2, GPL-3.0; used as a list of facts, with its
          source recorded); shares only (ISIN IRO1 = Tehran Stock Exchange, IRO3 = Iran Fara Bourse).
+  bvl    Bolsa de Valores de Lima data-on-demand API (dataondemand.bvl.com.pe, keyless, the exchange website's own
+         API): the market list, then each local share's daily history (from 2012) with the exchange's previous close,
+         so prices are chained like TWSE. As used by github.com/hneyra/javabvl and github.com/laparkaes/my_bvl.
+  nasdaq Nasdaq's quote API (api.nasdaq.com, keyless): ten years of daily prices per US symbol, a second source
+         for the Yahoo US company prices (cross-check, not a replacement). As used by tidyquant and OpenBB.
 
   python -m country_data eod download moex|pse       raw files under data/raw/<market>/ (resumable)
   python -m country_data eod build moex|pse          equity/eod_companies.parquet + prices/<ISO3>/<ISO3>:<code>.parquet
@@ -368,10 +373,123 @@ def tsetmc_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFr
     return rows, prices
 
 
+# ---------------------------------------------------------------- Lima (BVL)
+
+BVL = "https://dataondemand.bvl.com.pe/v1"
+
+
+def bvl_download(root: Path, rate: float = 1.0, log=print) -> dict:
+    d = raw(root, "bvl")
+    s, thr = requests.Session(), Throttle(rate)
+    market = _get(s, thr, f"{BVL}/stock-quote/market", method="POST",
+                  json={"sector": "", "isToday": False, "companyCode": "", "inputCompany": ""}).json()["content"]
+    _write_json(d / "market.json.gz", market)
+    local = [m for m in market if m.get("companyCode") not in (None, "", "XXX")]
+    end, ok = date.today().isoformat(), 0
+    for m in local:
+        try:
+            j = _get(s, thr, f"{BVL}/issuers/stock/{m['nemonico']}", params={"startDate": "1990-01-01", "endDate": end}).json()
+        except (requests.RequestException, ValueError) as e:
+            log(f"  BVL {m['nemonico']}: {type(e).__name__}")
+            continue
+        _write_json(d / "history" / f"{m['nemonico']}.json.gz", j)
+        ok += 1
+    log(f"BVL: {len(market):,} instruments listed, {len(local):,} local, {ok:,} histories stored")
+    return {"instruments": len(market), "local": len(local), "stored": ok}
+
+
+def bvl_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    from .delisted import chain
+    d = raw(root, "bvl")
+    market = {m["nemonico"]: m for m in _read_json(d / "market.json.gz")}
+    rows, prices = [], {}
+    for p in sorted((d / "history").glob("*.json.gz")):
+        h = pd.DataFrame(_read_json(p))
+        if h.empty:
+            continue
+        h = h[h["close"] > 0].sort_values("date").drop_duplicates("date", keep="last")  # days with trades
+        if h.empty:
+            continue
+        code = p.name.removesuffix(".json.gz")
+        m = market.get(code, {})
+        adj = chain(h["close"].to_numpy(float), h["yesterdayClose"].to_numpy(float))
+        sym = f"PER:{code}"
+        prices[sym] = pd.DataFrame({
+            "symbol": sym, "date": h["date"], "open": h["open"].astype(float), "high": h["high"].astype(float),
+            "low": h["low"].astype(float), "close": h["close"].astype(float), "adj_close": adj,
+            "volume": h["quantityNegotiated"].astype(float), "available_from": h["date"]})[PRICE_COLS]
+        last = pd.Timestamp(h["date"].iloc[-1])
+        listed = last >= pd.Timestamp(date.today()) - pd.Timedelta(days=120)  # Lima shares often go weeks untraded
+        rows.append({"symbol": sym, "iso3": "PER", "exchange": "BVL", "exchange_name": "Bolsa de Valores de Lima",
+                     "name": m.get("companyName") or code,
+                     "currency": "USD" if str(h["currencySymbol"].iloc[-1]).strip().startswith("$") else "PEN",
+                     "exit_date": None if listed else last.strftime("%Y-%m-%d"), "source": "BVL data on demand",
+                     "adjustment": "Exchange previous-close references (dividends, splits)", "adjusted": True,
+                     "security_type": "Common", "listing_type": "primary", "sector": str(m.get("segment", "")),
+                     "industry": "Unclassified", "size": "Unknown size", "status": "Listed" if listed else "Delisted"})
+    log(f"BVL build: {len(rows):,} local shares, {sum(len(p) for p in prices.values()):,} daily rows")
+    return rows, prices
+
+
+# ---------------------------------------------------------------- Nasdaq (second source for US prices)
+
+NASDAQ = "https://api.nasdaq.com/api/quote/{}/historical"
+
+
+def nasdaq_download(root: Path, rate: float = 2.0, log=print) -> dict:
+    """Ten years of daily prices for each US symbol in the company universe; refreshed after 7 days."""
+    d = raw(root, "nasdaq")
+    u = pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol", "iso3"])
+    syms = sorted(u.loc[u["iso3"] == "USA", "symbol"])
+    s, thr = requests.Session(), Throttle(rate)
+    start = (date.today() - timedelta(days=3660)).isoformat()
+    ok = missing = 0
+    for i, sym in enumerate(syms):
+        path = d / f"{sym.replace('/', '_')}.json.gz"
+        if path.exists() and time.time() - path.stat().st_mtime < 7 * 86400:
+            ok += 1
+            continue
+        q = sym.replace("-", ".")  # Yahoo BRK-B -> Nasdaq BRK.B
+        try:
+            j = _get(s, thr, NASDAQ.format(q), params={"assetclass": "stocks", "fromdate": start,
+                                                       "todate": date.today().isoformat(), "limit": "9999"}).json()
+        except (requests.RequestException, ValueError) as e:
+            log(f"  Nasdaq {sym}: {type(e).__name__}")
+            continue
+        rows = ((j.get("data") or {}).get("tradesTable") or {}).get("rows") or []
+        if not rows:
+            missing += 1
+        _write_json(path, rows)
+        ok += 1
+        if (i + 1) % 500 == 0:
+            log(f"  Nasdaq {i + 1:,}/{len(syms):,} symbols ({missing} without rows)")
+    log(f"Nasdaq: {len(syms):,} US symbols, {ok:,} stored, {missing:,} without rows")
+    return {"symbols": len(syms), "stored": ok, "missing": missing}
+
+
+def nasdaq_table(root: Path) -> pd.DataFrame:
+    """All stored Nasdaq rows as symbol, date, open, high, low, close, volume (numbers parsed from '$1,234.50')."""
+    num = lambda c: pd.to_numeric(c.astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce")  # noqa: E731
+    frames = []
+    for p in sorted(raw(root, "nasdaq").glob("*.json.gz")):
+        r = pd.DataFrame(_read_json(p))
+        if r.empty:
+            continue
+        frames.append(pd.DataFrame({"symbol": p.name.removesuffix(".json.gz"),
+                                    "date": pd.to_datetime(r["date"], format="%m/%d/%Y").dt.strftime("%Y-%m-%d"),
+                                    "open": num(r["open"]), "high": num(r["high"]), "low": num(r["low"]),
+                                    "close": num(r["close"]), "volume": num(r["volume"])}))
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if len(out):
+        out.to_parquet(equity_dir(root) / "exchange" / "USA" / "nasdaq_daily.parquet", index=False)
+    return out
+
+
 # ---------------------------------------------------------------- store
 
-DOWNLOAD = {"moex": moex_download, "pse": pse_download, "tsetmc": tsetmc_download}
-BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build), "tsetmc": ("IRN", tsetmc_build)}
+DOWNLOAD = {"moex": moex_download, "pse": pse_download, "tsetmc": tsetmc_download, "bvl": bvl_download,
+            "nasdaq": nasdaq_download}
+BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build), "tsetmc": ("IRN", tsetmc_build), "bvl": ("PER", bvl_build)}
 
 
 def build(root: Path, markets: list[str], log=print) -> pd.DataFrame:

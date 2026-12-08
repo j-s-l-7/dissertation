@@ -409,7 +409,11 @@ def cmd_eod(args) -> int:
         for m in args.markets:
             exchange_eod.DOWNLOAD[m](args.data_dir, log=log)
     else:
-        exchange_eod.build(args.data_dir, args.markets, log=log)
+        if "nasdaq" in args.markets:  # a second source, not a company universe: a table for cross-checks
+            exchange_eod.nasdaq_table(args.data_dir)
+        rest = [m for m in args.markets if m != "nasdaq"]
+        if rest:
+            exchange_eod.build(args.data_dir, rest, log=log)
     return 0
 
 
@@ -482,7 +486,7 @@ def main(argv=None) -> int:
     mp.add_argument("--country", nargs="+")
     eod = sub.add_parser("eod", help="exchange end-of-day company prices for markets without another source")
     eod.add_argument("action", choices=["download", "build"])
-    eod.add_argument("markets", nargs="+", choices=["moex", "pse", "tsetmc"])
+    eod.add_argument("markets", nargs="+", choices=["moex", "pse", "tsetmc", "bvl", "nasdaq"])
     ind = sub.add_parser("india")
     ind.add_argument("--snapshot", help="lake snapshot folder (default: the latest under ~/Ideation-data/snapshots)")
     b = sub.add_parser("bulk")
