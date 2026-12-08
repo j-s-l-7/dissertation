@@ -10,6 +10,8 @@ Jobs (all keyless; each file is fetched once and skipped when present, so a reru
   sfc_short     Hong Kong SFC weekly aggregated reportable short positions (CSV)
   benchmarks    Ken French momentum factors (US, developed, emerging) for checking our own characteristics
   uncertainty   World Uncertainty Index, Trade Policy Uncertainty and Geopolitical Risk files
+  bis_refresh   re-download the BIS bulk files the catalogue reads when the BIS has published a newer copy
+                (HEAD: Last-Modified / size); the large banking files (CBS, LBS, debt securities) are left to dyads
   imf           IMF SDMX all-country downloads for universe.IMF_ALL (CPI, PPI, production, reserves, trade, money,
                 labour, quarterly GDP, interest rates); refreshed on every run (about 40 requests)
 Requests are sequential and paced; a 403/404 is logged and skipped, never retried with other headers.
@@ -176,6 +178,35 @@ def uncertainty(root: Path, log=print) -> int:
 
 JOBS = {"sec_insider": sec_insider, "bis_fin": bis_fin, "cboe_vol": cboe_vol, "finra_short": finra_short,
         "sfc_short": sfc_short, "benchmarks": benchmarks, "uncertainty": uncertainty}
+
+
+BIS_REFRESH = ["WS_CBPOL", "WS_CBTA", "WS_CPP", "WS_CREDIT_GAP", "WS_DPP", "WS_DSR", "WS_EER", "WS_GLI",
+               "WS_LONG_CPI", "WS_SPP", "WS_TC", "WS_XRU"]
+
+
+def bis_refresh(root: Path, log=print) -> int:
+    from email.utils import parsedate_to_datetime
+    d, h, n = raw(root, "bis"), {"User-Agent": "country-data-research-pipeline/0.1"}, 0
+    for c in BIS_REFRESH:
+        url, path = f"https://data.bis.org/static/bulk/{c}_csv_flat.zip", d / f"{c}_csv_flat.zip"
+        try:
+            r = requests.head(url, headers=h, timeout=60)
+            r.raise_for_status()
+            size = int(r.headers.get("content-length", 0))
+            modified = parsedate_to_datetime(r.headers["last-modified"]).timestamp() if "last-modified" in r.headers else 0
+            if path.exists() and path.stat().st_size == size and path.stat().st_mtime >= modified:
+                continue
+            new = path.with_suffix(".new")
+            new.unlink(missing_ok=True)
+            download_resume(url, new, h, attempts=6, log=log)
+            new.replace(path)
+            n += 1
+            log(f"  {c}: refreshed ({size / 1e6:.1f} MB)")
+        except Exception as e:  # noqa: BLE001
+            log(f"  {c}: {type(e).__name__} {str(e)[:120]}")
+        time.sleep(PAUSE)
+    log(f"BIS refresh: {n} of {len(BIS_REFRESH)} files newer at the BIS")
+    return n
 
 
 def imf(root: Path, log=print) -> int:
@@ -512,4 +543,4 @@ def cboe_more(root: Path, log=print) -> int:
 JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gleif, "twse_margin": twse_margin,
              "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
              "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more,
-             "imf": imf})
+             "imf": imf, "bis_refresh": bis_refresh})

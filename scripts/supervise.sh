@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Keeps the store working while the laptop is on (launchd needs Full Disk Access that is not granted):
 #   - restarts the viewer API (port 8000) and the Next.js viewer (port 3000) if either stops answering
-#   - once a day after 06:00: country series refresh without Wikipedia/Wikidata jobs, scorecard, atlas, API reload
+#   - once a day after 06:00: BIS/IMF bulk files, catalogue rows, country series refresh without Wikipedia/Wikidata
+#     jobs, scorecard, atlas, API reload
 #   - on Sundays after 07:00: company prices (Yahoo, one client), India from the latest Scraper lake snapshot,
 #     company stats, characteristics, US compounders, TWSE margin days, country pairs (IMF trade monthly),
 #     new 13F quarters, atlas
@@ -36,6 +37,10 @@ while true; do
   if [[ "$hour" -ge 6 && "$(last daily)" != "$today" ]] && ! pgrep -f "country_data run-all" >/dev/null; then
     log "daily refresh"
     mark daily "$today"
+    # bulk files first (BIS: only those newer at the BIS; IMF: about 40 all-country downloads), then the catalogue rows
+    # they imply, so run-all reads current files and new keys
+    "$PY" -m country_data bulk bis_refresh imf >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    "$PY" -m country_data universe build >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data run-all --parallel 18 --no-wikipedia >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data scorecard >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data atlas >> "$REPO/data/logs/scheduled-daily.log" 2>&1
