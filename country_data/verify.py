@@ -487,6 +487,41 @@ def external_twn(root: Path, n_pairs: int = 200, seed: int = 7, log=print) -> pd
     return out
 
 
+def external_usa_nasdaq(root: Path, n_symbols: int = 400, seed: int = 7, log=print) -> pd.DataFrame:
+    """Yahoo vs Nasdaq's quote API daily returns for a sample of US symbols (raw files from `eod download nasdaq`;
+    reads files only). Days next to dividends and splits are left out, as in the TWSE check."""
+    from .exchange_eod import nasdaq_table
+    p = equity_dir(root) / "exchange" / "USA" / "nasdaq_daily.parquet"
+    nq = pd.read_parquet(p) if p.exists() else nasdaq_table(root)
+    if nq.empty:
+        return pd.DataFrame()
+    syms = sorted(set(nq["symbol"]))
+    random.Random(seed).shuffle(syms)
+    ex_rows, y_rows = [], []
+    for sym in syms[:n_symbols]:
+        f = price_path(root, "USA", sym)
+        if not f.exists():
+            continue
+        n = nq[nq["symbol"] == sym].sort_values("date")
+        n = n[n["close"] > 0]
+        ex_rows.append(pd.DataFrame({"symbol": sym, "date": pd.to_datetime(n["date"]).astype("datetime64[ns]"),
+                                     "ret": n["close"].pct_change()}).dropna())
+        y = read_prices(root, "USA", sym, ["date", "close"])
+        y["date"] = pd.to_datetime(y["date"]).astype("datetime64[ns]")
+        y = y.sort_values("date")
+        y["ret"] = y["close"].pct_change()
+        ap = action_path(root, "USA", sym)
+        if ap.exists():
+            y = y[~near_actions(y["date"], pd.read_parquet(ap)["date"])]
+        y_rows.append(y.assign(symbol=sym)[["symbol", "date", "ret"]])
+    if not ex_rows or not y_rows:
+        return pd.DataFrame()
+    res = match_returns(pd.concat(y_rows), pd.concat(ex_rows))
+    out = pd.DataFrame([{"market": "USA", "source": "Nasdaq quote API (stored files)", "symbols": len(ex_rows), **res}])
+    out.to_parquet(verify_dir(root) / "external_usa_nasdaq.parquet", index=False)
+    return out
+
+
 # ---------------------------------------------------------------- run
 
 def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.DataFrame:
@@ -557,6 +592,10 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
         for r in tw.itertuples(index=False):
             summary.append({"iso3": "TWN", "check": "Yahoo vs TWSE daily returns (lag 0 match share)", "checked": r.compared,
                             "failed": int(r.match_lag0 < 0.95), "median_diff": r.match_lag0})
+    nq = external_usa_nasdaq(root, log=log)  # reads stored Nasdaq files; never fetches
+    for r in nq.itertuples(index=False):
+        summary.append({"iso3": "USA", "check": "Yahoo vs Nasdaq daily returns (lag 0 match share)", "checked": r.compared,
+                        "failed": int(r.match_lag0 < 0.95), "median_diff": r.match_lag0})
     s = pd.DataFrame(summary).assign(as_of=str(date.today()))
     s.to_parquet(verify_dir(root) / "summary.parquet", index=False)
     return s

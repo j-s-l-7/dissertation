@@ -29,7 +29,8 @@ BROAD = {  # suffix -> subcategory (index coverage)
                      "IDX.NIFTY", "IDX.SENSEX", "IDX.OMXS30", "IDX.TA125", "IDX.IBOV"], "Large cap"),
     **dict.fromkeys(["IDX.RUT", "IDX.MCX"], "Mid and small cap"),
     "IDX.MAIN": "Main market benchmark (top-50 markets; coverage in the series name)",
-    **dict.fromkeys(["IDX.IXIC", "IDX.ISEQ", "IDX.SHCOMP", "IDX.TWSE", "IDX.KOSPI", "IDX.TSX", "IDX.JCI"],
+    **dict.fromkeys(["IDX.IXIC", "IDX.ISEQ", "IDX.SHCOMP", "IDX.TWSE", "IDX.KOSPI", "IDX.TSX", "IDX.JCI",
+                     "IDX.EXCH_TAIEX", "IDX.EXCH_TEDPIX"],
                     "All-share or composite"),
     **dict.fromkeys(["IDX.SX5E", "IDX.SXXP"], "Regional (multi-country)"),
 }

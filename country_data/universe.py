@@ -107,6 +107,12 @@ IMF_ALL = {
     "IMF.SHARE_EOP": ("MFS_FMP", ".EQTS.EOP_IX.M", "Share price index, end of month (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
     "IMF.SHARE_AVG": ("MFS_FMP", ".EQTS.PA_IX.M", "Share price index, monthly average of daily values (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
 }
+# Exchanges' own main index (country_data/sources/exchidx.py), daily: a second source for Yahoo's TAIEX and the only
+# local index for Iran. iso3 -> (suffix, source code, name, currency)
+EXCHANGE_INDEX = {
+    "TWN": ("IDX.EXCH_TAIEX", "twse:TAIEX", "TAIEX, capitalisation-weighted all-share (TWSE, from 1999)", "TWD"),
+    "IRN": ("IDX.EXCH_TEDPIX", "tsetmc:32097828799138957", "TEDPIX, Tehran Stock Exchange all-share (TSETMC, from 2008-12)", "IRR"),
+}
 # areas outside the World Bank list that the BIS reports
 BIS_EXTRA_AREAS = {"EMU": "XM", "TWN": "TW"}
 LANDLOCKED = {"AUT", "LUX", "CHE", "CZE", "HUN", "SVK"}  # no seaborne trade in PortWatch
@@ -323,6 +329,8 @@ def build(log=print) -> dict[str, int]:
     for m in markets():
         for layer, rows in market_rows(m, template, bulk, unc, found).items():
             layers.setdefault(layer, []).extend(rows)
+    for x, (suffix, code, name, ccy) in EXCHANGE_INDEX.items():
+        layers.setdefault("indices_broad", []).append(_row(f"{x}.{suffix}", x, "exchidx", code, name, "index points", ccy, "price_index"))
     tier = macro_tier()
     n_market = sum(len(v) for v in layers.values())
     for e in tier:

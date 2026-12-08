@@ -10190,6 +10190,8 @@ rows = [
   ["GRC.IDX.MAIN", "GRC", "yahoo", "GD.AT", "COMPOSITE INDEX", "index points", "EUR", "price_index"],
   ["NZL.IDX.MAIN", "NZL", "yahoo", "^NZ50", "S&P/NZX 50 INDEX GROSS ( GROSS", "index points", "NZD", "price_index"],
   ["FIN.IDX.MAIN", "FIN", "yahoo", "^OMXH25", "OMX Helsinki 25", "index points", "EUR", "price_index"],
+  ["TWN.IDX.EXCH_TAIEX", "TWN", "exchidx", "twse:TAIEX", "TAIEX, capitalisation-weighted all-share (TWSE, from 1999)", "index points", "TWD", "price_index"],
+  ["IRN.IDX.EXCH_TEDPIX", "IRN", "exchidx", "tsetmc:32097828799138957", "TEDPIX, Tehran Stock Exchange all-share (TSETMC, from 2008-12)", "index points", "IRR", "price_index"],
 ]
 
 [layers.etf_country]
