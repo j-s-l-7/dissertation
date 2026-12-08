@@ -7,7 +7,8 @@ Queue (from exchange/USA/sec_foreign_filings.parquet, built by sec.write_foreign
 6-Ks whose own description says results / earnings, newest first. For each filing the 6-K document itself and its
 EX-99 exhibits are kept as text in data/raw/sec_foreign/<cik>/<accession>.json.gz, with the acceptance time, so a
 model sees a report only from when the SEC received it. 20-F/40-F annual reports are a later pass (much larger).
-Paced at 1.5 requests a second, so with the US earnings workers (8/s) the machine stays under the SEC's 10/s.
+Paced at 1.5 requests a second by default, so with the US earnings workers (8/s) the machine stays under the SEC's
+10/s; with --workers N --rate R, N workers share R requests a second (each takes the accessions that hash to it).
 """
 from __future__ import annotations
 
@@ -52,11 +53,15 @@ def queue(root: Path, since: str | None = None) -> pd.DataFrame:
     return f.sort_values(["listed", "earnings", "filed"], ascending=[False, False, False])
 
 
-def run(root: Path, since: str | None = None, limit: int | None = None, log=print) -> dict:
+def run(root: Path, since: str | None = None, limit: int | None = None, log=print, worker: int = 0, workers: int = 1,
+        rate: float = RATE) -> dict:
+    import zlib
     from .sec import user_agent
     h = {"User-Agent": user_agent()}
     q = queue(root, since)
-    throttle, session = Throttle(RATE), requests.Session()
+    if workers > 1:
+        q = q[q["accession"].map(lambda a: zlib.crc32(a.encode()) % workers) == worker]
+    throttle, session = Throttle(rate / workers), requests.Session()
     done = fetched = failed = 0
     for row in q.itertuples():
         path = raw_dir(root) / row.cik / f"{row.accession}.json.gz"
