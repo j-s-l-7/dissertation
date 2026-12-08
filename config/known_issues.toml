@@ -211,3 +211,23 @@ mechanism = "MOEX ISS quotes before 1 Jan 1998 are in pre-redenomination rubles 
 effect = "Returns across each remaining step are wrong; daily moves beyond 50% are 0.14% of rows against about 0.05% in Yahoo files."
 status = "screened"
 fix = "Redenomination fixed 2026-12-09 (exchange_eod.moex_build restates pre-1998 prices in new rubles; 20 steps removed). The companies carry adjusted = false, so their prices stay out of aggregates, characteristics and portfolios until corporate actions come from a second source."
+
+[[issue]]
+id = "irn-fx-official-rate"
+market = "IRN"
+period = "2012-2026"
+found = "2026-12-09"
+mechanism = "Both FX sources for the rial carry Iran's official rate: BIS and Yahoo hold 42,000 IRR per USD from 2018 to 2025 (BIS stops in 2024), while the market rate was many times higher; Yahoo then jumps to about 2.0 million in 2026 (x47)."
+effect = "Every Iranian series converted to USD or INR (TEDPIX, Iranian company prices, IMF level series) is overstated from about 2012, when the official and market rates split, and shows a x47 step in 2026."
+status = "open"
+fix = "Use Iranian series in rials. A market-rate source (a primary one, not a dealer website) is needed before any conversion."
+
+[[issue]]
+id = "imf-share-mng-pol-steps"
+market = "MNG; POL"
+period = "MNG 2007-01; POL 2021-2024"
+found = "2026-12-09"
+mechanism = "Level steps in two IMF MFS share series found by a jump scan of all 76: Mongolia's average and end-of-month series both jump x117-156 in January 2007 (a rebase spliced without linking), and Poland's end-of-month series falls to x0.031 in 2021-11 and jumps x28 in 2022-05 and x34 in 2024-08. Poland's monthly-average series and the OECD series show no such steps."
+effect = "One false monthly return at each step."
+status = "open"
+fix = "Use the OECD series (or POL.IMF.SHARE_AVG) for Poland; Mongolia's series needs linking at 2007-01 before its returns are used."

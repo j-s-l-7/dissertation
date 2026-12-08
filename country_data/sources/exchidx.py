@@ -73,13 +73,25 @@ def _tsetmc(code: str) -> pd.Series:
     d = RAW / "tsetmc_index"
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{code}.json"
-    j = _get_json(f"https://cdn.tsetmc.com/api/Index/GetIndexB2History/{code}")
+    j, err = None, None
+    for attempt in range(3):  # the CDN answers 502 now and then
+        try:
+            j = _get_json(f"https://cdn.tsetmc.com/api/Index/GetIndexB2History/{code}")
+            break
+        except (requests.RequestException, ValueError) as e:
+            err = e
+            time.sleep(20 * (attempt + 1))
+    if j is None:  # keep the last stored reply rather than fail the series
+        if not path.exists():
+            raise NoData(f"TSETMC index {code}: {err}")
+        j = json.loads(path.read_text())
+    else:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(j))
+        tmp.replace(path)
     rows = j.get("indexB2") or []
     if not rows:
         raise NoData(f"TSETMC index {code}: no rows")
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(j))
-    tmp.replace(path)
     s = pd.Series({pd.Timestamp(str(r["dEven"])): float(r["xNivInuClMresIbs"]) for r in rows}).sort_index()
     return s[s > 0]
 
