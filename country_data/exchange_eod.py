@@ -17,6 +17,11 @@ projects on GitHub document the endpoints; this is our own client, written after
   bvl    Bolsa de Valores de Lima data-on-demand API (dataondemand.bvl.com.pe, keyless, the exchange website's own
          API): the market list, then each local share's daily history (from 2012) with the exchange's previous close,
          so prices are chained like TWSE. As used by github.com/hneyra/javabvl and github.com/laparkaes/my_bvl.
+  ngx    Nigerian Exchange daily price lists (doclib.ngxgroup.com, keyless): every trading day from mid-2014 a zip
+         "Gainers and Price list for DD-MM-YYYY" whose PRICES PDF lists each traded equity's previous close, open,
+         high, low, close, trades, volume and value. Text is read with macOS PDFKit (tools/pdftext.swift); columns by
+         each file's own header row; closes chained with the published previous close. The library and file
+         pattern are documented by github.com/HenryMorganDibie/deal-intelligence-agent (src/engines/ngx_archive.py).
   nasdaq Nasdaq's quote API (api.nasdaq.com, keyless): ten years of daily prices per US symbol, a second source
          for the Yahoo US company prices (cross-check, not a replacement). As used by tidyquant and OpenBB.
 
@@ -431,6 +436,161 @@ def bvl_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame
     return rows, prices
 
 
+# ---------------------------------------------------------------- Nigeria (NGX daily price lists)
+
+NGX = "https://doclib.ngxgroup.com"
+NGX_LIST = NGX + "/_api/Web/Lists/GetByTitle('DownloadsContent')/items?$select=FileRef,ID&$orderby=ID&$top=5000"
+_NGX_ZIP = re.compile(r"price list for\s*(\d{1,2})-(\d{1,2})-(\d{4})\.zip$", re.I)
+NGX_RENAMES = {"GUARANTY": "GTCO", "ACCESS": "ACCESSCORP", "FBNH": "FIRSTHOLDCO", "STERLNBANK": "STERLINGNG"}
+PDFTEXT = Path(__file__).resolve().parents[2] / "tools" / "bin" / "pdftext"
+
+
+def ngx_download(root: Path, rate: float = 1.0, log=print) -> dict:
+    """Page the library's file list, then fetch every daily price-list zip not yet stored."""
+    import urllib.parse
+    d = raw(root, "ngx")
+    s, thr = requests.Session(), Throttle(rate)
+    refs, url = [], NGX_LIST
+    while url:
+        text = _get(s, thr, url).text
+        refs += re.findall(r"<d:FileRef>([^<]*)</d:FileRef>", text)
+        nxt = re.search(r'<link rel="next" href="([^"]+)"', text)
+        url = nxt.group(1).replace("&amp;", "&") if nxt else None
+    days = {}
+    for ref in refs:
+        m = _NGX_ZIP.search(ref)
+        if m:
+            try:
+                days.setdefault(date(int(m.group(3)), int(m.group(2)), int(m.group(1))), ref)
+            except ValueError:
+                pass
+    ok = new = 0
+    for day, ref in sorted(days.items()):
+        path = d / "zips" / f"{day.isoformat()}.zip"
+        if path.exists():
+            ok += 1
+            continue
+        try:
+            r = _get(s, thr, NGX + urllib.parse.quote(ref))
+        except requests.RequestException as e:
+            log(f"  NGX {day}: {type(e).__name__}")
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(r.content)
+        ok += 1
+        new += 1
+        if new % 250 == 0:
+            log(f"  NGX {day}: {new:,} zips fetched")
+    try:
+        eq = _get(s, thr, NGX + "/REST/api/statistics/equities/?market=&sector=&orderby=&pageSize=300&pageNo=0").json()
+        _write_json(d / "equities.json.gz", eq)
+    except (requests.RequestException, ValueError):
+        pass
+    log(f"NGX: {len(refs):,} library files, {len(days):,} daily price lists, {ok:,} stored ({new:,} new)")
+    return {"files": len(refs), "days": len(days), "stored": ok}
+
+
+def _ngx_num(tok: str) -> float:
+    tok = tok.replace(",", "")
+    try:
+        return float(tok)
+    except ValueError:
+        return float("nan")
+
+
+def ngx_parse(text: str, day: date) -> list[dict]:
+    """Rows of one PRICES list: S/N, symbol, then the header's columns ("-" = no value). The close is sometimes printed
+    glued to the change ("93.00-"); a dash after a digit is split off before counting columns."""
+    cols, out = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        h = re.match(r"^S/N\s+COMPANY\s+(.*)$", line, re.I)
+        if h:
+            cols = h.group(1).upper().split()
+            continue
+        if not cols or "CLOSE" not in cols or not line[:1].isdigit():
+            continue
+        tok = re.sub(r"(?<=\d)-(?=\s|$)", " -", line).split()
+        if len(tok) != len(cols) + 2 or not tok[0].isdigit():
+            continue
+        v = dict(zip(cols, tok[2:]))
+        close = _ngx_num(v["CLOSE"])
+        if not close > 0:
+            continue
+        sym = NGX_RENAMES.get(tok[1].upper(), tok[1].upper())
+        out.append({"symbol": sym, "date": day.isoformat(), "pclose": _ngx_num(v.get("PCLOSE", "-")),
+                    "open": _ngx_num(v.get("OPEN", "-")), "high": _ngx_num(v.get("HIGH", "-")),
+                    "low": _ngx_num(v.get("LOW", "-")), "close": close, "trades": _ngx_num(v.get("TRADES", "-")),
+                    "volume": _ngx_num(v.get("VOLUME", "-")), "value": _ngx_num(v.get("VALUE", "-"))})
+    return out
+
+
+def ngx_rows(root: Path, log=print) -> pd.DataFrame:
+    """Parse every stored zip once (cached per zip as JSON beside it)."""
+    import subprocess
+    import tempfile
+    import zipfile
+    d = raw(root, "ngx")
+    out = []
+    zips = sorted((d / "zips").glob("*.zip"))
+    for i, z in enumerate(zips):
+        cache = d / "parsed" / f"{z.stem}.json.gz"
+        if cache.exists() and cache.stat().st_mtime >= z.stat().st_mtime:
+            out += _read_json(cache)
+            continue
+        day = date.fromisoformat(z.stem)
+        rows: list[dict] = []
+        try:
+            with zipfile.ZipFile(z) as zf, tempfile.TemporaryDirectory() as tmp:
+                pdfs = [n for n in zf.namelist() if n.lower().endswith(".pdf")]
+                pdfs.sort(key=lambda n: "price" not in n.lower())  # the PRICES list first
+                for n in pdfs:
+                    path = Path(tmp) / Path(n).name
+                    path.write_bytes(zf.read(n))
+                    text = subprocess.run([str(PDFTEXT), str(path)], capture_output=True, text=True, timeout=120).stdout
+                    if re.search(r"PRICES FOR EQUITY SECURITIES TRADED", text, re.I):
+                        rows = ngx_parse(text, day)
+                        if rows:
+                            break
+        except (zipfile.BadZipFile, OSError, subprocess.SubprocessError) as e:
+            log(f"  NGX {z.stem}: {type(e).__name__}")
+        _write_json(cache, rows)
+        out += rows
+        if (i + 1) % 500 == 0:
+            log(f"  NGX parsed {i + 1:,}/{len(zips):,} days")
+    return pd.DataFrame(out)
+
+
+def ngx_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    from .delisted import chain
+    d = raw(root, "ngx")
+    h = ngx_rows(root, log=log)
+    names = {}
+    if (d / "equities.json.gz").exists():
+        for e in _read_json(d / "equities.json.gz"):
+            names[str(e.get("Symbol", "")).upper()] = e.get("Company2") or e.get("CompanyName") or e.get("Symbol")
+    last_day = pd.Timestamp(h["date"].max()) if len(h) else None
+    rows, prices = [], {}
+    for code, g in h.groupby("symbol"):
+        g = g.sort_values("date").drop_duplicates("date", keep="last")
+        adj = chain(g["close"].to_numpy(float), g["pclose"].to_numpy(float))
+        sym = f"NGA:{code}"
+        prices[sym] = pd.DataFrame({
+            "symbol": sym, "date": g["date"], "open": g["open"], "high": g["high"], "low": g["low"],
+            "close": g["close"], "adj_close": adj, "volume": g["volume"], "available_from": g["date"]})[PRICE_COLS]
+        last = pd.Timestamp(g["date"].iloc[-1])
+        listed = code in names or last >= last_day - pd.Timedelta(days=60)
+        rows.append({"symbol": sym, "iso3": "NGA", "exchange": "NGX", "exchange_name": "Nigerian Exchange",
+                     "name": names.get(code, code), "currency": "NGN",
+                     "exit_date": None if listed else last.strftime("%Y-%m-%d"), "source": "NGX daily price lists",
+                     "adjustment": "Published previous closes (bonus issues, splits; cash dividends where reflected)",
+                     "adjusted": True, "security_type": "Common", "listing_type": "primary", "sector": "Unclassified",
+                     "industry": "Unclassified", "size": "Unknown size", "status": "Listed" if listed else "Delisted"})
+    log(f"NGX build: {len(rows):,} equities, {sum(len(p) for p in prices.values()):,} daily rows "
+        f"from {h['date'].min() if len(h) else '-'}")
+    return rows, prices
+
+
 # ---------------------------------------------------------------- Nasdaq (second source for US prices)
 
 NASDAQ = "https://api.nasdaq.com/api/quote/{}/historical"
@@ -488,8 +648,9 @@ def nasdaq_table(root: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------- store
 
 DOWNLOAD = {"moex": moex_download, "pse": pse_download, "tsetmc": tsetmc_download, "bvl": bvl_download,
-            "nasdaq": nasdaq_download}
-BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build), "tsetmc": ("IRN", tsetmc_build), "bvl": ("PER", bvl_build)}
+            "nasdaq": nasdaq_download, "ngx": ngx_download}
+BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build), "tsetmc": ("IRN", tsetmc_build), "bvl": ("PER", bvl_build),
+         "ngx": ("NGA", ngx_build)}
 
 
 def build(root: Path, markets: list[str], log=print) -> pd.DataFrame:
