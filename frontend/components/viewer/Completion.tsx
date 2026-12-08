@@ -10,6 +10,10 @@ import type { Completion as CompletionData, CompletionComponent, CompletionPart,
  *  Part colours: categorical slots 1-3 in fixed order (validated on the white surface: worst adjacent CVD dE 12.6,
  *  normal-vision dE 28.1; slots 2 and 3 are below 3:1 contrast, so every figure is also printed in the table). */
 
+// What a component's denominator leaves out (filings: national systems not collected; companies: computed per row)
+const FILINGS_NOT_COUNTED = "national filing systems not collected yet: Japan (EDINET), Korea (OpenDART) and UK "
+  + "(Companies House) need API keys; China's CNINFO is not built; India's exchange filings are in the Scraper library";
+
 const COMPONENTS: { key: CompletionComponent; label: string; unit: string; note: string }[] = [
   { key: "series", label: "Country series", unit: "series",
     note: "Catalogue series: macro, rates, FX, indices, politics, geography" },
@@ -217,6 +221,7 @@ export default function Completion({ meta }: { meta: Meta }) {
   if (error && !data) return <p className="rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-bad">{error}</p>;
   if (!data) return <p className="p-4 text-[13px] text-muted">Counting what is stored and what the running jobs still have to fetch (about 20 seconds the first time)…</p>;
 
+  const noSource = rows.filter((r) => r.companies_no_source);
   const jobsByComp = (c: CompletionComponent) => data.jobs.filter((j) => j.component === c);
   const tipFor = (title: string, p: CompletionPart, unit: string, left: string) => (e: React.PointerEvent | React.FocusEvent) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -257,6 +262,13 @@ export default function Completion({ meta }: { meta: Meta }) {
                 onPointerLeave={() => setTip(null)} onBlur={() => setTip(null)}>
                 <TallBar p={t} />
               </div>
+              {c.key === "companies" && noSource.length > 0 && (
+                <p className="mt-2 text-[12px] text-muted" title={noSource.map((r) => r.name).join(", ")}>
+                  Not counted: {noSource.length} stock markets with no company price source yet
+                  ({noSource.map((r) => r.name).join(", ")}).
+                </p>
+              )}
+              {c.key === "filings" && <p className="mt-2 text-[12px] text-muted">Not counted: {FILINGS_NOT_COUNTED}.</p>}
               <p className="mt-2 text-[12.5px]">
                 <span className="text-muted">Time left: </span>
                 <span className="text-ink">
