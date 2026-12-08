@@ -82,8 +82,8 @@ export function facetCounts(series: SeriesMeta[], f: SeriesFilter, country: stri
 
 export const FREQ_LABELS: Record<string, string> = { D: "Daily", M: "Monthly", Q: "Quarterly", Y: "Annual" };
 export const SOURCE_LABELS: Record<string, string> = {
-  yahoo: "Yahoo Finance", bis: "BIS", oecd: "OECD", ecb: "ECB", worldbank: "World Bank", imf: "IMF",
+  yahoo: "Yahoo Finance", bis: "BIS", oecd: "OECD", ecb: "ECB", worldbank: "World Bank", imf: "IMF (DataMapper)", imfsdmx: "IMF (SDMX data)",
   mof_jp: "Japan MoF", boc: "Bank of Canada", bcb: "Banco Central do Brasil", epu: "Policy Uncertainty (BBD)",
-  pinksheet: "World Bank Pink Sheet", derived: "Derived",
+  pinksheet: "World Bank Pink Sheet", derived: "Derived", bisbulk: "BIS (bulk files)", bisxru: "BIS (exchange rates)",
 };
 export const STARTS_BY = [1900, 1950, 1970, 1990, 2000, 2010];

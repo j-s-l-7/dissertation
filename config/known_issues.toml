@@ -121,3 +121,23 @@ mechanism = "OECD's Canadian share price index (CAN.IDX.OECD_SHARE) is an end-of
 effect = "A return across January 2000 mixes the two bases, and pre-2000 monthly volatility is higher than an average-based series would show; comparisons with other OECD countries before 2000 are on different bases."
 status = "open"
 fix = "Use the TSX month-end closes for Canada where they exist (1979+), or treat the OECD series before 2000 as month-end when comparing with other countries."
+
+[[issue]]
+id = "ind-bis-long-cpi-is-wpi"
+market = "IND"
+period = "before 2011"
+found = "2026-12-08"
+mechanism = "The BIS long consumer price series for India (IND.CPI.M_INDEX, IND.CPI.M_YOY; WS_LONG_CPI) follows the wholesale price index before 2011: in 2000-2010 its year-on-year rate correlates 0.99 with the IMF's Indian WPI (median difference 0.00 pp) and 0.35 with the official CPI for industrial workers (IND.IMF.CPI_YOY, which equals the World Bank's annual CPI inflation in every year). 2009: BIS 2.1%, CPI 10.9%. From 2012 it follows the all-India CPI (median difference 0.06 pp)."
+effect = "Indian 'consumer' inflation from the BIS series is wholesale inflation before 2011, off by 1.9-2.5 pp a year on average and by 8.8 pp in 2009; real rates or real returns built on it would be wrong for those years."
+status = "open"
+fix = "For India use IND.IMF.CPI / IND.IMF.CPI_YOY (CPI-IW before 2011) or the World Bank annual series; keep the BIS series for its other economies (61 compared, median difference 0.005 pp)."
+
+[[issue]]
+id = "policy-rate-definitions"
+market = "TUR, CHE, AUS, DNK, NOR"
+period = "various"
+found = "2026-12-08"
+mechanism = "IMF (IMF.RATE_POLICY) and BIS (RATE.POLICY) policy rates agree to 0.00 pp in 23 of 28 economies but differ where the central bank's policy rate has had several definitions: Turkey (median 0.75 pp; one-week repo vs other CBRT rates), Switzerland (0.375 pp; the SNB's former 3-month Libor target range vs its midpoint), and a few months in Australia, Denmark and Norway (up to 2 pp around changes)."
+effect = "A policy-rate series for these markets depends on the source; month-end vs average timing also shows around rate changes."
+status = "open"
+fix = "Pick one source per market and state it; for Switzerland before 2019 and Turkey before 2018 check the central bank's own definition."

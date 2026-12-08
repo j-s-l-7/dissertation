@@ -2073,3 +2073,9 @@ rows = [
 [layers.macro_monthly]
 freq = "M"
 rows = []
+
+# IMF quarterly series for every economy (national accounts, unemployment); rows generated into
+# config/series_universe.toml by country_data.universe (IMF_ALL).
+[layers.macro_quarterly]
+freq = "Q"
+rows = []

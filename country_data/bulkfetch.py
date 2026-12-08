@@ -10,6 +10,8 @@ Jobs (all keyless; each file is fetched once and skipped when present, so a reru
   sfc_short     Hong Kong SFC weekly aggregated reportable short positions (CSV)
   benchmarks    Ken French momentum factors (US, developed, emerging) for checking our own characteristics
   uncertainty   World Uncertainty Index, Trade Policy Uncertainty and Geopolitical Risk files
+  imf           IMF SDMX all-country downloads for universe.IMF_ALL (CPI, PPI, production, reserves, trade, money,
+                labour, quarterly GDP, interest rates); refreshed on every run (about 40 requests)
 Requests are sequential and paced; a 403/404 is logged and skipped, never retried with other headers.
 """
 from __future__ import annotations
@@ -174,6 +176,25 @@ def uncertainty(root: Path, log=print) -> int:
 
 JOBS = {"sec_insider": sec_insider, "bis_fin": bis_fin, "cboe_vol": cboe_vol, "finra_short": finra_short,
         "sfc_short": sfc_short, "benchmarks": benchmarks, "uncertainty": uncertainty}
+
+
+def imf(root: Path, log=print) -> int:
+    from .sources.official import download_imf
+    from .universe import IMF_ALL
+    ok, todo = 0, sorted({(v[0], v[1]) for v in IMF_ALL.values()})
+    for flow, pattern in todo:
+        for attempt in range(3):
+            try:
+                p = download_imf(flow, pattern)
+                ok += 1
+                log(f"  {flow} {pattern}: {p.stat().st_size / 1e6:.1f} MB")
+                break
+            except Exception as e:  # noqa: BLE001
+                log(f"  {flow} {pattern}: {type(e).__name__} {str(e)[:120]} (attempt {attempt + 1})")
+                time.sleep(20 * (attempt + 1))
+        time.sleep(1.0)
+    log(f"IMF: {ok}/{len(todo)} downloads")
+    return ok
 
 
 def run(root: Path, jobs: list[str], log=print) -> dict:
@@ -490,4 +511,5 @@ def cboe_more(root: Path, log=print) -> int:
 
 JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gleif, "twse_margin": twse_margin,
              "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
-             "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more})
+             "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more,
+             "imf": imf})

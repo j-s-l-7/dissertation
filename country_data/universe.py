@@ -59,6 +59,49 @@ BIS_ALL = {
     "FIN.USD_CREDIT": ("WS_GLI", "Q.USD.{}.N.A.I.B.USD", "US dollar credit to non-banks (bank loans and debt securities), USD (BIS global liquidity)", "USD", "fin_cycle", "macro_indicator"),
     "FIN.USD_CREDIT_YOY": ("WS_GLI", "Q.USD.{}.N.A.I.B.771", "US dollar credit to non-banks, year-on-year growth (BIS global liquidity)", "pct", "fin_cycle", "macro_indicator"),
 }
+# IMF SDMX (api.imf.org, keyless; probed 2026-12-08): one all-country download per entry, stored under data/raw/imf.
+# suffix -> (dataflow, key pattern with the country left empty, name, unit, layer, kind). An empty dimension other
+# than the country (MFS_MA's unit) is resolved per economy: national currency (XDC) first, else the first found.
+IMF_ALL = {
+    "IMF.CPI": ("CPI", ".CPI._T.IX.M", "Consumer price index, all items (IMF CPI)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_YOY": ("CPI", ".CPI._T.YOY_PCH_PA_PT.M", "Consumer price inflation, all items, year on year (IMF CPI)", "pct", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP01": ("CPI", ".CPI.CP01.IX.M", "Consumer prices: food and non-alcoholic beverages (IMF CPI, COICOP 1999 division 01)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP02": ("CPI", ".CPI.CP02.IX.M", "Consumer prices: alcoholic beverages and tobacco (IMF CPI, COICOP 1999 division 02)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP03": ("CPI", ".CPI.CP03.IX.M", "Consumer prices: clothing and footwear (IMF CPI, COICOP 1999 division 03)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP04": ("CPI", ".CPI.CP04.IX.M", "Consumer prices: housing, water, electricity, gas and other fuels (IMF CPI, COICOP 1999 division 04)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP05": ("CPI", ".CPI.CP05.IX.M", "Consumer prices: furnishings and household equipment (IMF CPI, COICOP 1999 division 05)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP06": ("CPI", ".CPI.CP06.IX.M", "Consumer prices: health (IMF CPI, COICOP 1999 division 06)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP07": ("CPI", ".CPI.CP07.IX.M", "Consumer prices: transport (IMF CPI, COICOP 1999 division 07)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP08": ("CPI", ".CPI.CP08.IX.M", "Consumer prices: communication (IMF CPI, COICOP 1999 division 08)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP09": ("CPI", ".CPI.CP09.IX.M", "Consumer prices: recreation and culture (IMF CPI, COICOP 1999 division 09)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP10": ("CPI", ".CPI.CP10.IX.M", "Consumer prices: education (IMF CPI, COICOP 1999 division 10)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP11": ("CPI", ".CPI.CP11.IX.M", "Consumer prices: restaurants and hotels (IMF CPI, COICOP 1999 division 11)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.CPI_CP12": ("CPI", ".CPI.CP12.IX.M", "Consumer prices: miscellaneous goods and services (IMF CPI, COICOP 1999 division 12)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.PPI": ("PPI", ".PPI.IX.M", "Producer price index (IMF PPI)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.WPI": ("PPI", ".WPI.IX.M", "Wholesale price index (IMF PPI)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.IP": ("PI", ".IND.IX.M", "Industrial production index (IMF production indexes)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.IP_SA": ("PI", ".IND.SA_IX.M", "Industrial production index, seasonally adjusted (IMF)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.IP_MFG": ("PI", ".C.IX.M", "Manufacturing production index (IMF)", "index", "macro_monthly", "macro_indicator"),
+    "IMF.RESERVES": ("IL", ".TRGMV_REVS.USD.M", "Total reserves, gold at market value, USD (IMF International Liquidity)", "USD", "macro_monthly", "macro_indicator"),
+    "IMF.RESERVES_XGOLD": ("IL", ".RXF11_REVS.USD.M", "Reserves excluding gold, USD (IMF International Liquidity)", "USD", "macro_monthly", "macro_indicator"),
+    "IMF.EXPORTS_G": ("ITG", ".XG.FOB_USD.M", "Exports of goods, FOB, USD (IMF trade in goods)", "USD", "macro_monthly", "macro_indicator"),
+    "IMF.IMPORTS_G": ("ITG", ".MG.CIF_USD.M", "Imports of goods, CIF, USD (IMF trade in goods)", "USD", "macro_monthly", "macro_indicator"),
+    "IMF.MONEY_BROAD": ("MFS_MA", ".BM_MAI..M", "Broad money (IMF monetary aggregates)", "national currency", "macro_monthly", "macro_indicator"),
+    "IMF.MONEY_BASE": ("MFS_MA", ".NDMBM_MAI..M", "Base money, national definition (IMF monetary aggregates)", "national currency", "macro_monthly", "macro_indicator"),
+    "IMF.UNEMP": ("LS", ".U.PT.M", "Unemployment rate, monthly (IMF labor statistics)", "pct", "macro_monthly", "macro_indicator"),
+    "IMF.UNEMP_Q": ("LS", ".U.PT.Q", "Unemployment rate, quarterly (IMF labor statistics)", "pct", "macro_quarterly", "macro_indicator"),
+    "IMF.GDP_REAL_SA": ("QNEA", ".B1GQ.Q.SA.XDC.Q", "Real GDP, constant prices, seasonally adjusted, national currency (IMF quarterly accounts)", "national currency", "macro_quarterly", "macro_indicator"),
+    "IMF.GDP_REAL_NSA": ("QNEA", ".B1GQ.Q.NSA.XDC.Q", "Real GDP, constant prices, not seasonally adjusted, national currency (IMF)", "national currency", "macro_quarterly", "macro_indicator"),
+    "IMF.GDP_NOM": ("QNEA", ".B1GQ.V.NSA.XDC.Q", "Nominal GDP, current prices, not seasonally adjusted, national currency (IMF)", "national currency", "macro_quarterly", "macro_indicator"),
+    "IMF.RATE_POLICY": ("MFS_IR", ".MFS166_RT_PT_A_PT.M", "Monetary policy-related interest rate (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_DISCOUNT": ("MFS_IR", ".DISR_RT_PT_A_PT.M", "Discount rate (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_MM": ("MFS_IR", ".MMRT_RT_PT_A_PT.M", "Money market rate (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_IB3M": ("MFS_IR", ".IBRT_S3M_RT_PT_A_PT.M", "Interbank rate, 3 months (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_TBILL": ("MFS_IR", ".GSTBILY_RT_PT_A_PT.M", "Treasury bill yield (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_LENDING": ("MFS_IR", ".MFS162_RT_PT_A_PT.M", "Bank lending rate (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.RATE_DEPOSIT": ("MFS_IR", ".MFS135_RT_PT_A_PT.M", "Bank deposit rate (IMF MFS)", "pct", "rates", "rate_pct"),
+    "IMF.YLD_GOVT": ("MFS_IR", ".S13BOND_RT_PT_A_PT.M", "Government bond yield, national benchmark maturity (IMF MFS)", "pct", "yields", "yield_pct"),
+}
 # areas outside the World Bank list that the BIS reports
 BIS_EXTRA_AREAS = {"EMU": "XM", "TWN": "TW"}
 LANDLOCKED = {"AUT", "LUX", "CHE", "CZE", "HUN", "SVK"}  # no seaborne trade in PortWatch
@@ -172,6 +215,31 @@ def bis_all_rows(x: str, x2: str, bulk_keys: dict[str, set]) -> dict[str, list]:
     return out
 
 
+def imf_keys() -> dict[tuple[str, str], dict[str, list[str]]]:
+    """Series keys per IMF download, grouped by country (downloads a missing file)."""
+    from .sources.official import _imf_bulk
+    out = {}
+    for flow, pattern, *_ in {(v[0], v[1]) for v in IMF_ALL.values()}:
+        df = _imf_bulk(flow, pattern)
+        keys = df.loc[df["OBS_VALUE"] != "", "KEY"].drop_duplicates()  # the files list empty keys with one blank row
+        g: dict[str, list[str]] = {}
+        for k in sorted(keys):
+            g.setdefault(k.split(".", 1)[0], []).append(k)
+        out[(flow, pattern)] = g
+    return out
+
+
+def imf_rows(x: str, keys: dict[tuple[str, str], dict[str, list[str]]]) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for suffix, (flow, pattern, name, unit, layer, kind) in IMF_ALL.items():
+        found = keys.get((flow, pattern), {}).get(x, [])
+        if not found:
+            continue
+        key = next((k for k in found if ".XDC." in k), found[0])
+        out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "imfsdmx", f"{flow}:{pattern}:{key}", name, unit, "", kind))
+    return out
+
+
 def market_rows(m: dict, template: dict[str, list], bulk_keys: dict[str, set], unc_cols: dict[str, set],
                 found: dict) -> dict[str, list]:
     """Catalogue rows by layer for one new market."""
@@ -237,6 +305,11 @@ def build(log=print) -> dict[str, int]:
     for x, x2 in sorted(areas.items()):
         for layer, rows in bis_all_rows(x, x2, bulk).items():
             layers.setdefault(layer, []).extend(rows)
+    n_bis = sum(len(v) for v in layers.values()) - n_market - n_tier
+    imf = imf_keys()
+    for e in economies():
+        for layer, rows in imf_rows(e["iso3"], imf).items():
+            layers.setdefault(layer, []).extend(rows)
     lines = ["# GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml;",
              "# do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy.",
              f"# Built {date.today().isoformat()}. Layer frequencies come from config/series.toml.", ""]
@@ -248,9 +321,9 @@ def build(log=print) -> dict[str, int]:
     tmp.write_text("\n".join(lines))
     tmp.replace(GENERATED)
     counts = {k: len(v) for k, v in layers.items()}
-    n_all = sum(counts.values()) - n_market - n_tier
+    n_imf = sum(counts.values()) - n_market - n_tier - n_bis
     log(f"universe: {n_market} series for {len(markets())} new markets, {n_tier} for {len(tier)} macro-tier economies, "
-        f"{n_all} BIS series (consumer prices, credit by sector, central bank assets) for all -> {GENERATED.name}")
+        f"{n_bis} BIS and {n_imf} IMF series for every economy -> {GENERATED.name}")
     return counts
 
 

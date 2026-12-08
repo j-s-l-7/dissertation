@@ -335,6 +335,36 @@ def oecd_index_checks(root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+IMF_BIS_PAIRS = {  # IMF suffix -> (BIS suffix, what is compared); both monthly, in percent
+    "IMF.RATE_POLICY": ("RATE.POLICY", "policy rate (pp)"),
+    "IMF.CPI_YOY": ("CPI.M_YOY", "consumer price inflation, year on year (pp)"),
+}
+
+
+def imf_bis_checks(root: Path) -> pd.DataFrame:
+    """IMF SDMX series vs the BIS series of the same concept, per economy: absolute differences on common months and
+    the share of months within 0.25 pp (policy rates can differ by month-end vs average and by which rate a central
+    bank reports)."""
+    from .viewdata import Data
+    data = Data(Path(root))
+    rows = []
+    for code in sorted(c for c in data.codes if c.split(".", 1)[1] in IMF_BIS_PAIRS):
+        x, suffix = code.split(".", 1)
+        bis_suffix, what = IMF_BIS_PAIRS[suffix]
+        if f"{x}.{bis_suffix}" not in data.codes:
+            continue
+        a, b = data.series(code), data.series(f"{x}.{bis_suffix}")
+        a.index, b.index = pd.DatetimeIndex(a.index).as_unit("ns"), pd.DatetimeIndex(b.index).as_unit("ns")
+        j = a.index.intersection(b.index)
+        if len(j) < 12:
+            continue
+        d = (a[j] - b[j]).abs()
+        rows.append({"iso3": x, "check": f"IMF vs BIS {what}", "months": int(len(j)), "first": str(j.min().date()),
+                     "median_abs_diff": float(d.median()), "p95_abs_diff": float(d.quantile(0.95)),
+                     "share_within_025": float((d <= 0.25).mean())})
+    return pd.DataFrame(rows)
+
+
 # ---------------------------------------------------------------- 5. external: TWSE all-stock daily files
 
 TWSE_URL = "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={d}&type=ALLBUT0999"
@@ -476,6 +506,11 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     for r in oi[oi["months"] > 0].itertuples(index=False):
         summary.append({"iso3": r.iso3, "check": f"OECD monthly share prices vs {r.index} ({r.basis}; monthly return correlation)",
                         "checked": r.months, "failed": int(not (r.correlation >= 0.9)), "median_diff": r.correlation})
+    ib = imf_bis_checks(root)
+    ib.to_parquet(verify_dir(root) / "imf_bis.parquet", index=False)
+    for r in ib.itertuples(index=False):
+        summary.append({"iso3": r.iso3, "check": r.check, "checked": r.months,
+                        "failed": int(r.share_within_025 < 0.9), "median_diff": r.median_abs_diff})
     tw = external_twn(root, log=log)  # reads cached TWSE days; never fetches
     if len(tw):
         for r in tw.itertuples(index=False):

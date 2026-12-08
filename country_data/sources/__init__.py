@@ -11,6 +11,7 @@ FETCHERS = {
     "ecb": official.fetch_ecb,
     "worldbank": official.fetch_worldbank,
     "imf": official.fetch_imf,
+    "imfsdmx": official.fetch_imfsdmx,
     "mof_jp": national.fetch_mof_jp,
     "boc": national.fetch_boc,
     "bcb": national.fetch_bcb,

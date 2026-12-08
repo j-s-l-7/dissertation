@@ -11,6 +11,9 @@ source_code formats:
                                           WEO (GGXWDG_NGDP, GGXCNL_NGDP), Public Finances in Modern History (d, pb)
   bisbulk    "WS_DSR:Q.US.P"              one series of a BIS bulk file (data.bis.org/bulkdownload), keyed by the
                                           file's own dimension codes in column order (frequency first)
+  imfsdmx    "CPI:.CPI._T.IX.M:IND.CPI._T.IX.M"   one series of an all-country IMF SDMX download (api.imf.org,
+                                          keyless): dataflow, the download's key pattern (country left empty),
+                                          the series key; the download is stored under data/raw/imf
 """
 from __future__ import annotations
 
@@ -34,6 +37,8 @@ LICENCES = {
     "bisbulk": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
     "imf": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
             "(imf.org/en/About/copyright-and-terms, read 2026-12-02)"),
+    "imfsdmx": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
+                "(imf.org/en/About/copyright-and-terms, read 2026-12-02)"),
 }
 
 
@@ -204,3 +209,63 @@ def fetch_imf(source_code: str, kind: str = "", today: date | None = None) -> pd
     vals = _imf_indicator(indicator).get(iso3, {})
     df = pd.DataFrame([(y, v) for y, v in vals.items() if int(y) < year], columns=["year", "value"])
     return _series(df, "year", "value", "Y", f"IMF {source_code}")
+
+
+IMF_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "imf"
+IMF_DATA = "https://api.imf.org/external/sdmx/2.1/data/IMF.STA,{flow}/{pattern}?startPeriod=1800&detail=dataonly"
+
+
+def imf_path(flow: str, pattern: str) -> Path:
+    return IMF_DIR / f"{flow}__{pattern}.csv.gz"
+
+
+def download_imf(flow: str, pattern: str) -> Path:
+    """One all-country IMF SDMX download (CSV, observations only), stored gzipped; replaces the stored file only once
+    the new one is complete."""
+    import gzip
+    path = imf_path(flow, pattern)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    r = requests.get(IMF_DATA.format(flow=flow, pattern=pattern), timeout=600,
+                     headers={**HEADERS, "Accept": "application/vnd.sdmx.data+csv;version=1.0.0"})
+    r.raise_for_status()
+    if not r.content.startswith(b"DATAFLOW"):
+        raise ValueError(f"IMF {flow} {pattern}: not an SDMX CSV ({r.content[:80]!r})")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(gzip.compress(r.content))
+    tmp.replace(path)
+    return path
+
+
+@lru_cache(maxsize=None)
+def _imf_bulk(flow: str, pattern: str) -> pd.DataFrame:
+    """A stored IMF download as KEY (its dimension codes, country first), TIME_PERIOD, OBS_VALUE."""
+    path = imf_path(flow, pattern)
+    if not path.exists():
+        download_imf(flow, pattern)
+    head = pd.read_csv(path, nrows=0).columns.tolist()
+    dims = head[1:head.index("TIME_PERIOD")]
+    df = pd.read_csv(path, usecols=dims + ["TIME_PERIOD", "OBS_VALUE"], dtype=str, keep_default_na=False)
+    key = df[dims[0]]
+    for c in dims[1:]:
+        key = key + "." + df[c]
+    return pd.DataFrame({"KEY": key, "TIME_PERIOD": df["TIME_PERIOD"], "OBS_VALUE": df["OBS_VALUE"]})
+
+
+def _imf_dates(periods: pd.Series) -> pd.DatetimeIndex:
+    """'2026-M10' -> 2026-10-31, '2026-Q1' -> 2026-03-31, '2025' -> 2025-12-31 (period end)."""
+    p = periods.astype(str)
+    if p.str.contains("-M").all():
+        return pd.PeriodIndex(p.str.replace("-M", "-"), freq="M").to_timestamp(how="end").normalize()
+    if p.str.contains("-Q").all():
+        return pd.PeriodIndex(p.str.replace("-Q", "Q"), freq="Q").to_timestamp(how="end").normalize()
+    return pd.PeriodIndex(p, freq="Y").to_timestamp(how="end").normalize()
+
+
+def fetch_imfsdmx(source_code: str, kind: str = "") -> pd.Series:
+    flow, pattern, key = source_code.split(":")
+    df = _imf_bulk(flow, pattern)
+    df = df[(df["KEY"] == key) & (df["OBS_VALUE"] != "")]
+    if df.empty:
+        raise NoData(f"no rows for IMF {flow} {key}")
+    s = pd.Series(pd.to_numeric(df["OBS_VALUE"], errors="coerce").to_numpy(), index=_imf_dates(df["TIME_PERIOD"]))
+    return s.dropna().sort_index()
