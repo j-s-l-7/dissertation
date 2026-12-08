@@ -91,6 +91,7 @@ sub_region = "South-eastern Asia"
 yahoo_exchanges = ["SET"]
 bench = "^SET.BK"
 etf = "THD"
+index_source = "IMF MFS monthly average from 1997: the first local index (vs the THD ETF in THB, correlation 0.98)"
 
 [[market]]
 iso3 = "MYS"
@@ -108,6 +109,7 @@ sub_region = "South-eastern Asia"
 yahoo_exchanges = ["KLS"]
 bench = "^KLSE"
 etf = "EWM"
+index_source = "Yahoo ^KLSE; second source IMF MFS end of month and average from 1980 (correlation 1.00)"
 
 [[market]]
 iso3 = "CHL"
@@ -212,6 +214,7 @@ yahoo_exchanges = ["PHS", "PHP"]  # both are Yahoo codes for the Philippines; 0 
 bench = "PSEI.PS"
 etf = "EPHE"
 price_source = "PSE Edge (edge.pse.com.ph, keyless): 281 listed companies from 2009; raw closes, so adjusted = false and out of aggregates (known issue phl-raw-closes); delisted companies missing"
+index_source = "IMF MFS average from 1957 and end of month from 1996: the first local index (vs EPHE in PHP, 0.87)"
 
 [[market]]
 iso3 = "AUT"
@@ -249,6 +252,7 @@ bench = ""
 etf = ""
 note = "Tehran Stock Exchange is not on Yahoo; exchange source in price_source."
 price_source = "TSETMC CDN (cdn.tsetmc.com, keyless): 689 shares from 2001, adjusted with the exchange's reference prices; instrument codes from pytse-client's symbol list (pinned commit)"
+index_source = "TSETMC TEDPIX, daily from 2008-12 (exchidx); not in the IMF share prices"
 
 [[market]]
 iso3 = "QAT"
@@ -266,6 +270,7 @@ sub_region = "Western Asia"
 yahoo_exchanges = ["DOH"]
 bench = "^QSI"
 etf = "QAT"
+index_source = "IMF MFS end of month from 1997: the first local index (vs the QAT ETF in QAR, 0.92)"
 
 [[market]]
 iso3 = "KWT"
@@ -283,6 +288,7 @@ sub_region = "Western Asia"
 yahoo_exchanges = ["KUW"]
 bench = ""
 etf = "KWT"
+index_source = "IMF MFS end of month from 1995: the first local index (vs the KWT ETF in KWD, 0.92)"
 
 [[market]]
 iso3 = "KAZ"
@@ -302,6 +308,7 @@ bench = ""
 etf = ""
 note = "KASE is not on Yahoo; needs an exchange source."
 price_source = "Parked 2026-12-08: kase.kz answers (Angular site, API under /api/; the TradingView chart feed sits in a lazily loaded chunk, not located); GitHub code search found no client"
+index_source = "None: KASE parked (see price_source); not in the IMF share prices"
 
 [[market]]
 iso3 = "DNK"
@@ -373,6 +380,7 @@ bench = ""
 etf = ""
 note = "Casablanca is not on Yahoo; needs an exchange source."
 price_source = "Parked 2026-12-08: api.casablanca-bourse.com and www.casablanca-bourse.com refused connections from here twice (09:32 and 22:25 IST)"
+index_source = "IMF MFS share prices, end of month, 2000-01 to date: the only source (Casablanca refuses connections)"
 
 [[market]]
 iso3 = "PER"
@@ -391,6 +399,7 @@ yahoo_exchanges = ["LIM"]
 bench = "^SPBLPGPT"
 etf = "EPU"
 price_source = "BVL data on demand (dataondemand.bvl.com.pe, keyless): 186 local shares from 2012, chained on the exchange's previous closes"
+index_source = "IMF MFS end of month 1988-11 to 2023-04: the first local index (vs EPU in PEN, 0.91); stale since 2023"
 
 [[market]]
 iso3 = "NZL"
@@ -427,6 +436,7 @@ bench = ""
 etf = "NGE"
 note = "Nigerian Exchange is not on Yahoo; exchange source in price_source."
 price_source = "NGX daily price lists (doclib.ngxgroup.com, keyless): 518 equities from 2014-06-30, PDFs read with tools/pdftext.swift"
+index_source = "None: the NGX daily price lists carry no All-Share Index and doclib stockchartdata/ASI is empty (2026-12-09); not in the IMF share prices"
 
 [[market]]
 iso3 = "ROU"
@@ -463,6 +473,7 @@ yahoo_exchanges = ["KAR"]
 bench = "^KSE"
 etf = "PAK"
 price_source = "Blocked at source 2026-12-08: dps.psx.com.pk answers scripts with an HTTP 462 block page (twice); not worked around. Yahoo KAR has 0 listings"
+index_source = "IMF MFS share prices, end of month, 1972-05 to 2017-04 only; no current index (PSX blocks scripts)"
 
 [[market]]
 iso3 = "LUX"

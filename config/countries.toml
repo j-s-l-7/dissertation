@@ -103,6 +103,7 @@ relevance = 2
 time_to_data = 2
 access = "indirect"
 routes = ["Edelweiss Greater China Equity Fund (IFSC)", "India INX Global Access"]
+index_source = "Yahoo ^HSI; second source IMF MFS monthly average from 1996 (return correlation 1.00)"
 
 [[country]]
 iso3 = "CHN"
@@ -119,6 +120,7 @@ relevance = 2
 time_to_data = 4
 access = "indirect"
 routes = ["Edelweiss Greater China Equity Fund (IFSC)", "HDFC International EM fund"]
+index_source = "Yahoo ^TWII; second source TWSE TAIEX, daily from 1999 (exchidx)"
 
 [[country]]
 iso3 = "AUS"
@@ -175,6 +177,7 @@ relevance = 1
 time_to_data = 4
 access = "indirect"
 routes = ["India INX Global Access (claimed multi-exchange reach; not verified per exchange; weakest access evidence in the list)"]
+index_source = "Yahoo ^STI only: SingStat Table Builder search found no share index table (2026-12-09); not in the IMF share prices"
 
 [[country]]
 iso3 = "SWE"
@@ -207,6 +210,7 @@ relevance = 1
 time_to_data = 4
 access = "indirect"
 routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+index_source = "None local (Yahoo has only the US-listed KSA ETF): Saudi Exchange is a bot wall per other projects; not in the IMF share prices"
 
 [[country]]
 iso3 = "ARE"
@@ -215,6 +219,7 @@ relevance = 1
 time_to_data = 4
 access = "indirect"
 routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+index_source = "None local (only the US-listed UAE ETF): no DFM or ADX data endpoint found (2026-12-09); not in the IMF share prices"
 
 [[country]]
 iso3 = "VNM"
@@ -223,6 +228,7 @@ relevance = 1
 time_to_data = 4
 access = "indirect"
 routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
+index_source = "None local (only the US-listed VNM ETF): HOSE documents no data endpoint, broker APIs are secondary; not in the IMF share prices"
 
 [[country]]
 iso3 = "IND"
