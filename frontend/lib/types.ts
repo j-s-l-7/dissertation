@@ -323,3 +323,44 @@ export type DeepLearning = {
 };
 
 export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open"; fix: string };
+
+// Completion per country (/api/completion, country_data/completion.py)
+export type CompletionComponent = "series" | "companies" | "filings";
+/** Item counts of one component for one country. stored + running + waiting = what can be obtained. */
+export type CompletionPart = {
+  stored: number;
+  behind: number;       // stored, but ends earlier than the usual publication lag (counted in stored)
+  running: number;      // a job running now will reach these
+  waiting: number;      // no running job covers these
+  unavailable: number;  // the source answered without data (outside the bar)
+  eta_s: number | null; // seconds until the running job reaches this country's last pending item
+  unknown_eta: boolean; // a job covers them but has not stored anything yet, so it has no pace
+};
+export type CompletionRow = {
+  iso3: string;
+  name: string;
+  coverage: string;
+  income: string;
+  region: string;
+  series: CompletionPart | null;
+  companies: CompletionPart | null;
+  companies_no_source: boolean;
+  filings: CompletionPart | null;
+};
+export type CompletionJob = {
+  component: CompletionComponent;
+  pid: number;
+  job: string;
+  started: string;
+  done: number;
+  total: number;
+  per_min: number | null;
+  eta_s: number | null;
+};
+export type Completion = {
+  as_of: string;
+  refreshing: boolean;
+  jobs: CompletionJob[];
+  schedule: Record<CompletionComponent, { label: string; at: string | null }>;
+  countries: CompletionRow[];
+};

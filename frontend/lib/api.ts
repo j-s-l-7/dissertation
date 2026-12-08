@@ -1,4 +1,4 @@
-import type { BacktestRow, DeepLearning, KnownIssue, ModelRun, ModelRunInfo, Regimes, Scorecard, ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
+import type { BacktestRow, Completion, DeepLearning, KnownIssue, ModelRun, ModelRunInfo, Regimes, Scorecard, ChatEvent, ChatStatus, CompanyFacets, CompanyPage, CompanyPrices, CoverageRow, Financials, Heatmap, MarketIndex, Meta, ObsResponse, Profile, VerifySummary } from "./types";
 
 // Same client shape as the Rebirth Assistant frontend. The API runs locally:
 //   cd dissertation && ../venv/bin/python -m country_data serve
@@ -29,6 +29,8 @@ export const getMeta = () => api<Meta>("/meta");
 export const getObs = (codes: string[], inr: boolean) =>
   api<ObsResponse>(`/obs?codes=${encodeURIComponent(codes.join(","))}&inr=${inr}`);
 export const getProfile = (iso3: string) => api<Profile>(`/profile/${iso3}`);
+/** Completion per country; the API computes it in the background, so a 503 right after start means "retry soon". */
+export const getCompletion = () => api<Completion>("/completion");
 export const exportUrl = (codes: string[], inr: boolean) =>
   `${API_BASE}/export.csv?codes=${encodeURIComponent(codes.join(","))}&inr=${inr}`;
 

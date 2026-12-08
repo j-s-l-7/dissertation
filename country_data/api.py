@@ -196,6 +196,45 @@ def markets_index(iso3: str, sector: str, stat: str = "median", ccy: str = "inr"
     return JSONResponse(_clean(markets().index(iso3, sector, stat, ccy)))
 
 
+# Completion per country (country_data.completion): about 20 s to compute, so it runs in a background thread and the
+# endpoint serves the latest snapshot; only the first request after start waits for it.
+_completion: dict = {"data": None, "at": 0.0, "busy": False}
+_completion_lock = __import__("threading").Lock()
+COMPLETION_TTL = 120  # seconds
+
+
+def _refresh_completion() -> None:
+    from . import completion
+    try:
+        data = completion.compute(DATA_DIR)
+        with _completion_lock:
+            _completion.update(data=data, at=__import__("time").time())
+    finally:
+        with _completion_lock:
+            _completion["busy"] = False
+
+
+@app.get("/api/completion")
+def completion_status():
+    import threading
+    import time as _t
+    with _completion_lock:
+        first = _completion["data"] is None
+        stale = _t.time() - _completion["at"] > COMPLETION_TTL
+        start = stale and not _completion["busy"]
+        if start:
+            _completion["busy"] = True
+    if start and first:
+        _refresh_completion()
+    elif start:
+        threading.Thread(target=_refresh_completion, daemon=True).start()
+    with _completion_lock:
+        data = _completion["data"]
+    if data is None:
+        raise HTTPException(503, "completion is being computed; try again in a few seconds")
+    return JSONResponse(_clean({**data, "refreshing": _completion["busy"]}))
+
+
 @app.get("/api/verify")
 def verify_summary():
     path = DATA_DIR / "curated" / "verify" / "summary.parquet"

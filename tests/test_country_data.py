@@ -765,3 +765,31 @@ class TestNonSessionRows(unittest.TestCase):
         self.assertEqual(isr, ["2010-07-29", "2026-02-05", "2026-02-06"])  # pre-2026 Friday and weekend rows go
         self.assertEqual(drop_non_sessions(d, "USA")["date"].tolist(), d["date"].tolist()[:4])  # weekend rows go
         self.assertEqual(len(drop_non_sessions(d, "ARE")), len(d))  # Sunday-Thursday markets untouched
+
+
+class CompletionTest(unittest.TestCase):
+    def test_options_and_failure_classes(self):
+        from country_data.completion import NO_DATA, _opt
+        args = ["fetch", "--layer", "macro", "rates", "--country", "IND", "USA"]
+        self.assertEqual(_opt(args, "--layer"), ["macro", "rates"])
+        self.assertEqual(_opt(args, "--country"), ["IND", "USA"])
+        self.assertEqual(_opt(args, "--stage"), [])
+        self.assertTrue(NO_DATA.search("no rows for IMF CPI IND.CPI.CP01.IX.M"))  # the source has no such series
+        self.assertFalse(NO_DATA.search("HTTPSConnectionPool(host='stats.bis.org', port=443): Read timed out."))
+        self.assertFalse(NO_DATA.search("503 Server Error: Service Temporarily Unavailable"))  # retried, so waiting
+
+    def test_queue_position_becomes_time(self):
+        import time
+        from country_data.completion import _queue_status
+        q = pd.DataFrame({"iso3": ["A", "B", "A", "B"], "key": ["x/1", "x/2", "x/3", "x/4"]})
+        with tempfile.TemporaryDirectory() as d:
+            sub = Path(d) / "x"
+            sub.mkdir()
+            for n in ("1", "3"):
+                (sub / f"{n}.json").write_text("{}")
+            job = {"pid": 1, "start": time.time() - 60}  # both files written within the job's first minute
+            out, row = _queue_status(q, Path(d), ".json", [job], "test")
+        self.assertEqual(out["stored"].tolist(), [True, False, True, False])
+        self.assertEqual(out["ahead"].tolist()[1::2], [1.0, 2.0])  # pending rows numbered in queue order
+        self.assertAlmostEqual(row["per_min"], 2.0, delta=0.2)    # 2 files in about a minute
+        self.assertAlmostEqual(out["eta_s"].iat[3], 60.0, delta=6)  # second pending item: 2 / (2 per minute)
