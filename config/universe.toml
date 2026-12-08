@@ -73,7 +73,7 @@ yahoo_exchanges = ["MCX"]
 bench = "IMOEX.ME"
 etf = "ERUS"
 note = "Closed to foreign investors since 2022; Yahoo's Moscow data stops then. Exchange source: MOEX ISS (free)."
-price_source = "MOEX ISS (iss.moex.com, keyless): every share board, daily from 1997 (exchange_eod moex); download running 2026-12-08"
+price_source = "MOEX ISS (iss.moex.com, keyless): 1,153 shares and DRs (898 delisted), daily from 1997-03; raw closes with register splits, so adjusted = false and out of aggregates (known issue rus-moex-raw-closes)"
 
 [[market]]
 iso3 = "THA"
