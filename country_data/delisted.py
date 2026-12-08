@@ -44,8 +44,12 @@ def companies_path(root: Path) -> Path:
 
 
 def load(root: Path) -> pd.DataFrame:
+    """Companies whose prices come from exchange files: delisted ones here, plus whole markets from exchange_eod."""
+    from .exchange_eod import load as eod
     p = companies_path(root)
-    return pd.read_parquet(p) if p.exists() else pd.DataFrame()
+    parts = [pd.read_parquet(p) if p.exists() else pd.DataFrame(), eod(root)]
+    parts = [x for x in parts if len(x)]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 
 def chain(close: np.ndarray, ref_prev: np.ndarray) -> np.ndarray:

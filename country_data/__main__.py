@@ -402,6 +402,17 @@ def cmd_ml_panel(args) -> int:
     return 0
 
 
+def cmd_eod(args) -> int:
+    from . import exchange_eod
+    log = lambda m: print(m, flush=True)  # noqa: E731
+    if args.action == "download":
+        for m in args.markets:
+            exchange_eod.DOWNLOAD[m](args.data_dir, log=log)
+    else:
+        exchange_eod.build(args.data_dir, args.markets, log=log)
+    return 0
+
+
 def cmd_india(args) -> int:
     from . import india_lake
     india_lake.run(args.data_dir, args.snapshot, log=lambda m: print(m, flush=True))
@@ -469,6 +480,9 @@ def main(argv=None) -> int:
     ml.add_argument("--resume", help="run id to continue (keeps its finished test years)")
     mp = sub.add_parser("ml-panel")
     mp.add_argument("--country", nargs="+")
+    eod = sub.add_parser("eod", help="exchange end-of-day company prices for markets without another source")
+    eod.add_argument("action", choices=["download", "build"])
+    eod.add_argument("markets", nargs="+", choices=["moex", "pse"])
     ind = sub.add_parser("india")
     ind.add_argument("--snapshot", help="lake snapshot folder (default: the latest under ~/Ideation-data/snapshots)")
     b = sub.add_parser("bulk")
@@ -491,7 +505,7 @@ def main(argv=None) -> int:
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
-                "atlas": cmd_atlas, "india": cmd_india,
+                "atlas": cmd_atlas, "india": cmd_india, "eod": cmd_eod,
                 "ml-panel": cmd_ml_panel, "ml": cmd_ml,
                 "dyads": cmd_dyads, "regimes": cmd_regimes, "universe": cmd_universe, "india-history": cmd_india_history}
     return handlers[args.cmd](args) or 0

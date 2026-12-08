@@ -1,0 +1,311 @@
+"""End-of-day company prices straight from exchanges, for markets with no other company price source. Open-source
+projects on GitHub document the endpoints; this is our own client, written after one probe request per endpoint.
+
+  moex   Moscow Exchange ISS (iss.moex.com, keyless). Every trading day from 1997 on every share board: open, high,
+         low, close, legal close, volume, value; securities list (ISIN, type) and MOEX's split register. Plain http:
+         the https chain does not verify from here, and the ISS documentation uses http. Endpoints as used by
+         github.com/timmson/moex-api and github.com/ITGlobal/MoexIssAPI.
+  pse    Philippine Stock Exchange Edge (edge.pse.com.ph, keyless): the company directory, then each company's daily
+         chart (open, high, low, close, traded value) from its first record. As used by github.com/enzoampil/fastquant.
+         The directory lists listed companies only, so delisted Philippine companies are missing (survivorship).
+
+  python -m country_data eod download moex|pse       raw files under data/raw/<market>/ (resumable)
+  python -m country_data eod build moex|pse          equity/eod_companies.parquet + prices/<ISO3>/<ISO3>:<code>.parquet
+
+Prices are the exchange's raw closes. adj_close applies the exchange's own split register where it has one (MOEX);
+dividends are not reinvested, so companies are marked unadjusted and kept out of total-return aggregates, as B3 is.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import requests
+
+from .earnings_docs import Throttle
+from .equity import equity_dir, price_path
+
+UA = {"User-Agent": "country-data-research-pipeline/0.1"}
+COLUMNS = ["symbol", "iso3", "exchange", "exchange_name", "name", "currency", "exit_date", "source", "adjustment",
+           "adjusted", "security_type", "listing_type", "sector", "industry", "size", "status"]
+PRICE_COLS = ["symbol", "date", "open", "high", "low", "close", "adj_close", "volume", "available_from"]
+
+
+def raw(root: Path, market: str) -> Path:
+    d = Path(root) / "raw" / market
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def companies_path(root: Path) -> Path:
+    return equity_dir(root) / "eod_companies.parquet"
+
+
+def _write_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+        json.dump(obj, fh)
+    tmp.replace(path)
+
+
+def _read_json(path: Path):
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _get(session: requests.Session, throttle: Throttle, url: str, method: str = "GET", tries: int = 4, **kw):
+    for attempt in range(1, tries + 1):
+        throttle.wait()
+        try:
+            r = session.request(method, url, headers=UA, timeout=90, **kw)
+            if r.status_code in (429, 500, 502, 503, 504):
+                raise requests.HTTPError(f"HTTP {r.status_code}")
+            r.raise_for_status()
+            return r
+        except requests.RequestException:
+            if attempt == tries:
+                raise
+            time.sleep(10 * attempt)
+
+
+# ---------------------------------------------------------------- Moscow Exchange (ISS)
+
+MOEX = "http://iss.moex.com/iss"
+MOEX_COLS = ("BOARDID,TRADEDATE,SHORTNAME,SECID,NUMTRADES,VALUE,OPEN,LOW,HIGH,LEGALCLOSEPRICE,WAPRICE,CLOSE,VOLUME,"
+             "MARKETPRICE3,CURRENCYID")
+MOEX_FIRST = date(1997, 1, 1)
+# Boards that are not the security's ordinary market: odd lots, dark pool and negotiated / repo deals
+MOEX_SKIP = re.compile(r"^(SMAL|EQDP|TQDP|PS|RP|LIQ|SPEQ|TQTE|EQTE)")
+# Ordinary-market preference when a security trades on several boards the same day (T+ boards from 2013 first)
+MOEX_ORDER = ["TQBR", "TQBS", "TQNL", "TQNE", "TQLV", "TQDE", "TQTD", "EQBR", "EQBS", "EQNL", "EQNE", "EQLV", "EQDE"]
+
+
+def moex_download(root: Path, first: date = MOEX_FIRST, last: date | None = None, rate: float = 3.0,
+                  log=print) -> dict:
+    """One gzipped JSON per calendar day (empty days too, so a rerun skips them), all share boards, every page."""
+    d = raw(root, "moex") / "history"
+    last = last or date.today() - timedelta(days=1)
+    s, thr = requests.Session(), Throttle(rate)
+    day, n_new, n_rows = first, 0, 0
+    while day <= last:
+        path = d / f"{day:%Y}" / f"{day.isoformat()}.json.gz"
+        if not path.exists():
+            rows, start, cols = [], 0, None
+            while True:
+                j = _get(s, thr, f"{MOEX}/history/engines/stock/markets/shares/securities.json",
+                         params={"date": day.isoformat(), "start": start, "iss.meta": "off",
+                                 "history.columns": MOEX_COLS}).json()
+                cols = j["history"]["columns"]
+                page = j["history"]["data"]
+                total = j["history.cursor"]["data"][0][1] if j.get("history.cursor", {}).get("data") else len(page)
+                rows += page
+                start += len(page)
+                if not page or start >= total:
+                    break
+            _write_json(path, {"columns": cols, "data": rows})
+            n_new += 1
+            n_rows += len(rows)
+            if n_new % 250 == 0:
+                log(f"  MOEX {day}: {n_new:,} days fetched, {n_rows:,} rows")
+        day += timedelta(days=1)
+    # securities list (ISIN, type) and the split register: small, refreshed every run
+    sec, start = [], 0
+    while True:
+        j = _get(s, thr, f"{MOEX}/securities.json", params={
+            "engine": "stock", "market": "shares", "start": start, "iss.meta": "off",
+            "securities.columns": "secid,shortname,name,isin,type,group,is_traded,primary_boardid"}).json()
+        page = j["securities"]["data"]
+        sec += page
+        start += len(page)
+        if not page:
+            break
+    _write_json(raw(root, "moex") / "securities.json.gz", {"columns": j["securities"]["columns"], "data": sec})
+    j = _get(s, thr, f"{MOEX}/statistics/engines/stock/splits.json", params={"iss.meta": "off"}).json()
+    _write_json(raw(root, "moex") / "splits.json.gz", j["splits"])
+    log(f"MOEX: {n_new:,} new days ({n_rows:,} rows), {len(sec):,} securities, {len(j['splits']['data'])} splits")
+    return {"days": n_new, "rows": n_rows, "securities": len(sec)}
+
+
+def moex_history(root: Path) -> pd.DataFrame:
+    frames = []
+    for p in sorted((raw(root, "moex") / "history").rglob("*.json.gz")):
+        j = _read_json(p)
+        if j["data"]:
+            frames.append(pd.DataFrame(j["data"], columns=j["columns"]))
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def moex_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    h = moex_history(root)
+    h = h[~h["BOARDID"].str.match(MOEX_SKIP) & h["CURRENCYID"].fillna("SUR").isin(["SUR", "RUB"])]
+    h = h[h["CLOSE"].notna() & (h["CLOSE"] > 0)]
+    rank = {b: i for i, b in enumerate(MOEX_ORDER)}
+    h = h.assign(_r=h["BOARDID"].map(rank).fillna(len(rank))).sort_values(["SECID", "TRADEDATE", "_r"])
+    h = h.drop_duplicates(["SECID", "TRADEDATE"])  # one ordinary-market row per security and day
+    s = _read_json(raw(root, "moex") / "securities.json.gz")
+    sec = pd.DataFrame(s["data"], columns=s["columns"])
+    sec = sec[sec["type"].isin(["common_share", "preferred_share", "depositary_receipt"])]
+    # before about 2003 the ISS keyed securities by ISIN; the securities list maps an ISIN to today's ticker
+    by_isin = dict(zip(sec["isin"], sec["secid"]))
+    h["code"] = h["SECID"].map(lambda c: by_isin.get(c, c))
+    h = h[h["code"].isin(set(sec["secid"]))]  # shares and DRs only (bonds, funds and ETFs trade on other boards)
+    h = h.sort_values(["code", "TRADEDATE", "_r"]).drop_duplicates(["code", "TRADEDATE"])
+    sp = _read_json(raw(root, "moex") / "splits.json.gz")
+    splits = pd.DataFrame(sp["data"], columns=sp["columns"])
+    meta = sec.drop_duplicates("secid").set_index("secid")
+    last_day = h["TRADEDATE"].max()
+    recent = pd.Timestamp(last_day) - pd.Timedelta(days=14)
+    rows, prices = [], {}
+    for code, g in h.groupby("code", sort=False):
+        g = g.sort_values("TRADEDATE")
+        dates = pd.to_datetime(g["TRADEDATE"])
+        close = g["CLOSE"].to_numpy(float)
+        factor = np.ones(len(g))
+        for sp_row in splits[splits["secid"] == code].itertuples():
+            ratio = float(sp_row.after) / float(sp_row.before)  # shares after per share before
+            factor[dates.to_numpy() < np.datetime64(sp_row.tradedate)] /= ratio
+        sym = f"RUS:{code}"
+        prices[sym] = pd.DataFrame({
+            "symbol": sym, "date": dates.dt.strftime("%Y-%m-%d"), "open": g["OPEN"].to_numpy(float),
+            "high": g["HIGH"].to_numpy(float), "low": g["LOW"].to_numpy(float), "close": close,
+            "adj_close": close * factor, "volume": g["VOLUME"].to_numpy(float),
+            "available_from": dates.dt.strftime("%Y-%m-%d")})[PRICE_COLS]
+        m = meta.loc[code]
+        listed = dates.iloc[-1] >= recent
+        rows.append({"symbol": sym, "iso3": "RUS", "exchange": "MOEX", "exchange_name": "Moscow Exchange",
+                     "name": m["name"] or m["shortname"], "currency": "RUB",
+                     "exit_date": None if listed else dates.iloc[-1].strftime("%Y-%m-%d"), "source": "MOEX ISS",
+                     "adjustment": "Raw closes; splits from the MOEX split register; dividends not reinvested",
+                     "adjusted": False,
+                     "security_type": {"common_share": "Common", "preferred_share": "Preferred",
+                                       "depositary_receipt": "Depositary receipt"}[m["type"]],
+                     "listing_type": "primary", "sector": "Unclassified", "industry": "Unclassified",
+                     "size": "Unknown size", "status": "Listed" if listed else "Delisted"})
+    log(f"MOEX build: {len(rows):,} securities ({sum(r['status'] == 'Listed' for r in rows):,} trading in the last "
+        f"two weeks), {sum(len(p) for p in prices.values()):,} daily rows from {h['TRADEDATE'].min()}")
+    return rows, prices
+
+
+# ---------------------------------------------------------------- Philippine Stock Exchange (Edge)
+
+PSE = "https://edge.pse.com.ph"
+_PSE_ROW = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
+_PSE_CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
+_PSE_IDS = re.compile(r"cmDetail\('(\d+)','(\d+)'\)")
+
+
+def _text(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+def pse_directory(session: requests.Session, throttle: Throttle) -> pd.DataFrame:
+    rows, page = [], 1
+    while True:
+        r = _get(session, throttle, f"{PSE}/companyDirectory/search.ax", method="POST", data={
+            "pageNo": str(page), "companyId": "", "keyword": "", "sortType": "", "dateSortType": "DESC",
+            "cmpySortType": "ASC", "symbolSortType": "ASC", "sector": "ALL", "subsector": "ALL"})
+        new = 0
+        for tr in _PSE_ROW.findall(r.text):
+            ids = _PSE_IDS.search(tr)
+            cells = [_text(c) for c in _PSE_CELL.findall(tr)]
+            if ids and len(cells) >= 5:
+                rows.append({"cmpy_id": int(ids.group(1)), "security_id": int(ids.group(2)), "name": cells[0],
+                             "symbol": cells[1], "sector": cells[2], "subsector": cells[3], "listed": cells[4]})
+                new += 1
+        if new == 0 or page > 50:
+            break
+        page += 1
+    return pd.DataFrame(rows).drop_duplicates(["cmpy_id", "security_id"])
+
+
+def pse_download(root: Path, rate: float = 1.0, log=print) -> dict:
+    """The directory, then every company's whole daily chart (re-fetched each run: one request per company)."""
+    d = raw(root, "pse")
+    s, thr = requests.Session(), Throttle(rate)
+    co = pse_directory(s, thr)
+    co.to_csv(d / "directory.csv", index=False)
+    end = date.today().strftime("%m-%d-%Y")
+    ok = 0
+    for r in co.itertuples():
+        try:
+            j = _get(s, thr, f"{PSE}/common/DisclosureCht.ax", method="POST", json={
+                "cmpy_id": r.cmpy_id, "security_id": r.security_id, "startDate": "01-01-1970", "endDate": end}).json()
+        except (requests.RequestException, ValueError) as e:
+            log(f"  PSE {r.symbol}: {type(e).__name__}")
+            continue
+        _write_json(d / "charts" / f"{r.cmpy_id}_{r.security_id}.json.gz", j.get("chartData", []))
+        ok += 1
+    log(f"PSE: {len(co):,} listed companies in the directory, {ok:,} charts stored")
+    return {"companies": len(co), "charts": ok}
+
+
+def pse_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    d = raw(root, "pse")
+    co = pd.read_csv(d / "directory.csv")
+    rows, prices = [], {}
+    for r in co.itertuples():
+        p = d / "charts" / f"{r.cmpy_id}_{r.security_id}.json.gz"
+        if not p.exists():
+            continue
+        c = pd.DataFrame(_read_json(p))
+        if c.empty:
+            continue
+        c["date"] = pd.to_datetime(c["CHART_DATE"], format="%b %d, %Y %H:%M:%S")
+        c = c[c["CLOSE"] > 0].sort_values("date").drop_duplicates("date", keep="last")
+        sym = f"PHL:{r.symbol}"
+        ds = c["date"].dt.strftime("%Y-%m-%d")
+        prices[sym] = pd.DataFrame({
+            "symbol": sym, "date": ds, "open": c["OPEN"].astype(float), "high": c["HIGH"].astype(float),
+            "low": c["LOW"].astype(float), "close": c["CLOSE"].astype(float), "adj_close": c["CLOSE"].astype(float),
+            "volume": np.nan, "available_from": ds})[PRICE_COLS]  # Edge gives traded value, not volume
+        rows.append({"symbol": sym, "iso3": "PHL", "exchange": "PSE", "exchange_name": "Philippine Stock Exchange",
+                     "name": r.name, "currency": "PHP", "exit_date": None, "source": "PSE Edge",
+                     "adjustment": "Raw closes (Edge chart data; no corporate-action adjustment)", "adjusted": False,
+                     "security_type": "Common", "listing_type": "primary", "sector": str(r.sector), "industry": str(r.subsector),
+                     "size": "Unknown size", "status": "Listed"})
+    log(f"PSE build: {len(rows):,} companies, {sum(len(p) for p in prices.values()):,} daily rows")
+    return rows, prices
+
+
+# ---------------------------------------------------------------- store
+
+DOWNLOAD = {"moex": moex_download, "pse": pse_download}
+BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build)}
+
+
+def build(root: Path, markets: list[str], log=print) -> pd.DataFrame:
+    """Write each market's price files and replace its rows in eod_companies.parquet (other markets kept)."""
+    import fcntl
+    root = Path(root)
+    path = companies_path(root)
+    lock = open(path.with_suffix(".lock"), "w")  # builds of different markets may run at once: one writer at a time
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    table = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=COLUMNS)
+    for m in markets:
+        iso3, fn = BUILD[m]
+        rows, prices = fn(root, log=log)
+        for sym, p in prices.items():
+            out = price_path(root, iso3, sym)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            p.to_parquet(out, index=False)
+        keep = {price_path(root, iso3, sym).name for sym in prices}
+        for old in price_path(root, iso3, f"{iso3}:x").parent.glob(f"{iso3}:*.parquet"):
+            if old.name not in keep:  # this adapter is the only writer of <ISO3>:* files for its market
+                old.unlink()
+        table = pd.concat([table[table["iso3"] != iso3], pd.DataFrame(rows, columns=COLUMNS)], ignore_index=True)
+    table.to_parquet(path, index=False)
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    lock.close()
+    return table
+
+
+def load(root: Path) -> pd.DataFrame:
+    p = companies_path(root)
+    return pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=COLUMNS)
