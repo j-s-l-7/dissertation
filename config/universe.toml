@@ -12,6 +12,7 @@
 #   oecd               OECD member (the OECD finance dataset then has its 3-month and 10-year rates)
 #   yahoo_exchanges    candidate Yahoo screener codes; UNVERIFIED until `universe probe` finds listings
 #   bench, etf         candidate Yahoo tickers (broad index, US-listed country ETF); UNVERIFIED until probed
+#   price_source       company prices from outside Yahoo: the exchange source used, or why none is (probe outcomes)
 # Only probed-and-found Yahoo rows enter the catalogue (config/series_universe.toml, generated).
 
 # Rank, iso3, US$ bn, year, listed domestic companies, year: existing markets (already in countries.toml).
@@ -72,6 +73,7 @@ yahoo_exchanges = ["MCX"]
 bench = "IMOEX.ME"
 etf = "ERUS"
 note = "Closed to foreign investors since 2022; Yahoo's Moscow data stops then. Exchange source: MOEX ISS (free)."
+price_source = "MOEX ISS (iss.moex.com, keyless): every share board, daily from 1997 (exchange_eod moex); download running 2026-12-08"
 
 [[market]]
 iso3 = "THA"
@@ -209,6 +211,7 @@ sub_region = "South-eastern Asia"
 yahoo_exchanges = ["PHS", "PHP"]  # both are Yahoo codes for the Philippines; 0 listings on 2026-12-08
 bench = "PSEI.PS"
 etf = "EPHE"
+price_source = "PSE Edge (edge.pse.com.ph, keyless): 281 listed companies from 2009; raw closes, so adjusted = false and out of aggregates (known issue phl-raw-closes); delisted companies missing"
 
 [[market]]
 iso3 = "AUT"
@@ -244,7 +247,8 @@ sub_region = "Southern Asia"
 yahoo_exchanges = []
 bench = ""
 etf = ""
-note = "Tehran Stock Exchange is not on Yahoo; needs an exchange source."
+note = "Tehran Stock Exchange is not on Yahoo; exchange source in price_source."
+price_source = "TSETMC CDN (cdn.tsetmc.com, keyless): 689 shares from 2001, adjusted with the exchange's reference prices; instrument codes from pytse-client's symbol list (pinned commit)"
 
 [[market]]
 iso3 = "QAT"
@@ -297,6 +301,7 @@ yahoo_exchanges = []
 bench = ""
 etf = ""
 note = "KASE is not on Yahoo; needs an exchange source."
+price_source = "Parked 2026-12-08: kase.kz answers (Angular site, API under /api/; the TradingView chart feed sits in a lazily loaded chunk, not located); GitHub code search found no client"
 
 [[market]]
 iso3 = "DNK"
@@ -367,6 +372,7 @@ yahoo_exchanges = []
 bench = ""
 etf = ""
 note = "Casablanca is not on Yahoo; needs an exchange source."
+price_source = "Parked 2026-12-08: api.casablanca-bourse.com and www.casablanca-bourse.com refused connections from here twice (09:32 and 22:25 IST)"
 
 [[market]]
 iso3 = "PER"
@@ -384,6 +390,7 @@ sub_region = "Latin America and the Caribbean"
 yahoo_exchanges = ["LIM"]
 bench = "^SPBLPGPT"
 etf = "EPU"
+price_source = "BVL data on demand (dataondemand.bvl.com.pe, keyless): 186 local shares from 2012, chained on the exchange's previous closes"
 
 [[market]]
 iso3 = "NZL"
@@ -418,7 +425,8 @@ sub_region = "Sub-Saharan Africa"
 yahoo_exchanges = []
 bench = ""
 etf = "NGE"
-note = "Nigerian Exchange is not on Yahoo; needs an exchange source."
+note = "Nigerian Exchange is not on Yahoo; exchange source in price_source."
+price_source = "NGX daily price lists (doclib.ngxgroup.com, keyless): 518 equities from 2014-06-30, PDFs read with tools/pdftext.swift"
 
 [[market]]
 iso3 = "ROU"
@@ -454,6 +462,7 @@ sub_region = "Southern Asia"
 yahoo_exchanges = ["KAR"]
 bench = "^KSE"
 etf = "PAK"
+price_source = "Blocked at source 2026-12-08: dps.psx.com.pk answers scripts with an HTTP 462 block page (twice); not worked around. Yahoo KAR has 0 listings"
 
 [[market]]
 iso3 = "LUX"
@@ -473,6 +482,7 @@ yahoo_exchanges = []
 bench = ""
 etf = ""
 note = "Most Luxembourg-listed equities are foreign companies; local listings to be checked."
+price_source = "Parked 2026-12-08: 28 domestic listings; most Luxembourg-listed equities are foreign issuers or bonds, so the lowest value of the remaining markets"
 
 [[market]]
 iso3 = "FIN"
