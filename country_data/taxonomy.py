@@ -203,7 +203,8 @@ def stage_of(layer: str) -> int:
     return next(k for k, (_, layers) in STAGES.items() if layer in layers)
 
 
-LEGACY_EURO = {"DEM", "FRF", "ITL", "NLG", "IEP", "ESP", "BEF", "ATS", "GRD", "LUF", "FIM"}
+LEGACY_EURO = {"DEM", "FRF", "ITL", "NLG", "IEP", "ESP", "BEF", "ATS", "GRD", "LUF", "FIM",
+               "PTE", "SKK", "SIT", "EEK", "LVL", "LTL", "HRK", "CYP", "MTL"}  # macro tier (universe.EURO_LEGACY)
 
 
 def _currency_group(ccy: str) -> str:
