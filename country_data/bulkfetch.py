@@ -10,8 +10,8 @@ Jobs (all keyless; each file is fetched once and skipped when present, so a reru
   sfc_short     Hong Kong SFC weekly aggregated reportable short positions (CSV)
   benchmarks    Ken French momentum factors (US, developed, emerging) for checking our own characteristics
   uncertainty   World Uncertainty Index, Trade Policy Uncertainty and Geopolitical Risk files
-  bis_refresh   re-download the BIS bulk files the catalogue reads when the BIS has published a newer copy
-                (HEAD: Last-Modified / size); the large banking files (CBS, LBS, debt securities) are left to dyads
+  bis_refresh   re-download the BIS bulk files when the BIS has published a newer copy (HEAD: Last-Modified / size),
+                including the large banking files the dyads read (CBS, LBS, debt securities; quarterly)
   imf           IMF SDMX all-country downloads for universe.IMF_ALL (CPI, PPI, production, reserves, trade, money,
                 labour, quarterly GDP, interest rates); refreshed on every run (about 40 requests)
 Requests are sequential and paced; a 403/404 is logged and skipped, never retried with other headers.
@@ -181,7 +181,8 @@ JOBS = {"sec_insider": sec_insider, "bis_fin": bis_fin, "cboe_vol": cboe_vol, "f
 
 
 BIS_REFRESH = ["WS_CBPOL", "WS_CBTA", "WS_CPP", "WS_CREDIT_GAP", "WS_DPP", "WS_DSR", "WS_EER", "WS_GLI",
-               "WS_LONG_CPI", "WS_SPP", "WS_TC", "WS_XRU"]
+               "WS_LONG_CPI", "WS_SPP", "WS_TC", "WS_XRU",
+               "WS_CBS_PUB", "WS_LBS_D_PUB", "WS_DEBT_SEC2_PUB"]  # large (90-370 MB), quarterly: usually skipped
 
 
 def bis_refresh(root: Path, log=print) -> int:

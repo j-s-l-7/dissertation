@@ -206,7 +206,7 @@ currency = "PHP"
 oecd = false
 region = "Asia"
 sub_region = "South-eastern Asia"
-yahoo_exchanges = ["PHS"]
+yahoo_exchanges = ["PHS", "PHP"]  # both are Yahoo codes for the Philippines; 0 listings on 2026-12-08
 bench = "PSEI.PS"
 etf = "EPHE"
 
@@ -433,7 +433,7 @@ currency = "RON"
 oecd = false
 region = "Europe"
 sub_region = "Eastern Europe"
-yahoo_exchanges = []
+yahoo_exchanges = ["BVB"]  # 82 listings found 2026-12-08
 bench = ""
 etf = ""
 note = "Bucharest Stock Exchange is not on Yahoo; needs an exchange source."

@@ -7,6 +7,8 @@ PY=../venv/bin/python
 W=data/logs/scheduled-weekly.log
 while pgrep -f "scripts/data_complet[e].sh" >/dev/null || pgrep -f "scripts/india_history_chai[n].sh" >/dev/null; do sleep 300; done
 echo "=== $(date '+%F %H:%M') weekly tail after the shutdown" >> $W
+# Romania's Yahoo code (BVB) was added on 2026-12-08: probe it, list its companies, then refresh every market's prices
+$PY -m country_data universe probe >> $W 2>&1 && $PY -m country_data equity universe --country ROU >> $W 2>&1
 $PY -m country_data equity prices --pause 3 >> $W 2>&1
 $PY -m country_data india >> $W 2>&1
 # india rewrites India's lake price files: put the NSE 1994-2010 history back under them (splice is idempotent)

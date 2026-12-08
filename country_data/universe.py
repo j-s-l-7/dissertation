@@ -56,7 +56,7 @@ BIS_ALL = {
     "FIN.CREDIT_GOV_GDP": ("WS_TC", "Q.{}.G.A.N.770.A", "General government debt at nominal value, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
     "FIN.CREDIT_BANK_GDP": ("WS_TC", "Q.{}.P.B.M.770.A", "Bank credit to the private non-financial sector, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
     "CB.ASSETS_GDP": ("WS_CBTA", "Q.{}.B.XDF_R_B1GQ._Z.N", "Central bank total assets, % of GDP (BIS)", "pct of GDP", "fin_cycle", "macro_indicator"),
-    "FIN.USD_CREDIT": ("WS_GLI", "Q.USD.{}.N.A.I.B.USD", "US dollar credit to non-banks (bank loans and debt securities), USD (BIS global liquidity)", "USD", "fin_cycle", "macro_indicator"),
+    "FIN.USD_CREDIT": ("WS_GLI", "Q.USD.{}.N.A.I.B.USD", "US dollar credit to non-banks (bank loans and debt securities), USD (BIS global liquidity)", "USD", "fin_cycle", "macro_indicator"),  # currency USD below
     "FIN.USD_CREDIT_YOY": ("WS_GLI", "Q.USD.{}.N.A.I.B.771", "US dollar credit to non-banks, year-on-year growth (BIS global liquidity)", "pct", "fin_cycle", "macro_indicator"),
 }
 # IMF SDMX (api.imf.org, keyless; probed 2026-12-08): one all-country download per entry, stored under data/raw/imf.
@@ -146,7 +146,7 @@ def _row(code, iso3, source, source_code, name, unit, ccy, kind):
 
 
 def macro_rows(x: str, x2: str, template: dict[str, list], bulk_keys: dict[str, set],
-               unc_cols: dict[str, set]) -> dict[str, list]:
+               unc_cols: dict[str, set], ccy: str = "") -> dict[str, list]:
     """World Bank, IMF and JST rows copied from the template markets, plus the BIS bulk and uncertainty series the
     stored files hold, for one economy (ISO3 x, ISO2 x2)."""
     out: dict[str, list] = {}
@@ -166,7 +166,7 @@ def macro_rows(x: str, x2: str, template: dict[str, list], bulk_keys: dict[str, 
     if x in OECD_SHARE:
         add("indices_monthly", _row(f"{x}.IDX.OECD_SHARE", x, "oecd", f"{x}:SHARE",
                                     "Share price index, monthly (OECD from national sources, 2015 = 100)",
-                                    "index, 2015 = 100", "", "price_index"))
+                                    "index, 2015 = 100", ccy, "price_index"))
     return out
 
 
@@ -205,13 +205,31 @@ def bis_all_rows(x: str, x2: str, bulk_keys: dict[str, set]) -> dict[str, list]:
     for suffix, (flow, key, name, unit, layer, kind) in BIS_ALL.items():
         if key.format(x2) in bulk_keys.get(flow, ()):
             out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "bisbulk", f"{flow}:{key.format(x2)}", name, unit,
-                                                  "", kind))
+                                                  "USD" if unit == "USD" else "", kind))
     lcu = sorted(k for k in bulk_keys.get("WS_CBTA", ()) if k.startswith(f"M.{x2}.B.XDC.") and k.endswith(".N"))
     if lcu:
         ccy = lcu[0].split(".")[4]
         out.setdefault("macro_monthly", []).append(_row(f"{x}.CB.ASSETS", x, "bisbulk", f"WS_CBTA:{lcu[0]}",
                                                         "Central bank total assets, national currency, monthly (BIS)",
                                                         f"{ccy}", ccy, "macro_indicator"))
+    return out
+
+
+def currencies(bulk_keys: dict[str, set]) -> dict[str, str]:
+    """ISO 4217 currency per economy: the top-50 markets' own entry, else the currency of its BIS exchange-rate key
+    (M.<iso2>.<ccy>.A in WS_XRU); USD for the United States, EUR for the euro area."""
+    by_iso2: dict[str, set] = {}
+    for k in bulk_keys.get("WS_XRU", ()):
+        f, area, ccy, coll = k.split(".")
+        if f == "M" and coll == "A":
+            by_iso2.setdefault(area, set()).add(ccy)
+    out = {"USA": "USD", "EMU": "EUR", "TWN": "TWD"}
+    for e in economies():
+        c = by_iso2.get(e.get("iso2", ""), set())
+        if len(c) == 1:
+            out.setdefault(e["iso3"], next(iter(c)))
+    for m in markets():
+        out[m["iso3"]] = m["currency"]
     return out
 
 
@@ -229,14 +247,19 @@ def imf_keys() -> dict[tuple[str, str], dict[str, list[str]]]:
     return out
 
 
-def imf_rows(x: str, keys: dict[tuple[str, str], dict[str, list[str]]]) -> dict[str, list]:
+def imf_rows(x: str, keys: dict[tuple[str, str], dict[str, list[str]]], ccy: str = "") -> dict[str, list]:
+    """IMF_ALL rows for one economy. Level series carry their currency: USD for USD amounts, the economy's own
+    currency (ccy) for national-currency amounts, which also becomes their unit."""
     out: dict[str, list] = {}
     for suffix, (flow, pattern, name, unit, layer, kind) in IMF_ALL.items():
         found = keys.get((flow, pattern), {}).get(x, [])
         if not found:
             continue
         key = next((k for k in found if ".XDC." in k), found[0])
-        out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "imfsdmx", f"{flow}:{pattern}:{key}", name, unit, "", kind))
+        cur = "USD" if unit == "USD" or ".USD." in key else ccy if unit == "national currency" else ""
+        if unit == "national currency" and cur:
+            unit = cur
+        out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "imfsdmx", f"{flow}:{pattern}:{key}", name, unit, cur, kind))
     return out
 
 
@@ -244,7 +267,7 @@ def market_rows(m: dict, template: dict[str, list], bulk_keys: dict[str, set], u
                 found: dict) -> dict[str, list]:
     """Catalogue rows by layer for one new market."""
     x, x2, ccy = m["iso3"], m["iso2"], m["currency"]
-    out = macro_rows(x, x2, template, bulk_keys, unc_cols)
+    out = macro_rows(x, x2, template, bulk_keys, unc_cols, ccy)
     add = lambda layer, row: out.setdefault(layer, []).append(row)  # noqa: E731
     add("rates", _row(f"{x}.RATE.POLICY", x, "bis", x2, "Central bank policy rate", "pct", "", "rate_pct"))
     if m.get("oecd"):
@@ -289,6 +312,7 @@ def _unc_cols() -> dict[str, set]:
 def build(log=print) -> dict[str, int]:
     template = {k: v["rows"] for k, v in tomllib.loads((CONFIG / "series.toml").read_text())["layers"].items()}
     bulk, unc, found = _bulk_keys(), _unc_cols(), probes()
+    ccy_of = currencies(bulk)
     layers: dict[str, list] = {}
     for m in markets():
         for layer, rows in market_rows(m, template, bulk, unc, found).items():
@@ -296,7 +320,7 @@ def build(log=print) -> dict[str, int]:
     tier = macro_tier()
     n_market = sum(len(v) for v in layers.values())
     for e in tier:
-        for rows_by_layer in (macro_rows(e["iso3"], e.get("iso2", ""), template, bulk, unc),
+        for rows_by_layer in (macro_rows(e["iso3"], e.get("iso2", ""), template, bulk, unc, ccy_of.get(e["iso3"], "")),
                               bis_rows(e["iso3"], e.get("iso2", ""), bulk)):
             for layer, rows in rows_by_layer.items():
                 layers.setdefault(layer, []).extend(rows)
@@ -308,7 +332,7 @@ def build(log=print) -> dict[str, int]:
     n_bis = sum(len(v) for v in layers.values()) - n_market - n_tier
     imf = imf_keys()
     for e in economies():
-        for layer, rows in imf_rows(e["iso3"], imf).items():
+        for layer, rows in imf_rows(e["iso3"], imf, ccy_of.get(e["iso3"], "")).items():
             layers.setdefault(layer, []).extend(rows)
     lines = ["# GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml;",
              "# do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy.",
