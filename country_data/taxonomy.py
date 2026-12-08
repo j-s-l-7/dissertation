@@ -194,17 +194,21 @@ def regions() -> dict[str, dict]:
     return out
 
 
+AGGREGATES = {"WLD", "EMU"}  # regions.toml: world and euro-area aggregates, not economies
+
+
 @lru_cache(maxsize=None)
 def economy_facts() -> dict[str, dict]:
     """Coverage tier and World Bank income group per ISO3, for the viewer's filters."""
     from .universe import economies, markets
-    gift = {c["iso3"]: c.get("reference", False) for c in tomllib.loads((CONFIG / "countries.toml").read_text())["country"]}
+    # IND carries the reference flag (its rows are always fetched) but is a market; only WLD and EMU are aggregates
+    gift = {c["iso3"] for c in tomllib.loads((CONFIG / "countries.toml").read_text())["country"]} - AGGREGATES
     top = {m["iso3"] for m in markets()}
     out = {}
     for e in economies():
         out[e["iso3"]] = {"income": e["income"] or "Not classified"}
-    for x in set(gift) | top | set(out):
-        tier = ("Reference / aggregate" if gift.get(x) else "Stock market (top 50)" if x in gift or x in top
+    for x in gift | top | set(out) | AGGREGATES:
+        tier = ("Reference / aggregate" if x in AGGREGATES else "Stock market (top 50)" if x in gift or x in top
                 else "Macro only (all economies)")
         out.setdefault(x, {"income": "Not classified by the World Bank"})["coverage"] = tier
     return out

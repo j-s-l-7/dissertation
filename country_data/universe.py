@@ -29,7 +29,9 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 UNIVERSE = CONFIG / "universe.toml"
 GENERATED = CONFIG / "series_universe.toml"
 ECONOMIES = CONFIG / "economies.toml"
-PROBES = Path(__file__).resolve().parent.parent / "data" / "curated" / "meta" / "universe_probes.json"
+# not under curated/meta: every *.json there is read as one series' metadata
+PROBES = Path(__file__).resolve().parent.parent / "data" / "curated" / "universe_probes.json"
+PROBES_OLD = PROBES.parent / "meta" / "universe_probes.json"
 TEMPLATE = "IDN"     # its World Bank and IMF rows are the template for every new market
 JST_TEMPLATE = "DEU"
 JST_MARKETS = {"BEL", "DNK", "ESP", "FIN", "NOR", "PRT"}  # JST R6 countries among possible new markets
@@ -92,7 +94,8 @@ def macro_tier() -> list[dict]:
 
 
 def probes() -> dict:
-    return json.loads(PROBES.read_text()) if PROBES.exists() else {}
+    path = PROBES if PROBES.exists() else PROBES_OLD
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def _row(code, iso3, source, source_code, name, unit, ccy, kind):

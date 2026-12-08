@@ -9,6 +9,8 @@ while pgrep -f "scripts/data_complet[e].sh" >/dev/null || pgrep -f "scripts/indi
 echo "=== $(date '+%F %H:%M') weekly tail after the shutdown" >> $W
 $PY -m country_data equity prices --pause 3 >> $W 2>&1
 $PY -m country_data india >> $W 2>&1
+# india rewrites India's lake price files: put the NSE 1994-2010 history back under them (splice is idempotent)
+[[ -f data/curated/equity/exchange/IND/nse_1994_2010.parquet ]] && $PY -m country_data india-history splice >> $W 2>&1
 $PY -m country_data equity build >> $W 2>&1
 $PY -m country_data equity characteristics >> $W 2>&1
 $PY -m country_data compounders >> $W 2>&1

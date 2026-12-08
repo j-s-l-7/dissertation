@@ -304,6 +304,37 @@ def index_correlation(root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def oecd_index_checks(root: Path) -> pd.DataFrame:
+    """OECD monthly share prices (second source) vs each Yahoo broad index of the same market: correlation of monthly
+    log returns against the index's monthly average and month-end close; the best index and basis is reported. OECD
+    series are monthly averages except Canada before 2000 (known issue can-oecd-share-basis)."""
+    from .viewdata import Data
+    data = Data(Path(root))
+    cat = data.catalogue
+    rows = []
+    for o in (s for s in cat.values() if s.layer == "indices_monthly" and s.code in data.codes):
+        ro = np.log(data.series(o.code)).diff().dropna()
+        ro.index = pd.DatetimeIndex(ro.index).as_unit("ns")
+        best = None
+        for y in (s for s in cat.values() if s.layer == "indices_broad" and s.country_iso3 == o.country_iso3
+                  and s.code in data.codes):
+            d = data.series(y.code)
+            d = d[d > 0]
+            d.index = pd.DatetimeIndex(d.index).as_unit("ns")
+            for basis, m in (("monthly average", d.resample("ME").mean()), ("month end", d.resample("ME").last())):
+                r = np.log(m).diff().dropna()
+                r = r[r.index < r.index.max()]  # the month in progress is partial
+                j = ro.index.intersection(r.index)
+                if len(j) >= 36:
+                    c = float(np.corrcoef(ro[j], r[j])[0, 1])
+                    if best is None or c > best["correlation"]:
+                        best = {"index": y.code, "basis": basis, "months": int(len(j)),
+                                "first": str(j.min().date()), "correlation": c}
+        rows.append({"iso3": o.country_iso3, "oecd": o.code, **(best or {"index": "", "basis": "", "months": 0,
+                                                                       "first": "", "correlation": float("nan")})})
+    return pd.DataFrame(rows)
+
+
 # ---------------------------------------------------------------- 5. external: TWSE all-stock daily files
 
 TWSE_URL = "https://www.twse.com.tw/exchangeReport/MI_INDEX?response=json&date={d}&type=ALLBUT0999"
@@ -440,6 +471,11 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     for r in ic.itertuples(index=False):
         summary.append({"iso3": r.iso3, "check": f"median company vs {r.index} (monthly correlation)", "checked": r.months,
                         "failed": int(not (r.correlation >= 0.6)), "median_diff": r.correlation})
+    oi = oecd_index_checks(root)
+    oi.to_parquet(verify_dir(root) / "oecd_index.parquet", index=False)
+    for r in oi[oi["months"] > 0].itertuples(index=False):
+        summary.append({"iso3": r.iso3, "check": f"OECD monthly share prices vs {r.index} ({r.basis}; monthly return correlation)",
+                        "checked": r.months, "failed": int(not (r.correlation >= 0.9)), "median_diff": r.correlation})
     tw = external_twn(root, log=log)  # reads cached TWSE days; never fetches
     if len(tw):
         for r in tw.itertuples(index=False):
