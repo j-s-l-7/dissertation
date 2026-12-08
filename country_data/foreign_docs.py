@@ -90,8 +90,10 @@ def run(root: Path, since: str | None = None, limit: int | None = None, log=prin
                "accepted": row.accepted, "name": row.name, "country_iso3": row.country_iso3,
                "doc_desc": row.doc_desc, "documents": docs}
         path.parent.mkdir(parents=True, exist_ok=True)
-        with gzip.open(path, "wt", encoding="utf-8") as fh:
+        tmp = path.with_suffix(".tmp")  # write then rename: a crash mid-write must not leave a file the rerun skips
+        with gzip.open(tmp, "wt", encoding="utf-8") as fh:
             json.dump(doc, fh)
+        tmp.replace(path)
         fetched += 1
         if fetched % 500 == 0:
             log(f"{fetched:,} 6-Ks fetched ({done:,} already stored, {failed} failed); last {row.country_iso3} {row.filed}")

@@ -133,8 +133,10 @@ def run(root: Path, since: str | None = None, limit: int | None = None, worker: 
         doc.update({"symbol": row.symbol, "filed": row.filed, "accepted_et": row.accepted_et, "timing": row.timing,
                     "event_day": str(row.event_day)})
         path.parent.mkdir(parents=True, exist_ok=True)
-        with gzip.open(path, "wt", encoding="utf-8") as f:
+        tmp = path.with_suffix(".tmp")  # write then rename: a crash mid-write must not leave a file the rerun skips
+        with gzip.open(tmp, "wt", encoding="utf-8") as f:
             json.dump(doc, f)
+        tmp.replace(path)
         fetched += 1
         if fetched % 500 == 0:
             log(f"{fetched:,} filings fetched ({done:,} already stored, {failed} failed); last {row.symbol} {row.filed}")
