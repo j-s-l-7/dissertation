@@ -482,7 +482,7 @@ def main(argv=None) -> int:
     mp.add_argument("--country", nargs="+")
     eod = sub.add_parser("eod", help="exchange end-of-day company prices for markets without another source")
     eod.add_argument("action", choices=["download", "build"])
-    eod.add_argument("markets", nargs="+", choices=["moex", "pse"])
+    eod.add_argument("markets", nargs="+", choices=["moex", "pse", "tsetmc"])
     ind = sub.add_parser("india")
     ind.add_argument("--snapshot", help="lake snapshot folder (default: the latest under ~/Ideation-data/snapshots)")
     b = sub.add_parser("bulk")

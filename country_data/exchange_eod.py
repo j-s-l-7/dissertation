@@ -8,6 +8,12 @@ projects on GitHub document the endpoints; this is our own client, written after
   pse    Philippine Stock Exchange Edge (edge.pse.com.ph, keyless): the company directory, then each company's daily
          chart (open, high, low, close, traded value) from its first record. As used by github.com/enzoampil/fastquant.
          The directory lists listed companies only, so delisted Philippine companies are missing (survivorship).
+  tsetmc Tehran Securities Exchange Technology Management Co. CDN API (cdn.tsetmc.com, keyless): each instrument's
+         whole daily list (close, first, low, high, volume, value, trades) with the exchange's reference price for the
+         previous close, so prices are adjusted for capital increases and dividends by chaining (as TWSE/BaoStock).
+         Instrument codes, current and previous, from the symbol list in github.com/Glyphack/pytse-client
+         (pytse_client/data/symbols_name.json at commit 9d6ea6f2, GPL-3.0; used as a list of facts, with its
+         source recorded); shares only (ISIN IRO1 = Tehran Stock Exchange, IRO3 = Iran Fara Bourse).
 
   python -m country_data eod download moex|pse       raw files under data/raw/<market>/ (resumable)
   python -m country_data eod build moex|pse          equity/eod_companies.parquet + prices/<ISO3>/<ISO3>:<code>.parquet
@@ -274,10 +280,98 @@ def pse_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame
     return rows, prices
 
 
+# ---------------------------------------------------------------- Tehran (TSETMC)
+
+TSETMC = "https://cdn.tsetmc.com/api"
+TSE_SYMBOLS = ("https://raw.githubusercontent.com/Glyphack/pytse-client/9d6ea6f2a620ecbe827629b47a19ef88a83d1876/"
+               "pytse_client/data/symbols_name.json")
+
+
+def tsetmc_download(root: Path, rate: float = 1.0, log=print) -> dict:
+    """The pinned symbol list, then every share's whole daily list under each of its instrument codes."""
+    d = raw(root, "tsetmc")
+    s, thr = requests.Session(), Throttle(rate)
+    sym_path = d / "symbols_name.json"
+    if not sym_path.exists():
+        sym_path.write_bytes(_get(s, thr, TSE_SYMBOLS).content)
+    symbols = json.loads(sym_path.read_text())
+    shares = {k: v for k, v in symbols.items() if str(v.get("code", "")).startswith(("IRO1", "IRO3"))}
+    codes = sorted({c for v in shares.values() for c in [v["index"], *v.get("old", [])]})
+    ok = failed = 0
+    for i, code in enumerate(codes):
+        path = d / "daily" / f"{code}.json.gz"
+        if path.exists() and (time.time() - path.stat().st_mtime) < 20 * 3600:
+            ok += 1
+            continue
+        try:
+            j = _get(s, thr, f"{TSETMC}/ClosingPrice/GetClosingPriceDailyList/{code}/0", tries=5).json()
+        except (requests.RequestException, ValueError) as e:
+            failed += 1
+            log(f"  TSETMC {code}: {type(e).__name__}")
+            continue
+        _write_json(path, j.get("closingPriceDaily", []))
+        ok += 1
+        if (i + 1) % 100 == 0:
+            log(f"  TSETMC {i + 1:,}/{len(codes):,} instrument codes")
+    log(f"TSETMC: {len(shares):,} shares, {len(codes):,} instrument codes, {ok:,} stored, {failed} failed")
+    return {"shares": len(shares), "codes": len(codes), "stored": ok, "failed": failed}
+
+
+def tsetmc_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    from .delisted import chain
+    d = raw(root, "tsetmc")
+    symbols = json.loads((d / "symbols_name.json").read_text())
+    rows, prices = [], {}
+    recent = None
+    for name, v in symbols.items():
+        isin = str(v.get("code", ""))
+        if not isin.startswith(("IRO1", "IRO3")):
+            continue
+        parts = []
+        for code in [*v.get("old", []), v["index"]]:  # previous codes first; the current code wins on shared days
+            p = d / "daily" / f"{code}.json.gz"
+            if p.exists():
+                parts.append(pd.DataFrame(_read_json(p)))
+        if not parts or all(x.empty for x in parts):
+            continue
+        g = pd.concat([x for x in parts if not x.empty], ignore_index=True)
+        g = g.drop_duplicates("dEven", keep="last").sort_values("dEven")
+        g = g[g["pClosing"] > 0]
+        if g.empty:
+            continue
+        adj = chain(g["pClosing"].to_numpy(float), g["priceYesterday"].to_numpy(float))
+        g = g.assign(adj=adj)
+        g = g[g["zTotTran"] > 0]  # days with trades only (a halted share keeps a stale close)
+        if g.empty:
+            continue
+        dates = pd.to_datetime(g["dEven"].astype(int).astype(str), format="%Y%m%d")
+        sym = f"IRN:{isin}"
+        ds = dates.dt.strftime("%Y-%m-%d")
+        prices[sym] = pd.DataFrame({
+            "symbol": sym, "date": ds, "open": g["priceFirst"].astype(float), "high": g["priceMax"].astype(float),
+            "low": g["priceMin"].astype(float), "close": g["pClosing"].astype(float), "adj_close": g["adj"],
+            "volume": g["qTotTran5J"].astype(float), "available_from": ds})[PRICE_COLS]
+        recent = max(recent or dates.iloc[-1], dates.iloc[-1])
+        rows.append({"symbol": sym, "iso3": "IRN", "exchange": "TSE" if isin.startswith("IRO1") else "IFB",
+                     "exchange_name": "Tehran Stock Exchange" if isin.startswith("IRO1") else "Iran Fara Bourse",
+                     "name": f"{v.get('name', name)} ({name})", "currency": "IRR", "exit_date": dates.iloc[-1],
+                     "source": "TSETMC", "adjustment": "Exchange reference prices (capital increases, dividends)",
+                     "adjusted": True, "security_type": "Common", "listing_type": "primary", "sector": "Unclassified",
+                     "industry": "Unclassified", "size": "Unknown size", "status": None})
+    cut = (recent or pd.Timestamp.today()) - pd.Timedelta(days=60)  # long halts are common in Tehran
+    for r in rows:
+        listed = r["exit_date"] >= cut
+        r["status"] = "Listed" if listed else "Delisted"
+        r["exit_date"] = None if listed else r["exit_date"].strftime("%Y-%m-%d")
+    log(f"TSETMC build: {len(rows):,} shares ({sum(r['status'] == 'Listed' for r in rows):,} traded in the last 60 "
+        f"days), {sum(len(p) for p in prices.values()):,} daily rows")
+    return rows, prices
+
+
 # ---------------------------------------------------------------- store
 
-DOWNLOAD = {"moex": moex_download, "pse": pse_download}
-BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build)}
+DOWNLOAD = {"moex": moex_download, "pse": pse_download, "tsetmc": tsetmc_download}
+BUILD = {"moex": ("RUS", moex_build), "pse": ("PHL", pse_build), "tsetmc": ("IRN", tsetmc_build)}
 
 
 def build(root: Path, markets: list[str], log=print) -> pd.DataFrame:
