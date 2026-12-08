@@ -335,6 +335,34 @@ def oecd_index_checks(root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def exchange_index_checks(root: Path) -> pd.DataFrame:
+    """Each exchange's own index (source exchidx) vs Yahoo's broad indices of the same market, daily: the share of
+    exchange-index returns matched within 0.1% by Yahoo's on the same day (lag 0) and on the day before/after."""
+    from .viewdata import Data
+    data = Data(Path(root))
+    cat = data.catalogue
+    rows = []
+    for o in (s for s in cat.values() if s.layer == "indices_broad" and s.source == "exchidx" and s.code in data.codes):
+        ex = data.series(o.code)
+        ex.index = pd.DatetimeIndex(ex.index).as_unit("ns")
+        rex = ex.pct_change().dropna()
+        for y in (s for s in cat.values() if s.layer == "indices_broad" and s.source == "yahoo"
+                  and s.country_iso3 == o.country_iso3 and s.code in data.codes):
+            ys = data.series(y.code)
+            ys = ys[ys > 0]
+            ys.index = pd.DatetimeIndex(ys.index).as_unit("ns")
+            j = ex.index.intersection(ys.index)  # returns over days both sources have
+            a, b = ex[j].pct_change().dropna(), ys[j].pct_change().dropna()
+            res = {"compared": int(len(a)), "first": str(j.min().date()) if len(j) else ""}
+            for name, sh in (("lag0", 0), ("lag_minus1", 1), ("lag_plus1", -1)):
+                res[f"match_{name}"] = float((abs(a - b.shift(sh).reindex(a.index)) < 0.001).mean()) if len(a) else float("nan")
+            rows.append({"iso3": o.country_iso3, "exchange": o.code, "yahoo": y.code, **res})
+        if not rows or rows[-1]["exchange"] != o.code:
+            rows.append({"iso3": o.country_iso3, "exchange": o.code, "yahoo": "", "compared": int(len(rex)), "first": "",
+                         "match_lag0": float("nan"), "match_lag_minus1": float("nan"), "match_lag_plus1": float("nan")})
+    return pd.DataFrame(rows)
+
+
 IMF_SHARE_BASIS = {"IMF.SHARE_EOP": "month end", "IMF.SHARE_AVG": "monthly average"}
 
 
@@ -577,6 +605,11 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     for r in oi[oi["months"] > 0].itertuples(index=False):
         summary.append({"iso3": r.iso3, "check": f"OECD monthly share prices vs {r.index} ({r.basis}; monthly return correlation)",
                         "checked": r.months, "failed": int(not (r.correlation >= 0.9)), "median_diff": r.correlation})
+    xi = exchange_index_checks(root)
+    xi.to_parquet(verify_dir(root) / "exchange_index.parquet", index=False)
+    for r in xi[xi["yahoo"] != ""].itertuples(index=False):
+        summary.append({"iso3": r.iso3, "check": f"{r.exchange} vs {r.yahoo} daily returns (lag 0 match share)",
+                        "checked": r.compared, "failed": int(not (r.match_lag0 >= 0.95)), "median_diff": r.match_lag0})
     ii = imf_index_checks(root)
     ii.to_parquet(verify_dir(root) / "imf_index.parquet", index=False)
     for r in ii[ii["months"] > 0].itertuples(index=False):
