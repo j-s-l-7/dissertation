@@ -43,6 +43,22 @@ OECD_SHARE = {"AUS", "AUT", "BEL", "BGR", "BRA", "CAN", "CHE", "CHL", "CHN", "CO
 # Euro members of the macro tier: BIS carries their pre-euro currency converted at the fixed rate
 EURO_LEGACY = {"CYP": "CYP", "EST": "EEK", "HRV": "HRK", "LTU": "LTL", "LVA": "LVL", "MLT": "MTL", "PRT": "PTE",
                "SVK": "SKK", "SVN": "SIT"}
+# BIS bulk series for every economy whose key the stored file holds (all tiers, the existing markets included):
+# suffix -> (flow, key with {} for ISO2, name, unit, layer, kind)
+BIS_ALL = {
+    "CPI.M_INDEX": ("WS_LONG_CPI", "M.{}.628", "Consumer prices, monthly (BIS long series, 2010 = 100)", "index, 2010 = 100", "macro_monthly", "macro_indicator"),
+    "CPI.M_YOY": ("WS_LONG_CPI", "M.{}.771", "Consumer price inflation, year on year, monthly (BIS long series)", "pct", "macro_monthly", "macro_indicator"),
+    "FIN.CREDIT_NF_GDP": ("WS_TC", "Q.{}.C.A.M.770.A", "Credit to the non-financial sector (government, firms, households), % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "FIN.CREDIT_HH_GDP": ("WS_TC", "Q.{}.H.A.M.770.A", "Credit to households and NPISHs, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "FIN.CREDIT_NFC_GDP": ("WS_TC", "Q.{}.N.A.M.770.A", "Credit to non-financial corporations, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "FIN.CREDIT_GOV_GDP": ("WS_TC", "Q.{}.G.A.N.770.A", "General government debt at nominal value, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "FIN.CREDIT_BANK_GDP": ("WS_TC", "Q.{}.P.B.M.770.A", "Bank credit to the private non-financial sector, % of GDP (BIS total credit)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "CB.ASSETS_GDP": ("WS_CBTA", "Q.{}.B.XDF_R_B1GQ._Z.N", "Central bank total assets, % of GDP (BIS)", "pct of GDP", "fin_cycle", "macro_indicator"),
+    "FIN.USD_CREDIT": ("WS_GLI", "Q.USD.{}.N.A.I.B.USD", "US dollar credit to non-banks (bank loans and debt securities), USD (BIS global liquidity)", "USD", "fin_cycle", "macro_indicator"),
+    "FIN.USD_CREDIT_YOY": ("WS_GLI", "Q.USD.{}.N.A.I.B.771", "US dollar credit to non-banks, year-on-year growth (BIS global liquidity)", "pct", "fin_cycle", "macro_indicator"),
+}
+# areas outside the World Bank list that the BIS reports
+BIS_EXTRA_AREAS = {"EMU": "XM", "TWN": "TW"}
 LANDLOCKED = {"AUT", "LUX", "CHE", "CZE", "HUN", "SVK"}  # no seaborne trade in PortWatch
 BIS_BULK = {"FIN.RPP_REAL": ("WS_SPP", "Q.{}.R.628", "Residential property prices, real (BIS, 2010 = 100)", "index", "fin_cycle", "macro_indicator"),
             "FIN.CREDIT_GAP": ("WS_CREDIT_GAP", "Q.{}.P.A.C", "Credit-to-GDP gap, private non-financial sector (actual minus one-sided HP trend)", "pp of GDP", "fin_cycle", "macro_indicator"),
@@ -134,6 +150,25 @@ def bis_rows(x: str, x2: str, bulk_keys: dict[str, set]) -> dict[str, list]:
     return out
 
 
+def bis_all_rows(x: str, x2: str, bulk_keys: dict[str, set]) -> dict[str, list]:
+    """BIS_ALL series for one economy, plus its central bank's total assets in national currency (monthly), where
+    the stored BIS bulk files hold the key."""
+    out: dict[str, list] = {}
+    if not x2:
+        return out
+    for suffix, (flow, key, name, unit, layer, kind) in BIS_ALL.items():
+        if key.format(x2) in bulk_keys.get(flow, ()):
+            out.setdefault(layer, []).append(_row(f"{x}.{suffix}", x, "bisbulk", f"{flow}:{key.format(x2)}", name, unit,
+                                                  "", kind))
+    lcu = sorted(k for k in bulk_keys.get("WS_CBTA", ()) if k.startswith(f"M.{x2}.B.XDC.") and k.endswith(".N"))
+    if lcu:
+        ccy = lcu[0].split(".")[4]
+        out.setdefault("macro_monthly", []).append(_row(f"{x}.CB.ASSETS", x, "bisbulk", f"WS_CBTA:{lcu[0]}",
+                                                        "Central bank total assets, national currency, monthly (BIS)",
+                                                        f"{ccy}", ccy, "macro_indicator"))
+    return out
+
+
 def market_rows(m: dict, template: dict[str, list], bulk_keys: dict[str, set], unc_cols: dict[str, set],
                 found: dict) -> dict[str, list]:
     """Catalogue rows by layer for one new market."""
@@ -171,7 +206,7 @@ def market_rows(m: dict, template: dict[str, list], bulk_keys: dict[str, set], u
 
 def _bulk_keys() -> dict[str, set]:
     from .sources.official import _bis_bulk
-    flows = {v[0] for v in BIS_BULK.values()} | {"WS_XRU", "WS_CBPOL"}
+    flows = {v[0] for v in BIS_BULK.values()} | {v[0] for v in BIS_ALL.values()} | {"WS_XRU", "WS_CBPOL"}
     return {flow: set(_bis_bulk(flow)["KEY"].unique()) for flow in flows}
 
 
@@ -194,7 +229,13 @@ def build(log=print) -> dict[str, int]:
                               bis_rows(e["iso3"], e.get("iso2", ""), bulk)):
             for layer, rows in rows_by_layer.items():
                 layers.setdefault(layer, []).extend(rows)
-    lines = ["# GENERATED by `python -m country_data universe build` from config/universe.toml; do not edit by hand.",
+    n_tier = sum(len(v) for v in layers.values()) - n_market
+    areas = {e["iso3"]: e.get("iso2", "") for e in economies()} | BIS_EXTRA_AREAS
+    for x, x2 in sorted(areas.items()):
+        for layer, rows in bis_all_rows(x, x2, bulk).items():
+            layers.setdefault(layer, []).extend(rows)
+    lines = ["# GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml;",
+             "# do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy.",
              f"# Built {date.today().isoformat()}. Layer frequencies come from config/series.toml.", ""]
     for layer, rows in layers.items():
         lines.append(f"[layers.{layer}]\nrows = [")
@@ -204,8 +245,9 @@ def build(log=print) -> dict[str, int]:
     tmp.write_text("\n".join(lines))
     tmp.replace(GENERATED)
     counts = {k: len(v) for k, v in layers.items()}
-    log(f"universe: {n_market} series for {len(markets())} new markets, {sum(counts.values()) - n_market} for "
-        f"{len(tier)} macro-tier economies -> {GENERATED.name}")
+    n_all = sum(counts.values()) - n_market - n_tier
+    log(f"universe: {n_market} series for {len(markets())} new markets, {n_tier} for {len(tier)} macro-tier economies, "
+        f"{n_all} BIS series (consumer prices, credit by sector, central bank assets) for all -> {GENERATED.name}")
     return counts
 
 

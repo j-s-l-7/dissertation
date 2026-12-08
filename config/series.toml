@@ -2067,3 +2067,9 @@ rows = [
   ["IRL.IDX.OECD_SHARE", "IRL", "oecd", "IRL:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "", "price_index"],
   ["EMU.IDX.OECD_SHARE", "EMU", "oecd", "EA20:SHARE", "Share price index, euro area 20, monthly (OECD, 2015 = 100)", "index, 2015 = 100", "EUR", "price_index"],
 ]
+
+# BIS monthly series for every economy (consumer prices from the long series, central bank total assets); the rows
+# are generated into config/series_universe.toml by country_data.universe (BIS_ALL).
+[layers.macro_monthly]
+freq = "M"
+rows = []
