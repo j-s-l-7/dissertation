@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from datetime import date
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -147,7 +148,7 @@ def _num(x) -> float | None:
 
 
 def _clean(obj):
-    """JSON-safe: NaN/NaT -> null, timestamps -> ISO strings."""
+    """JSON-safe: NaN/NaT/NA -> null, timestamps and dates -> ISO strings."""
     if isinstance(obj, dict):
         return {k: _clean(v) for k, v in obj.items()}
     if isinstance(obj, list):
@@ -156,6 +157,8 @@ def _clean(obj):
         return None
     if isinstance(obj, pd.Timestamp):
         return obj.isoformat()
-    if obj is pd.NaT:
+    if obj is pd.NaT or obj is pd.NA:
         return None
+    if isinstance(obj, date):  # datetime.date cells, e.g. coverage "earliest"
+        return obj.isoformat()
     return obj
