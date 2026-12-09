@@ -308,7 +308,7 @@ bench = ""
 etf = ""
 note = "KASE is not on Yahoo; needs an exchange source."
 price_source = "Parked 2026-12-08: kase.kz answers (Angular site, API under /api/; the TradingView chart feed sits in a lazily loaded chunk, not located); GitHub code search found no client"
-index_source = "None: KASE parked (see price_source); not in the IMF share prices"
+index_source = "None: KASE parked (see price_source); not in the IMF share prices. Probed 2026-12-09: the National Bank's 'Results of trades on KASE' open data table is currency trading (volumes, USD/RUB rates), not shares; the SDDS national summary page (stat.gov.kz) only links to kase.kz for the share price index"
 
 [[market]]
 iso3 = "DNK"
