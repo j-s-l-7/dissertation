@@ -128,9 +128,10 @@ def cmd_text(args) -> int:
 
 
 def _jobs(countries_text: list[str]) -> tuple[list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
-    """Scraper jobs. Yahoo layers are split into three jobs so Yahoo sees about 3 requests/second;
-    every other job talks to a different host. Derived spreads run after their inputs."""
-    yahoo_groups = [["indices_broad", "fx"], ["etf_country", "commodities"], ["indices_sector"]]
+    """Scraper jobs. All Yahoo layers run in one job: one Yahoo client at a time (three parallel clients were
+    throttled to 'NoneType' failures on every series, 6-9 Dec 2026); every other job talks to a different host.
+    Derived spreads run after their inputs."""
+    yahoo_groups = [["indices_broad", "fx", "etf_country", "commodities", "indices_sector"]]
     yahoo = {l for g in yahoo_groups for l in g}
     phase1 = [(f"yahoo-{'+'.join(g)}", ["fetch", "--layer", *g]) for g in yahoo_groups]
     phase1 += [(layer, ["fetch", "--layer", layer]) for layer in LAYERS if layer not in yahoo and layer != "credit"]
