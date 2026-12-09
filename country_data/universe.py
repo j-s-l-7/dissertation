@@ -173,7 +173,7 @@ def macro_rows(x: str, x2: str, template: dict[str, list], bulk_keys: dict[str, 
     add = lambda layer, row: out.setdefault(layer, []).append(row)  # noqa: E731
     for layer, rows in template.items():
         for r in rows:
-            if r[1] == TEMPLATE and r[2] in ("worldbank", "imf"):
+            if r[1] == TEMPLATE and r[2] in ("worldbank", "imf", "wbincome"):
                 add(layer, [r[0].replace(TEMPLATE, x, 1), x, r[2], r[3].replace(TEMPLATE, x, 1), *r[4:]])
             elif r[1] == JST_TEMPLATE and r[2] == "jst" and x in JST_MARKETS:
                 add(layer, [r[0].replace(JST_TEMPLATE, x, 1), x, "jst", r[3].replace(JST_TEMPLATE, x, 1), *r[4:]])

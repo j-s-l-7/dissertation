@@ -143,6 +143,7 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "MAC.EXPORTS": (D_MACRO, "External sector", "Exports", {}),
     "MAC.NGDP_USD": (D_MACRO, "Output and income", "Nominal GDP (USD)", {}),
     # IMF World Economic Outlook (DataMapper): a second source for the World Bank rows, and the only one for Taiwan
+    "MAC.INCOME_GROUP": (D_MACRO, "Output and income", "Income group (World Bank classification)", {}),
     "WEO.GDPGR": (D_MACRO, "Output and income", "Real growth", {}),
     "WEO.CPI": (D_MACRO, "Prices", "Consumer inflation", {}),
     "WEO.CA": (D_MACRO, "External sector", "Current account", {}),

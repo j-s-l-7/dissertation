@@ -14,6 +14,7 @@ source_code formats:
   imfsdmx    "CPI:.CPI._T.IX.M:IND.CPI._T.IX.M"   one series of an all-country IMF SDMX download (api.imf.org,
                                           keyless): dataflow, the download's key pattern (country left empty),
                                           the series key; the download is stored under data/raw/imf
+  wbincome   "IND"                        World Bank historical income classification (OGHIST.xlsx), annual from 1987
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ LICENCES = {
     "oecd": "OECD data: use subject to OECD terms (licence page returned 403; confirm before publishing)",
     "ecb": "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)",
     "worldbank": "World Bank: CC BY 4.0 unless the dataset states otherwise",
+    "wbincome": "World Bank: CC BY 4.0 unless the dataset states otherwise",
     "bisxru": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
     "bisbulk": "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)",
     "imf": ("IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission "
@@ -269,3 +271,55 @@ def fetch_imfsdmx(source_code: str, kind: str = "") -> pd.Series:
         raise NoData(f"no rows for IMF {flow} {key}")
     s = pd.Series(pd.to_numeric(df["OBS_VALUE"], errors="coerce").to_numpy(), index=_imf_dates(df["TIME_PERIOD"]))
     return s.dropna().sort_index()
+
+
+WB_INCOME_URL = "https://datacatalogfiles.worldbank.org/ddh-published/0037712/DR0090754/OGHIST.xlsx"
+WB_INCOME_PATH = Path(__file__).resolve().parents[2] / "data" / "raw" / "worldbank" / "OGHIST.xlsx"
+INCOME_GROUP = {"L": 1, "LM": 2, "UM": 3, "H": 4}
+
+
+@lru_cache(maxsize=None)
+def _wb_income_table() -> dict[str, dict[int, int]]:
+    """World Bank historical income classifications (OGHIST.xlsx, sheet 'Country Analytical History'): one row per
+    economy, one column per GNI data year from 1987 (classification published each 1 July for the previous year).
+    Refetched when the stored file is over 30 days old; the stored file is used if the download fails."""
+    import time
+    import openpyxl
+    p = WB_INCOME_PATH
+    if not p.exists() or time.time() - p.stat().st_mtime > 30 * 86400:
+        try:
+            r = requests.get(WB_INCOME_URL, headers=HEADERS, timeout=120)
+            r.raise_for_status()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_bytes(r.content)
+            tmp.replace(p)
+        except requests.RequestException:
+            if not p.exists():
+                raise
+    wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+    try:
+        years, out = None, {}
+        for r in wb["Country Analytical History"].iter_rows(values_only=True):
+            if years is None:
+                if isinstance(r[1], str) and r[1].strip().lower().startswith("data for calendar year"):
+                    years = {i: int(v) for i, v in enumerate(r) if isinstance(v, (int, float)) and 1900 < v < 2100}
+                continue
+            code = r[0]
+            if isinstance(code, str) and len(code.strip()) == 3 and code.strip().isalpha():
+                vals = {y: INCOME_GROUP[str(r[i]).strip().rstrip("*")] for i, y in years.items()
+                        if i < len(r) and str(r[i]).strip().rstrip("*") in INCOME_GROUP}
+                if vals:
+                    out[code.strip().upper()] = vals
+    finally:
+        wb.close()
+    return out
+
+
+def fetch_wbincome(source_code: str, kind: str = "") -> pd.Series:
+    """"IND": World Bank income group by GNI data year (1 low, 2 lower middle, 3 upper middle, 4 high), dated 31 Dec."""
+    vals = _wb_income_table().get(source_code)
+    if not vals:
+        raise NoData(f"no World Bank income classification for {source_code}")
+    df = pd.DataFrame(sorted(vals.items()), columns=["year", "value"])
+    return _series(df, "year", "value", "Y", f"World Bank income classification {source_code}")

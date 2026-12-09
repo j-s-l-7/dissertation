@@ -10,6 +10,7 @@ FETCHERS = {
     "oecd": official.fetch_oecd,
     "ecb": official.fetch_ecb,
     "worldbank": official.fetch_worldbank,
+    "wbincome": official.fetch_wbincome,
     "imf": official.fetch_imf,
     "imfsdmx": official.fetch_imfsdmx,
     "mof_jp": national.fetch_mof_jp,
