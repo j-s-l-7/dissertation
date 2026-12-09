@@ -145,7 +145,7 @@ Lanes run in parallel, one client per host. Dates assume the laptop stays **on m
 
 | Step | Work | Bytes | When |
 |---|---|---|---|
-| Running | SEC 6-K reports → 13F (about 1 h) → retry sweeps; Nasdaq cross-check (its retry pass must run before Tue 15 Dec 15:00) | ~27 GB | 6-K done Thu 10 Dec 22:00 (good) / Fri 11 Dec 22:45 (typical) / Sat 12 Dec 11:45 (poor) |
+| Running | SEC 6-K reports → 13F (about 1 h) → retry sweeps; Nasdaq cross-check (its retry pass must run before Tue 15 Dec 15:00) | ~27 GB | 6-K finishes Thu 10 Dec 22:00 / Fri 11 Dec 20:30 / Sat 12 Dec 09:30 (good / typical / poor). Adding 13F, sweeps and verify: Fri 11 Dec 00:15 / Fri 11 Dec 22:45 / Sat 12 Dec 11:45. |
 | 1 | Local work: equity build + verify for all markets; ESEF FY2023–25 parse; derived REER, carry and decision dates; BIS rows from files on disk; India PDF parse in the background | 0 | Thu 10 Dec |
 | 2 | Small calls: World Bank exchange count and indicators, crisis databases, Fed, Chicago Fed, ECB, NY Fed, BoE, MoF, BoC, RBI | <20 MB | Thu 10 Dec |
 | 3 | Files of 5–100 MB: H.15 and Fed curves, BoE curves, COT, IMF BOP, OECD indicators, Philadelphia Fed and OECD vintages, GLEIF | ~0.3 GB | Fri 11 Dec |
@@ -170,6 +170,10 @@ The dates slip by the time lost to:
 - Keep the laptop on AC.
 - On battery with the lid closed the Mac goes into clamshell sleep, and `caffeinate -i` cannot prevent it. Those were the "line outages" of 9 Dec, 00:40–04:00 and 13:10–15:05.
 - The 7 and 8 Dec shutdowns were flat batteries.
+
+**Yahoo on Sundays**
+- The supervisor runs the daily and weekly blocks one after the other in a single loop.
+- So the Sunday company-price refresh starts only after the daily refresh ends, and there is never more than one Yahoo client.
 
 **Uplink**
 - iPhone Personal Hotspot (Jio, Low Data Mode). The user confirmed on 9 Dec that the data allowance is more than enough.
