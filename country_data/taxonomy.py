@@ -79,6 +79,7 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "IDX.OECD_SHARE": (D_EQ, "Broad market index", "All-share index, monthly (OECD, national sources)", {}),
     "IMF.SHARE_EOP": (D_EQ, "Broad market index", "Share prices, end of month (IMF, national definition)", {}),
     "IMF.SHARE_AVG": (D_EQ, "Broad market index", "Share prices, monthly average (IMF, national definition)", {}),
+    "IDX.CBN_ASI": (D_EQ, "Broad market index", "All-share index, end of month (central bank bulletin)", {}),
     "RATE.POLICY": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.SELIC_D": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.3M": (D_RATES, "Short-term rates", "3-month interbank rate", {}),

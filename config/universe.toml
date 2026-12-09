@@ -436,7 +436,7 @@ bench = ""
 etf = "NGE"
 note = "Nigerian Exchange is not on Yahoo; exchange source in price_source."
 price_source = "NGX daily price lists (doclib.ngxgroup.com, keyless): 518 equities from 2014-06-30, PDFs read with tools/pdftext.swift"
-index_source = "None: the NGX daily price lists carry no All-Share Index and doclib stockchartdata/ASI is empty (2026-12-09); not in the IMF share prices"
+index_source = "NGA.IDX.CBN_ASI: NGX All-Share Index, end of month from 1985-01, from the Central Bank of Nigeria Annual Statistical Bulletin (table A.19; yearly, so up to 20 months behind). Monthly returns 2014-2025 vs a traded-value-weighted index of the NGX price lists: correlation 0.82 over 136 months (no share counts, so the proxy underweights the large caps). The NGX price lists carry no ASI and doclib stockchartdata/ASI is empty; not in the IMF share prices"
 
 [[market]]
 iso3 = "ROU"
@@ -473,7 +473,7 @@ yahoo_exchanges = ["KAR"]
 bench = "^KSE"
 etf = "PAK"
 price_source = "Blocked at source 2026-12-08: dps.psx.com.pk answers scripts with an HTTP 462 block page (twice); not worked around. Yahoo KAR has 0 listings"
-index_source = "IMF MFS share prices, end of month, 1972-05 to 2017-04 only; no current index (PSX blocks scripts)"
+index_source = "IMF MFS share prices, end of month, 1972-05 to 2017-04 only; no current index (PSX blocks scripts). Lead: the State Bank of Pakistan monthly statistical bulletin (chapter 1) and Handbook table 5.6 carry the KSE-100 month end, but sbp.org.pk did not resolve in DNS from this line on 2026-12-09 (SERVFAIL); retry once it resolves"
 
 [[market]]
 iso3 = "LUX"

@@ -6,6 +6,7 @@ source_code formats:
   bcb        "432"                         Banco Central do Brasil SGS series id (432 = Selic target), daily
   epu        "US"                          Economic Policy Uncertainty index column (All_Country_Data.xlsx), monthly
   pinksheet  "Crude oil, Brent"            World Bank Pink Sheet monthly price column (prefix match), monthly
+  cbn        "ASI"                         Central Bank of Nigeria Statistical Bulletin table (NGX All-Share), monthly
 """
 from __future__ import annotations
 
@@ -266,3 +267,82 @@ def fetch_portwatch(source_code: str, kind: str = "") -> pd.Series:
     if s.empty:
         raise NoData(f"PortWatch {source_code}: no values")
     return s
+
+
+CBN_LICENCE = ("Central Bank of Nigeria Statistical Bulletin (cbn.gov.ng): public statistics republished from the Nigerian "
+               "Exchange; attribution, check terms before redistributing")
+CBN_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "cbn"
+CBN_SITE = "https://www.cbn.gov.ng"
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def _cbn_financial_workbook() -> Path:
+    """Newest Annual Statistical Bulletin, financial statistics workbook (about 4 MB), downloaded once per edition.
+    The edition list is the JSON the bulletin page itself loads (probed 2026-12-09); if the list or the download
+    fails, the newest stored edition is used."""
+    from urllib.parse import quote
+    CBN_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        items = _get(f"{CBN_SITE}/api/GetAnnualStatBulletin?format=json").json()
+        editions = sorted(((int(m.group(1)), it["link"]) for it in items
+                           if (m := re.match(r"(\d{4}) Statistical Bulletin: Financial", it.get("title") or ""))),
+                          reverse=True)
+        if editions:
+            year, link = editions[0]
+            path = CBN_DIR / f"{year}_financial{Path(link).suffix.lower()}"
+            if not path.exists():
+                tmp = path.with_suffix(".tmp")
+                tmp.write_bytes(_get(CBN_SITE + quote(link)).content)
+                tmp.replace(path)
+            return path
+    except (requests.RequestException, ValueError):
+        pass
+    stored = sorted(CBN_DIR.glob("*_financial.xls*"))
+    if not stored:
+        raise NoData("CBN Statistical Bulletin: edition list unavailable and no workbook stored")
+    return stored[-1]
+
+
+@lru_cache(maxsize=None)
+def _cbn_monthly_table(title: str) -> pd.Series:
+    """Year-by-month table whose sheet title contains `title` (e.g. Table A.19, All Share Index), as a month-end series."""
+    import openpyxl
+    wb = openpyxl.load_workbook(_cbn_financial_workbook(), read_only=True, data_only=True)
+    try:
+        ws = next((w for w in wb.worksheets
+                   if any(isinstance(c, str) and title.lower() in c.lower()
+                          for r in w.iter_rows(max_row=3, values_only=True) for c in r)), None)
+        if ws is None:
+            raise NoData(f"CBN bulletin: no sheet titled {title!r}")
+        cols, out = None, {}
+        for r in ws.iter_rows(values_only=True):
+            if cols is None:  # header row: Year | January ... December
+                names = [str(c).strip().lower()[:3] if c is not None else "" for c in r]
+                if "jan" in names and "dec" in names:
+                    cols = {i: MONTHS.index(n) + 1 for i, n in enumerate(names) if n in MONTHS}
+                continue
+            first = next((c for c in r if c not in (None, "")), None)
+            try:
+                year = int(float(str(first).strip().rstrip("*")))
+            except ValueError:
+                continue
+            if not 1900 < year < 2100:
+                continue
+            for i, month in cols.items():
+                v = r[i] if i < len(r) else None
+                if isinstance(v, (int, float)) and v > 0:
+                    out[f"{year}-{month:02d}"] = float(v)
+    finally:
+        wb.close()
+    if not out:
+        raise NoData(f"CBN bulletin {title!r}: no values")
+    s = pd.Series(out).sort_index()
+    s.index = _month_end(s.index)
+    return s
+
+
+def fetch_cbn(source_code: str, kind: str = "") -> pd.Series:
+    """"ASI": Nigerian Exchange All-Share Index, end of month from January 1985 (bulletin table A.19)."""
+    if source_code != "ASI":
+        raise NoData(f"unknown CBN series {source_code}")
+    return _cbn_monthly_table("All Share Index")

@@ -231,3 +231,13 @@ mechanism = "Level steps in two IMF MFS share series found by a jump scan of all
 effect = "One false monthly return at each step."
 status = "open"
 fix = "Use the OECD series (or POL.IMF.SHARE_AVG) for Poland; Mongolia's series needs linking at 2007-01 before its returns are used."
+
+[[issue]]
+id = "nga-cbn-asi-bulletin"
+market = "NGA"
+period = "1985-2025 (1987-10, 1999-05, 1999-06, 2020-01)"
+found = "2026-12-09"
+mechanism = "NGA.IDX.CBN_ASI comes from the Central Bank of Nigeria's Annual Statistical Bulletin, published once a year (the 2025 edition on 2026-09-07), so the series ends up to 20 months before today. The table has points that look like transcription errors: 1987-10 (154.8 between 194.9 and 193.4) and 1999-06 (5,977.9 between 5,315.7 and 4,964.4) are one-month spikes that reverse, 1999-05 repeats 1999-04 and 2020-01 repeats 2019-12 to the cent."
+effect = "Two false pairs of opposite monthly returns (1987-10/11 and 1999-06/07) and two months with a zero return followed by a two-month move. Values are stored as published."
+status = "open"
+fix = "None at source. Screen or drop 1987-10, 1999-05, 1999-06 and 2020-01 before using monthly returns; the 2014-2025 returns agree with a traded-value-weighted NGX index at 0.82."

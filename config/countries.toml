@@ -210,7 +210,7 @@ relevance = 1
 time_to_data = 4
 access = "indirect"
 routes = ["Only via EM/global IFSC funds or the India INX broker route (unverified per exchange); US-listed country ETF via NSE IX"]
-index_source = "None local (Yahoo has only the US-listed KSA ETF): Saudi Exchange is a bot wall per other projects; not in the IMF share prices"
+index_source = "None local (Yahoo has only the US-listed KSA ETF): Saudi Exchange is a bot wall per other projects; not in the IMF share prices. SAMA (2026-12-09): the statistics pages and bulletin PDFs that search engines list all answer File Not Found (site restructured) and the home page timed out; parked"
 
 [[country]]
 iso3 = "ARE"

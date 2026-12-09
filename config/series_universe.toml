@@ -9216,6 +9216,7 @@ rows = [
   ["ROU.IDX.OECD_SHARE", "ROU", "oecd", "ROU:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "RON", "price_index"],
   ["LUX.IDX.OECD_SHARE", "LUX", "oecd", "LUX:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "EUR", "price_index"],
   ["FIN.IDX.OECD_SHARE", "FIN", "oecd", "FIN:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "EUR", "price_index"],
+  ["NGA.IDX.CBN_ASI", "NGA", "cbn", "ASI", "NGX All-Share Index, end of month (Central Bank of Nigeria Statistical Bulletin, table A.19; from 1985)", "index points", "NGN", "price_index"],
   ["BGR.IDX.OECD_SHARE", "BGR", "oecd", "BGR:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "EUR", "price_index"],
   ["CRI.IDX.OECD_SHARE", "CRI", "oecd", "CRI:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "CRC", "price_index"],
   ["CZE.IDX.OECD_SHARE", "CZE", "oecd", "CZE:SHARE", "Share price index, monthly (OECD from national sources, 2015 = 100)", "index, 2015 = 100", "CZK", "price_index"],

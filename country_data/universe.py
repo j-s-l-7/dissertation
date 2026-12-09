@@ -114,6 +114,12 @@ EXCHANGE_INDEX = {
     # TEDPIX is the Tehran Exchange Dividend and Price Index: dividends reinvested, so a total return index
     "IRN": ("IDX.EXCH_TEDPIX", "tsetmc:32097828799138957", "TEDPIX, Tehran Stock Exchange all-share, dividends reinvested (total return; TSETMC, from 2008-12)", "IRR", "total_return_index"),
 }
+# Central banks' bulletin tables of the exchange's main index (country_data/sources/national.py), monthly: the only
+# local index where neither Yahoo nor the IMF has one. iso3 -> (suffix, source, source code, name, currency, kind)
+CENTRAL_BANK_INDEX = {
+    "NGA": ("IDX.CBN_ASI", "cbn", "ASI", "NGX All-Share Index, end of month (Central Bank of Nigeria Statistical Bulletin, "
+            "table A.19; from 1985)", "NGN", "price_index"),
+}
 # areas outside the World Bank list that the BIS reports
 BIS_EXTRA_AREAS = {"EMU": "XM", "TWN": "TW"}
 LANDLOCKED = {"AUT", "LUX", "CHE", "CZE", "HUN", "SVK"}  # no seaborne trade in PortWatch
@@ -332,6 +338,8 @@ def build(log=print) -> dict[str, int]:
             layers.setdefault(layer, []).extend(rows)
     for x, (suffix, code, name, ccy, kind) in EXCHANGE_INDEX.items():
         layers.setdefault("indices_broad", []).append(_row(f"{x}.{suffix}", x, "exchidx", code, name, "index points", ccy, kind))
+    for x, (suffix, src, code, name, ccy, kind) in CENTRAL_BANK_INDEX.items():
+        layers.setdefault("indices_monthly", []).append(_row(f"{x}.{suffix}", x, src, code, name, "index points", ccy, kind))
     tier = macro_tier()
     n_market = sum(len(v) for v in layers.values())
     for e in tier:
