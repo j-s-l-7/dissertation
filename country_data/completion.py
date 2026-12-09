@@ -181,7 +181,7 @@ def company_status(root: Path, jobs: list[dict]) -> tuple[dict[str, dict], list[
     from .equity import EXCHANGES, _safe, equity_dir, missing_path
     d = equity_dir(root)
     frames = []
-    for name in ("company.parquet", "india_companies.parquet"):
+    for name in ("company.parquet", "india_companies.parquet", "eod_companies.parquet"):  # eod: exchange-built markets
         p = d / name
         if p.exists():
             frames.append(pd.read_parquet(p, columns=["symbol", "iso3"]))
