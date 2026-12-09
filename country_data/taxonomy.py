@@ -140,6 +140,7 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "MAC.NGDP_USD": (D_MACRO, "Output and income", "Nominal GDP (USD)", {}),
     "EER.REAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Real, broad basket", {}),
     "EER.NOMINAL_BROAD": (D_FX, "Effective exchange rate (BIS)", "Nominal, broad basket", {}),
+    "EER.REAL_NARROW": (D_FX, "Effective exchange rate (BIS)", "Real, narrow basket", {}),
     "FIN.RPP_REAL": (D_MACRO, "Property prices (BIS)", "Residential, real", {}),
     "LR.RGDPPC": (D_MACRO, "Long-run history (JST, 1870+)", "Real GDP per capita", {}),
     "LR.CPI": (D_MACRO, "Long-run history (JST, 1870+)", "Consumer price index", {}),

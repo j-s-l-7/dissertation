@@ -128,7 +128,9 @@ BIS_BULK = {"FIN.RPP_REAL": ("WS_SPP", "Q.{}.R.628", "Residential property price
             "FIN.CREDIT_GDP": ("WS_CREDIT_GAP", "Q.{}.P.A.A", "Credit to private non-financial sector, % of GDP (BIS gap basis)", "pct of GDP", "fin_cycle", "macro_indicator"),
             "FIN.DSR": ("WS_DSR", "Q.{}.P", "Debt service ratio, private non-financial sector", "pct of income", "fin_cycle", "macro_indicator"),
             "EER.REAL_BROAD": ("WS_EER", "M.R.B.{}", "Real effective exchange rate, broad basket (BIS, 2020 = 100)", "index", "fx_eer", "eer_index"),
-            "EER.NOMINAL_BROAD": ("WS_EER", "M.N.B.{}", "Nominal effective exchange rate, broad basket (BIS, 2020 = 100)", "index", "fx_eer", "eer_index")}
+            "EER.NOMINAL_BROAD": ("WS_EER", "M.N.B.{}", "Nominal effective exchange rate, broad basket (BIS, 2020 = 100)", "index", "fx_eer", "eer_index"),
+            # narrow basket: 27 economies from 1964, so the currency rule has a 10-year mean before the broad basket starts (1994)
+            "EER.REAL_NARROW": ("WS_EER", "M.R.N.{}", "Real effective exchange rate, narrow basket (BIS, 2020 = 100; from 1964)", "index", "fx_eer", "eer_index")}
 UNCERTAINTY = {"POL.WUI_Q": ("wui_q", "{}", "World Uncertainty Index (EIU country reports), quarterly", "index", "uncertainty_q"),
                "POL.WUI_M": ("wui_m", "{}", "World Uncertainty Index (EIU country reports), monthly", "index", "uncertainty_m"),
                "POL.GPR": ("gpr", "GPRC_{}", "Geopolitical Risk index, country (share of news articles)", "pct of articles", "uncertainty_m")}
