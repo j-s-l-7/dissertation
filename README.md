@@ -10,22 +10,30 @@ resident Indian can reach through GIFT City (GIFT IFSC). It has three parts:
 
 Everything stays on this machine. Nothing is published, and Yahoo data is personal-use only.
 
+What is collected, what is still missing and in what order is tracked in `docs/DATASET_PLAN.md`. The viewer's
+**Completion** tab gives live counts per country (series, companies and filings: stored, running, unavailable),
+and **Data quality** lists every known issue (`config/known_issues.toml`), including each source skipped
+because it blocks scripts.
+
 ## Run
 
 ```bash
 cd dissertation
-../venv/bin/python -m country_data run-all --parallel 18   # all scrapers at once (about 1-2 min)
-../venv/bin/python -m country_data text wikipedia          # Wikipedia text, serial (about 20 min)
+nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown   # usual way: keeps API and viewer up, runs the refreshes
+../venv/bin/python -m country_data run-all --parallel 18 --no-wikipedia   # all country scrapers at once (about 1-2 min)
 ../venv/bin/python -m country_data serve                   # API on http://127.0.0.1:8000/api
 cd frontend && npm run dev                                 # viewer on http://localhost:3000
 ```
+
+Wikipedia and Wikidata jobs are left out of every refresh (primary sources only), and the text collected
+earlier was moved to `data/excluded/`.
 
 Other commands:
 
 ```bash
 ../venv/bin/python -m country_data rank                    # country priority list
 ../venv/bin/python -m country_data fetch --stage 1         # one stage; or --layer fx_official; --country USA GBR
-../venv/bin/python -m country_data text wikipedia          # politics/geography text (serial: Wikipedia returns 429 to parallel clients)
+../venv/bin/python -m country_data text wikipedia          # politics/geography text: excluded from the dataset, kept for reference
 ../venv/bin/python -m country_data status                  # what is stored
 ../venv/bin/python -m country_data equity universe         # company list per market (Yahoo screener)
 ../venv/bin/python -m country_data equity prices           # full daily price history per company (hours; resumable)
@@ -34,6 +42,9 @@ Other commands:
 ../venv/bin/python -m country_data equity delisted         # delisted companies from exchange files (China, Taiwan, Brazil)
 ../venv/bin/python -m country_data equity build            # company stats, monthly panels, market x sector, coverage
 ../venv/bin/python -m country_data exchange sec --workers 6   # US filers, delistings, XBRL facts, annual table (~10 min)
+../venv/bin/python -m country_data universe probe|build|economies      # top-50 markets: Yahoo candidates, catalogue rows, economy list
+../venv/bin/python -m country_data india-history download|build|splice # India: NSE daily files 1994-2010
+../venv/bin/python -m country_data eod download|build <market>         # exchange end-of-day prices: moex pse tsetmc bvl ngx (nasdaq: US check)
 ../venv/bin/python -m unittest discover -s tests -t .      # offline tests
 ```
 
@@ -41,23 +52,51 @@ Re-running is safe. New values overwrite stored ones on the same date, and each 
 many past values the source revised. Each series has its own metadata file, so parallel scrapers never
 overwrite each other. After a run, `POST /api/reload` (or restarting `serve`) picks up new series.
 
-## Scheduled refresh (macOS launchd)
+## Supervisor and scheduled refresh
 
-`scripts/refresh.sh daily` runs all scrapers, and `scripts/refresh.sh weekly` runs the Wikipedia text.
-The plists in `scripts/launchd/` schedule them for 07:00 IST every day (after the US close) and Sunday
-08:00. launchd runs a missed slot when the Mac wakes; cron would skip it. Output goes to
-`data/logs/scheduled-<mode>.log`.
+`scripts/supervise.sh` keeps the store working while the laptop is on. Every minute it checks the API
+(`/api/health`; an HTTP error counts as down) and the viewer, and restarts whichever stopped answering. It also
+runs two refresh blocks, one after the other in the same loop, so there is never more than one Yahoo client:
+
+- **Daily from 06:00:** BIS and IMF bulk files, catalogue rows (`universe build`, which rewrites
+  `config/series_universe.toml`), the country series (`run-all --parallel 18 --no-wikipedia`), scorecard,
+  atlas, API reload. Log: `data/logs/scheduled-daily.log`.
+- **Sundays from 07:00:** company prices (Yahoo, one client), India from the latest Scraper lake snapshot plus
+  the NSE 1994-2010 splice, company stats and characteristics, US compounders, TWSE margin days, country pairs,
+  new 13F quarters, atlas. Log: `data/logs/scheduled-weekly.log`.
 
 ```bash
-cp scripts/launchd/*.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dissertation.country-data.daily.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dissertation.country-data.weekly.plist
-launchctl kickstart gui/$(id -u)/com.dissertation.country-data.daily      # run once now to test
-# remove: launchctl bootout gui/$(id -u)/com.dissertation.country-data.daily (and .weekly)
+nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown   # start (survives closing the terminal)
+pkill -f scripts/supervise.sh                                       # stop
 ```
 
-macOS protects `~/Desktop`. If the log shows "Operation not permitted", either give `/bin/zsh` Full Disk
-Access (System Settings → Privacy & Security) or move the project out of Desktop.
+Each block records its day in `data/logs/supervisor.state` (`daily=YYYY-MM-DD`, `weekly=YYYY-MM-DD`). A block
+that is due runs as soon as the supervisor starts, so when restarting after 06:00 on a day whose refresh should
+not run again, append that day's `daily=` line first. The supervisor's own log is `data/logs/supervisor.log`.
+
+**Power.** Keep the laptop on mains power, ideally with the Mac's own adapter: a 25 W USB-C charger cannot keep
+up under heavy load. On battery with the lid closed the Mac goes into clamshell sleep, which `caffeinate -i`
+cannot prevent, and a flat battery stops every job. The long downloads (6-K, ESEF, Taiwan, Hong Kong, BaoStock)
+are not supervised. The commands to relaunch them after a shutdown are in `docs/DATASET_PLAN.md` (section 5,
+Restarts); they all resume where they stopped.
+
+launchd is not used: macOS protects `~/Desktop`, and launchd jobs would need Full Disk Access for `/bin/zsh`
+and Python. The plists in `scripts/launchd/` are kept for that case; the copies installed in
+`~/Library/LaunchAgents` still point to the folder's old location and do nothing.
+
+## Operating rules
+
+The full list is in `docs/DATASET_PLAN.md` (section 5). In short:
+
+- **Sources:** primary sources only (no Wikipedia). A vendor-compiled source needs the user's approval
+  (BaoStock financials, approved 2026-12-10).
+- **Blocks:** never work around a bot check, a 403 or a terms page. Record the source as skipped in
+  `config/known_issues.toml` instead.
+- **Rates:** SEC at most 9.5 requests a second in total and one SEC job at a time; one Yahoo client; one
+  client per host.
+- **Writes:** the bulk downloaders write to a temporary file and rename it when complete, so an interrupted job
+  leaves no truncated file.
+- **Packages:** no pip installs without the user's approval.
 
 ## Stages (fetch order)
 
@@ -71,7 +110,7 @@ Access (System Settings → Privacy & Security) or move the project out of Deskt
 | 6 | Governance (WGI); policy uncertainty (EPU); leader timelines; politics text as of each date | World Bank, EPU, Wikidata, Wikipedia |
 | 7 | Geography indicators; capital and distance to New Delhi; geography text | World Bank, Wikidata, Wikipedia |
 | 8 | Economy and demographics: population, age structure, GDP per capita, inflation, CA; government debt and balances (central from 1950, long-run public debt from 1800) | World Bank, IMF |
-| 9 | Company data: 37,644 listed equities in 25 markets (31,813 primary common stocks); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; rules in `classify.py` |
+| 9 | Company data: about 53,000 securities in 48 markets on 10 Dec 2026, 4,395 of them delisted (live counts in the Completion tab); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; exchange files (B3, TWSE, BaoStock, NSE, MOEX, PSE, TSETMC, BVL, NGX); the Scraper lake for India; rules in `classify.py` |
 
 ## Ranking
 
@@ -98,6 +137,8 @@ data/curated/equity/prices/<ISO3>/<symbol>.parquet    symbol, date, OHLC, adj_cl
 data/curated/equity/actions/<ISO3>/<symbol>.parquet   dividends and splits
 data/curated/equity/sectors.parquet       sector and industry (Yahoo screener)
 data/curated/equity/classification.parquet  security type, listing type (+ rule), sector, industry, size
+data/curated/equity/exchange/<ISO3>/      exchange-sourced listings, prices and filing figures (CHN/financials/<table>/<year>Q<q>.parquet, EUR/esef_annual.parquet)
+data/raw/<source>/                        raw downloads (sec_foreign, esef, twse_xbrl, hkex, bis, imf, ...)
 ```
 
 Dates are reference-period ends. A monthly value is dated on the last day of its month, and an annual
@@ -131,6 +172,10 @@ How listing type is decided:
 - Three foreign boards are marked secondary by rule: LSE `0XXX.L` lines, Brazilian BDRs and the Mexican SIC.
 
 These are heuristics. ISIN country prefixes from official exchange lists would settle domicile properly.
+
+The 17 markets added to the universe on 8 Dec 2026 (6,744 companies) have no classification yet, so they are
+missing from the characteristics and the model panel until `equity classify` is re-run. That waits for the
+user's decision, because it changes the panel the model pre-registration was built on.
 
 ## Viewer
 
@@ -197,6 +242,31 @@ euro 14%.
 Only FX known on or before each date is used, within 40 days, so monthly segments still apply. Dates before
 a currency's FX history drop out. Rates, yields and indicators are never converted.
 
+## Filings
+
+Company reports, by source. "In progress" means downloading on 10 Dec 2026; the Completion tab shows where each
+job stands.
+
+| Source | Markets | What | Command | Status |
+|---|---|---|---|---|
+| SEC companyfacts and FSDS | US and foreign SEC filers | XBRL financial facts (17.8M) from 10-K, 10-Q, 20-F and 40-F filings | `exchange sec --workers 6`, `fsds` | stored |
+| SEC 8-K | USA | earnings-release dates and texts | `exchange sec-8k`, `exchange earnings-docs` | stored |
+| SEC 6-K | foreign private issuers (CAN, GBR, CHN, BRA, ISR, JPN and others) | interim reports and press releases, text | `exchange foreign-docs --worker N --workers 6 --rate 9.5` (`scripts/sec_rebalance.sh`) | in progress |
+| SEC 13F | US-listed securities | institutional holdings, point in time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
+| ESEF (filings.xbrl.org) | EU, EEA and UK: 27 countries, not Ukraine | annual IFRS reports (xBRL-JSON); headline figures linked to symbols by LEI and name | `bulk esef`, then `esef` | 12 countries stored and parsed (FY2020-25); 3,291 filings from 15 more in progress |
+| Scraper lake | IND | fundamentals from FY2015 with availability dates; call transcripts, presentations and annual reports (indexed by `india_docs.py`) | `india` | stored |
+| MOPS (TWSE) | TWN | one zip a quarter of every company's inline-XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl` | in progress; no reader yet |
+| BaoStock (vendor-compiled, approved 2026-12-10) | CHN | quarterly profit, balance sheet, cash flow, operation, growth and DuPont tables from 2007, with publication dates | `exchange baostock-fin --workers 4` | in progress (about a day a table) |
+| HKEXnews | HKG | results announcements (final, then interim) as PDFs, newest first; stops at 25 GB free disk | `bulk hkex` | in progress; figures not extracted |
+
+- **Need a key from the user:** Japan (EDINET), Korea (OpenDART; KRX also answers scripts with a 403), the UK
+  before ESEF (Companies House).
+- **Skipped because the site blocks scripts or its terms forbid them:** Malaysia, Indonesia and South Africa
+  (Cloudflare), Thailand (Incapsula), Australia (documents behind a terms page), Brazil (CVM returns 403), Canada
+  (SEDAR+ terms) and Pakistan (PSX). See `config/known_issues.toml` and the plan's SKIP rows.
+- **No filings on filings.xbrl.org:** Germany, Ireland and Switzerland.
+- Firms from any of these markets that file with the SEC are covered through the SEC rows.
+
 ## Licences and caveats
 
 - **Yahoo** (indices, ETFs, futures, FX): personal research use only.
@@ -232,7 +302,8 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
     - On ex-rights days the adjusted returns match Yahoo on 91% (China, 211 days) and 88.5% (Taiwan, 15,568
       days) of days, against 23% and 2.8% for raw closes.
     - The delisting return itself (takeover cash, bankruptcy loss) is not in the data.
-    - US exits (SEC Forms 25/15) are dates only; other markets still miss their delisted firms.
+    - US exits (SEC Forms 25/15) are dates only. Delisted firms are merged for IND, CHN, TWN, BRA, NGA, RUS, IRN
+      and PER (4,395 on 10 Dec 2026); other markets still miss theirs.
   - For China and Taiwan, Markets shows "All sectors (incl. delisted)" next to "All sectors (listed today)",
     so the survivorship gap is visible.
   - Markets' median is each month's cross-company median, compounded: not the median company's return over
@@ -250,7 +321,8 @@ a currency's FX history drop out. Rates, yields and indicators are never convert
   - Price histories are flagged, not edited, when they have a >50% daily move that reverts within 5 days (bad
     tick or unadjusted split), mostly zero volume, or stale prices. Flagged companies stay in the stats but are
     left out of the Markets aggregates.
-  - India is not loaded yet; it comes from the Scraper lake.
+  - India comes from the Scraper lake (NSE, 2010 onward) spliced with NSE's own daily files for 1994-2010
+    (`india-history`), 1,927 delisted companies included.
 - **Gaps:**
   - No free policy rate or yields for Taiwan or Singapore.
   - Central government debt (IMF GDD): none for NLD, CHN or ARE (use `GGDEBT`); VNM ends 2021.

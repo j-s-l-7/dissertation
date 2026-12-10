@@ -241,3 +241,33 @@ mechanism = "NGA.IDX.CBN_ASI comes from the Central Bank of Nigeria's Annual Sta
 effect = "Two false pairs of opposite monthly returns (1987-10/11 and 1999-06/07) and two months with a zero return followed by a two-month move. Values are stored as published."
 status = "open"
 fix = "None at source. Screen or drop 1987-10, 1999-05, 1999-06 and 2020-01 before using monthly returns; the 2014-2025 returns agree with a traded-value-weighted NGX index at 0.82."
+
+[[issue]]
+id = "src-blocked-krx"
+market = "KOR"
+period = "all"
+found = "2026-12-10"
+mechanism = "KRX's data system (data.krx.co.kr, the source pykrx reads) answers scripted requests with HTTP 403 and an error page (one probe, 2026-12-10). The user had approved pykrx the same day."
+effect = "No KRX stock-level second source, share counts or daily PER/PBR/dividend fundamentals for Korea; Korean prices stay single-source (Yahoo)."
+status = "open"
+fix = "Not worked around (no cookies, browser headers or pykrx's Naver-backed functions: Naver is not a primary source). Needs a KRX Open API key; Korean financials need an OpenDART key."
+
+[[issue]]
+id = "src-blocked-sea-zaf"
+market = "MYS; IDN; THA; ZAF"
+period = "all"
+found = "2026-12-10"
+mechanism = "One probe each, 2026-12-10: Bursa Malaysia's announcement API returns a Cloudflare challenge (HTTP 403, cf-mitigated: challenge); IDX (idx.co.id) a Cloudflare block page (403); the SET (set.or.th) an Incapsula page (403); the JSE (jse.co.za) a Cloudflare block page (403)."
+effect = "No company filings for Malaysia, Indonesia, Thailand or South Africa beyond firms that also file with the SEC (6-K/20-F)."
+status = "open"
+fix = "Skipped: bot checks are never worked around. Would need a licensed feed or an exchange data agreement."
+
+[[issue]]
+id = "src-asx-documents"
+market = "AUS"
+period = "all"
+found = "2026-12-10"
+mechanism = "The ASX announcements list is open (asx.api.markitdigital.com returns JSON without a document link), but the public document link (displayAnnouncement.do) returns a terms-acceptance HTML page, not the PDF; the site sits behind Incapsula."
+effect = "No ASX announcement documents; Australian fundamentals only for firms that file with the SEC."
+status = "open"
+fix = "Skipped: a terms page is access control, so it is not clicked through by script, and the site's embedded API token is not used."

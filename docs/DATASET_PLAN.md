@@ -102,15 +102,16 @@ Local file; commits stay local.
 |---|---|---|---|---|---|
 | 1 | USA and foreign filers | SEC companyfacts / FSDS | XBRL | stored | CORE, done |
 | 2 | IND | Screener lake, FY2015 onward (`yf-*` rows excluded) | yes | stored | CORE, done |
-| 3 | EU, EEA and UK | ESEF. Parse FY2023–25 (on disk). Download about 3,600 remaining non-Ukrainian filings. Complete the GLEIF ISIN–LEI map: 840 of 2,341 entities are linked now. | xBRL-JSON | ≤11 GB | CORE |
-| 4 | TWN | MOPS/TWSE XBRL (keyless; probe the size) | XBRL | 1–3 GB | CORE |
+| 3 | EU, EEA and UK | ESEF. FY2020–25 parsed 10 Dec (3,042 entities). Downloading the 3,291 remaining non-Ukrainian filings (27 countries; POL, GRC, ROU, LUX first; 289 more have no xBRL-JSON: unavailable at source), parsed again when done. Linking: the stored file has 1,135 of 3,042; a dry run with the 17 unclassified markets counted as candidates (code fixed 10 Dec) links 1,753 of 2,997 universe-country entities (58%), written by tonight's re-parse. GLEIF ISIN–LEI map still to do. | xBRL-JSON | ≤11 GB | CORE, running |
+| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3 (keyless; probe 10 Dec: 200, plain zip). Each holds every company's report as inline XBRL (.html): 2,000–2,700 a quarter, 80–110 MB. Reader still to write (bs4, installed). | iXBRL | ~5 GB | CORE, running |
 | 5 | KOR | OpenDART | structured | 1–2 GB | CORE, needs a key |
-| 6 | CHN | BaoStock financials (installed), CNINFO for spot checks | vendor-compiled | <0.5 GB | CORE, needs the user's OK |
+| 6 | CHN | BaoStock financials: profit, balance, cash flow, operation, growth, DuPont tables, 2007Q1–2026Q3, by quarter newest first, with pubDate (approved 10 Dec). About 260,000 calls a table at ~3/s over 4 sessions: about a day a table. | vendor-compiled | <0.5 GB | CORE, running |
 | 7 | JPN | EDINET annual reports (CSV variant) | XBRL/CSV | 10–20 GB | CORE, needs a key |
 | 8 | IND FY2012–14 | Annual-report PDFs already on disk (1,235 / 1,668 / 1,643) | PDF → table | 0 (2–3 days of CPU) | EXTEND |
 | 9 | GBR before ESEF | Companies House iXBRL | iXBRL | per probe | EXTEND, needs a key |
 | 10 | 6-K remainder (running) | SEC | text | ~27 GB | EXTEND (continues; data volume is not a constraint) |
-| 11 | HKG, AUS, ZAF, MYS, THA, IDN | Exchange announcements | PDF only | heavy | EXTEND, last |
+| 11 | HKG | HKEXnews results announcements (final, then interim) for the HKG universe, newest first; about a seventh of an annual report's size (Mar 2024: 1,779 final-results PDFs, 1.6 GB). Stops at 25 GB free disk. Figures still to extract. | PDF only | up to ~45 GB | EXTEND, running |
+| — | AUS, ZAF, MYS, THA, IDN; KOR via KRX | Probed 10 Dec: Bursa, IDX and JSE behind Cloudflare, SET behind Incapsula, ASX documents behind a terms page, KRX 403 (known issues src-*) | — | — | SKIP |
 | — | BRA (CVM 403), CAN (SEDAR+ terms) | Blocked; SEC 20-F/40-F covers cross-listed firms | — | — | SKIP |
 
 **Track C: macro-investing database**
@@ -197,6 +198,11 @@ The dates slip by the time lost to:
 **Restarts**
 - After a shutdown, follow the restart recipe in memory (laptop-project-map).
 - Also relaunch the 13F waiter and the Nasdaq chain.
+- Filings jobs started 10 Dec, all resumable (stored files and quarters are skipped); from `dissertation/`, each as `nohup … & disown`:
+  - `../venv/bin/python -m country_data bulk esef >> data/logs/bulk-esef.log 2>&1`, then `-m country_data esef` (parse);
+  - `-m country_data bulk twse_xbrl >> data/logs/bulk-twse-xbrl.log 2>&1`;
+  - `-m country_data bulk hkex >> data/logs/bulk-hkex.log 2>&1` (after Taiwan: one large download at a time);
+  - `-m country_data exchange baostock-fin --workers 4 >> data/logs/baostock-fin.log 2>&1` (resumes within a quarter from its part files).
 
 **Sweeps**
 - Worker loops restart only on a non-zero exit, so failed filings are never retried.
@@ -239,7 +245,7 @@ The dates slip by the time lost to:
 
 ## 7. Decisions waiting on the user
 1. Keys: OpenDART (KOR), EDINET (JPN), Companies House (GBR before ESEF).
-2. May BaoStock financials (vendor-compiled, installed) and pykrx (installed) be used?
+2. ~~May BaoStock financials and pykrx be used?~~ Approved 10 Dec. BaoStock financials running; KRX refuses scripts (403), so pykrx is unusable: Korea needs an OpenDART key (financials) and a KRX Open API key (prices).
 3. Is the Database of Political Institutions acceptable for leader and party history?
 4. FRED/ALFRED under FRED's terms, or the Philadelphia Fed and OECD vintages only?
 5. The WEO historical forecasts file: download it by hand in a browser (scripts get 404)?
