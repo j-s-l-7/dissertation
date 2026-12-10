@@ -37,8 +37,13 @@ CONCEPTS = {  # metric -> ifrs-full concepts in order of preference
     "eps_basic": ["BasicEarningsPerShare"],
 }
 DURATION = {"revenue", "net_income", "operating_cash_flow", "eps_basic"}
+# the countries taken from filings.xbrl.org, in download order (POL, GRC, ROU and LUX have a price universe or SEC
+# filers, so they come before the rest). Ukraine is left out: no price universe, and a third of the index.
 ISO2_TO_3 = {"GB": "GBR", "FR": "FRA", "NL": "NLD", "IT": "ITA", "SE": "SWE", "DE": "DEU", "IE": "IRL", "CH": "CHE",
-             "FI": "FIN", "DK": "DNK", "NO": "NOR", "ES": "ESP", "BE": "BEL", "AT": "AUT", "PT": "PRT"}
+             "FI": "FIN", "DK": "DNK", "NO": "NOR", "ES": "ESP", "BE": "BEL", "AT": "AUT", "PT": "PRT",
+             "PL": "POL", "GR": "GRC", "RO": "ROU", "LU": "LUX",
+             "HR": "HRV", "MT": "MLT", "HU": "HUN", "LT": "LTU", "SI": "SVN", "IS": "ISL", "SK": "SVK", "EE": "EST",
+             "LV": "LVA", "CY": "CYP", "CZ": "CZE"}
 LEGAL = re.compile(r"\b(plc|p\.l\.c\.|s\.?a\.?|s\.?e\.?|n\.?v\.?|ab|\(publ\)|publ|s\.?p\.?a\.?|ltd|limited|group|holdings?|"
                    r"ag|asa|a/s|oyj|corporation|corp|company|co|inc|the|sca|se\b|spa|nv|bv)\b\.?", re.I)
 
@@ -163,8 +168,10 @@ def run(root: Path, log=print) -> dict:
                                                               legal_name=lambda x: x["lei"].map(names))
     u = pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol", "iso3", "name"])
     cls = pd.read_parquet(equity_dir(root) / "classification.parquet", columns=["symbol", "listing_type"])
-    u = u.merge(cls, on="symbol")
-    u = u[u["listing_type"] == "primary"]
+    # markets added to the universe after the last `equity classify` run have no listing type yet: treat their
+    # listings as candidates (the match stays within the filer's own country, where an issuer's listing is primary)
+    u = u.merge(cls, on="symbol", how="left")
+    u = u[u["listing_type"].fillna("primary") == "primary"]
     lk = link(nm.dropna(subset=["iso3", "legal_name"]), u)
     nm = nm.merge(lk, on="lei", how="left")
     out = equity_dir(root) / "exchange" / "EUR"

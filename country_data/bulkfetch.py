@@ -199,7 +199,13 @@ def bis_refresh(root: Path, log=print) -> int:
                 continue
             new = path.with_suffix(".new")
             new.unlink(missing_ok=True)
+            part = new.with_suffix(".new.part")
+            if part.exists() and (part.stat().st_mtime < modified or not modified):
+                part.unlink()  # left by a run that gave up before the BIS published this copy: do not resume into it
             download_resume(url, new, h, attempts=6, log=log)
+            if size and new.stat().st_size != size:
+                new.unlink()
+                raise RuntimeError(f"size {new.name} differs from the BIS's {size:,} bytes; not used")
             new.replace(path)
             n += 1
             log(f"  {c}: refreshed ({size / 1e6:.1f} MB)")
@@ -314,9 +320,11 @@ def sec_13f(root: Path, log=print) -> int:
     return n
 
 
-def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", "AT", "BE", "ES", "FI", "DK", "NO", "PT"),
-         log=print) -> int:
-    """filings.xbrl.org: the filing index (all pages), then the xBRL-JSON of every filing from our markets."""
+def esef(root: Path, countries=None, log=print) -> int:
+    """filings.xbrl.org: the filing index (all pages), then the xBRL-JSON of every filing from the countries in
+    esef.ISO2_TO_3 (every country in the index but Ukraine), in that order."""
+    from .esef import ISO2_TO_3
+    countries = tuple(countries or ISO2_TO_3)
     d = raw(root, "esef")
     meta, url, pages = [], "https://filings.xbrl.org/api/filings?page%5Bsize%5D=200", 0
     while url:
@@ -355,15 +363,41 @@ def esef(root: Path, countries=("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", 
         idx.to_parquet(old, index=False)
     log(f"ESEF index: {len(idx):,} filings, by country {idx['country'].value_counts().head(20).to_dict() if len(idx) else {}}")
     todo = idx[idx["country"].isin(countries) & idx["json_url"].notna()] if len(idx) else idx
-    ok = 0
+    if len(todo):
+        todo = todo.assign(_o=todo["country"].map({c: i for i, c in enumerate(countries)})).sort_values("_o", kind="stable")
+    ok, h = 0, {"User-Agent": "country-data-research-pipeline/0.1"}
     for r in todo.itertuples():
         path = d / "json" / str(r.country) / f"{r.id}.json"
+        if path.exists() and path.stat().st_size > 0:
+            ok += 1
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        existed = path.exists()
-        ok += _get(requests.compat.urljoin("https://filings.xbrl.org/", r.json_url), path,
-                   {"User-Agent": "country-data-research-pipeline/0.1"}, log, quiet_missing=True)
-        if not existed:
-            time.sleep(2.0)  # filings.xbrl.org rate-limits (429 seen 2026-12-03)
+        url = requests.compat.urljoin("https://filings.xbrl.org/", r.json_url)
+        for attempt in range(2):
+            try:
+                resp = requests.get(url, headers=h, timeout=120)
+            except requests.RequestException as e:
+                log(f"  {path.name}: {type(e).__name__}")
+                break
+            if resp.status_code == 429 and attempt == 0:  # rate limited: wait as long as the server asks, retry once
+                ra = resp.headers.get("Retry-After", "")
+                wait = int(ra) if ra.isdigit() else 900
+                log(f"  {path.name}: 429 Too Many Requests, waiting {wait}s")
+                time.sleep(min(wait, 3600))
+                continue
+            if resp.status_code in (403, 429):  # refused, or still limited after waiting: stop, never work around it
+                log(f"  {path.name}: HTTP {resp.status_code}; stopping the ESEF download")
+                log(f"ESEF: {ok:,}/{len(todo):,} xBRL-JSON files (stopped)")
+                return ok
+            if resp.status_code == 200 and resp.content.lstrip()[:1] == b"{":
+                tmp = path.with_suffix(".json.part")  # write whole or not at all: a stored file is never fetched again
+                tmp.write_bytes(resp.content)
+                tmp.replace(path)
+                ok += 1
+            elif resp.status_code != 404:
+                log(f"  {path.name}: " + ("not JSON" if resp.status_code == 200 else f"HTTP {resp.status_code}"))
+            break
+        time.sleep(2.0)  # filings.xbrl.org rate-limits (429 seen 2026-12-03)
     log(f"ESEF: {ok:,}/{len(todo):,} xBRL-JSON files")
     return ok
 
@@ -407,6 +441,166 @@ def twse_margin(root: Path, start: date = date(2001, 1, 2), log=print) -> int:
                 n += 1
         day += timedelta(days=1)
     log(f"TWSE margin: {n} days")
+    return n
+
+
+HKEX = "https://www1.hkexnews.hk"
+HKEX_KINDS = {"final": "13300", "interim": "13400"}  # HKEXnews tier-2 codes: Final Results, Interim Results
+
+
+def _hkex_month(d: Path, kind: str, m, log) -> list[dict]:
+    """One month of an HKEXnews results category (metadata only), cached; the last two months are asked again."""
+    import json
+    import pandas as pd
+    cache = d / "index" / f"{kind}-{m}.json"
+    if cache.exists() and m < pd.Period(date.today(), "M") - 1:
+        return json.loads(cache.read_text())
+    url = (f"{HKEX}/search/titleSearchServlet.do?sortDir=0&sortByOptions=DateTime&category=0&market=SEHK&stockId=-1"
+           f"&documentType=-1&fromDate={m.start_time:%Y%m%d}&toDate={m.end_time:%Y%m%d}&title=&searchType=1"
+           f"&t1code=10000&t2Gcode=3&t2code={HKEX_KINDS[kind]}&rowRange=5000&lang=E")
+    for attempt in range(3):  # timeouts, SSL and connection errors: wait and ask again
+        try:
+            r = requests.get(url, headers=UA, timeout=120)
+            break
+        except requests.RequestException as e:
+            log(f"  HKEX index {kind} {m}: {type(e).__name__} (attempt {attempt + 1})")
+            if attempt == 2:
+                raise
+            time.sleep(60)
+    r.raise_for_status()  # any HTTP error, or a reply that is not JSON, stops the job (caller)
+    j = r.json()
+    rows = json.loads(j["result"]) if isinstance(j.get("result"), str) else (j.get("result") or [])
+    if j.get("hasNextRow"):
+        log(f"  HKEX {kind} {m}: more than 5,000 rows; only the first 5,000 kept")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(rows))
+    time.sleep(2.0)
+    return rows
+
+
+def hkex(root: Path, first: int = 2007, floor_gb: float = 25.0, log=print) -> int:
+    """Hong Kong: HKEXnews results announcements (final results, then interim results) of the companies in the
+    HKG price universe, newest first. Announcements carry the primary statements at about a seventh of an annual
+    report's size. These are PDF documents, not numbers: extracting figures is a separate step. Stops on a 403,
+    a second 429 or a reply that is not a PDF, and when free disk falls to `floor_gb`."""
+    import shutil
+    import pandas as pd
+    from .equity import equity_dir
+    d = raw(root, "hkex")
+    u = pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol", "iso3"])
+    codes = {f"{int(s.split('.')[0]):05d}" for s in u.loc[u["iso3"] == "HKG", "symbol"] if s.split(".")[0].isdigit()}
+    months = pd.period_range(f"{first}-01", pd.Timestamp(date.today()).strftime("%Y-%m"), freq="M")[::-1]
+    rows = []
+    for kind in HKEX_KINDS:
+        for m in months:
+            try:
+                rows += [{**r, "kind": kind} for r in _hkex_month(d, kind, m, log)]
+            except (requests.RequestException, ValueError, KeyError) as e:
+                log(f"  HKEX index {kind} {m}: {type(e).__name__}; stopping (rerun to resume)")
+                return 0
+    idx = pd.DataFrame(rows)
+    idx["code"] = idx["STOCK_CODE"].astype(str).str.split("<br/>").str[0].str.strip()
+    idx = idx[idx["code"].isin(codes) & (idx["FILE_TYPE"] == "PDF") & idx["FILE_LINK"].notna()]
+    idx["when"] = pd.to_datetime(idx["DATE_TIME"], format="%d/%m/%Y %H:%M", errors="coerce")
+    idx = idx.drop_duplicates("FILE_LINK").sort_values(["kind", "when"], ascending=[True, False])  # final first
+    idx.drop(columns=["when"]).to_parquet(d / "index.parquet", index=False)
+    log(f"HKEX index: {len(idx):,} results announcements for {idx['code'].nunique():,} of {len(codes):,} universe "
+        f"companies ({idx['kind'].value_counts().to_dict()})")
+    ok = got = 0
+    for r in idx.itertuples():
+        path = d / r.kind / r.FILE_LINK.split("/")[-3] / r.FILE_LINK.split("/")[-1]
+        if path.exists():
+            ok += 1
+            continue
+        if shutil.disk_usage(d).free < floor_gb * 1e9:
+            log(f"HKEX: free disk below {floor_gb:.0f} GB; stopping ({ok:,}/{len(idx):,} stored)")
+            return ok
+        for attempt in range(2):
+            try:
+                resp = requests.get(HKEX + r.FILE_LINK, headers=UA, timeout=(30, 300))
+            except requests.RequestException as e:
+                log(f"  {path.name}: {type(e).__name__}")
+                break
+            if resp.status_code == 429 and attempt == 0:
+                ra = resp.headers.get("Retry-After", "")
+                wait = int(ra) if ra.isdigit() else 900
+                log(f"  {path.name}: 429 Too Many Requests, waiting {wait}s")
+                time.sleep(min(wait, 3600))
+                continue
+            if resp.status_code in (403, 429) or (resp.status_code == 200 and not resp.content.startswith(b"%PDF")):
+                log(f"  {path.name}: HTTP {resp.status_code} {resp.content[:200]!r}; stopping the HKEX download")
+                log(f"HKEX: {ok:,}/{len(idx):,} stored (stopped)")
+                return ok
+            if resp.status_code == 200:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".pdf.part")
+                tmp.write_bytes(resp.content)
+                tmp.replace(path)
+                ok, got = ok + 1, got + 1
+                if got % 200 == 0:
+                    log(f"  HKEX: {ok:,}/{len(idx):,} stored; last {r.kind} {r.DATE_TIME}")
+            elif resp.status_code != 404:
+                log(f"  {path.name}: HTTP {resp.status_code}")
+            break
+        time.sleep(2.0)
+    log(f"HKEX: {ok:,}/{len(idx):,} results announcements stored")
+    return ok
+
+
+def twse_xbrl(root: Path, first: int = 2013, log=print) -> int:
+    """Taiwan: MOPS bulk financial reports, one zip a quarter holding every listed and OTC company's report as inline
+    XBRL (.html), newest published quarter first, back to 2013Q1 (IFRS adoption). The server answers a range request
+    with the whole file and sends no size, so each zip is streamed to .part and kept only if it opens as a zip. Any
+    other reply stops the job (a security page or an unpublished quarter): read it before going further."""
+    import zipfile
+    d, today = raw(root, "twse_xbrl"), date.today()
+    due = {1: (5, 15), 2: (8, 14), 3: (11, 14), 4: (3, 31)}  # filing deadlines; Q4 is due the next year
+    quarters = [(y, q) for y in range(today.year, first - 1, -1) for q in (4, 3, 2, 1)
+                if date(y + (q == 4), *due[q]) + timedelta(days=7) <= today]
+    n = 0
+    for y, q in quarters:
+        name = f"tifrs-{y}Q{q}.zip"
+        path, part = d / name, d / f"{name}.part"
+        if path.exists():
+            n += 1
+            continue
+        url = f"https://mopsov.twse.com.tw/server-java/FileDownLoad?step=9&fileName={name}&filePath=/home/html/nas/ifrs/{y}/"
+        for attempt in range(3):  # a dropped connection or a zip cut short (no size is sent) is fetched again
+            t0, size, head, status = time.time(), 0, b"", None
+            try:
+                with requests.get(url, headers=UA, timeout=(30, 300), stream=True) as r, open(part, "wb") as f:
+                    status = r.status_code
+                    for chunk in r.iter_content(1 << 20):
+                        head = head or chunk[:300]
+                        f.write(chunk)
+                        size += len(chunk)
+            except requests.RequestException as e:
+                log(f"  {name}: {type(e).__name__} after {size / 1e6:.0f} MB (attempt {attempt + 1})")
+                time.sleep(60)
+                continue
+            if status != 200 or head[:4] != b"PK\x03\x04":
+                part.unlink(missing_ok=True)
+                log(f"  {name}: HTTP {status}, not a zip; stopping. First bytes: {head[:300]!r}")
+                log(f"TWSE XBRL: {n}/{len(quarters)} quarterly zips (stopped)")
+                return n
+            try:
+                with zipfile.ZipFile(part) as z:
+                    members = len(z.namelist())
+            except zipfile.BadZipFile:
+                members = 0
+            if members:
+                break
+            log(f"  {name}: {size / 1e6:.0f} MB but it does not open as a zip (cut short?) (attempt {attempt + 1})")
+            time.sleep(60)
+        else:
+            part.unlink(missing_ok=True)
+            log(f"TWSE XBRL: {name} failed 3 times; stopping ({n}/{len(quarters)} quarterly zips)")
+            return n
+        part.replace(path)
+        n += 1
+        log(f"  {name}: {size / 1e6:.0f} MB, {members:,} files, {time.time() - t0:.0f}s")
+        time.sleep(15)
+    log(f"TWSE XBRL: {n}/{len(quarters)} quarterly zips")
     return n
 
 
@@ -544,4 +738,4 @@ def cboe_more(root: Path, log=print) -> int:
 JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gleif, "twse_margin": twse_margin,
              "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
              "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more,
-             "imf": imf, "bis_refresh": bis_refresh})
+             "imf": imf, "bis_refresh": bis_refresh, "twse_xbrl": twse_xbrl, "hkex": hkex})

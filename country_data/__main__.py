@@ -292,7 +292,7 @@ def cmd_exchange(args) -> int:
     elif args.source == "foreign-docs":
         from . import foreign_docs
         foreign_docs.run(args.data_dir, since=args.since, limit=args.limit, log=log, worker=args.worker,
-                         workers=args.workers if "--workers" in sys.argv else 1, rate=args.rate or foreign_docs.RATE)
+                         workers=args.workers, rate=args.rate or foreign_docs.RATE)
     elif args.source == "sec-13f":
         from . import sec13f
         sec13f.build(args.data_dir, log=log, workers=1)  # one worker: INFOTABLE files are large
@@ -318,6 +318,8 @@ def cmd_exchange(args) -> int:
         insider.run(args.data_dir, log=log)
     elif args.source == "baostock":
         exchanges.baostock_run(args.data_dir, workers=args.workers, everything=args.everything, log=log)
+    elif args.source == "baostock-fin":
+        exchanges.baostock_financials(args.data_dir, workers=args.workers, log=log)
     elif args.source == "finmind-delisted":
         exchanges.finmind_delisted(args.data_dir, log=log)
     elif args.source == "twse":
@@ -493,7 +495,7 @@ def main(argv=None) -> int:
     b = sub.add_parser("bulk")
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
-    x.add_argument("source", choices=["b3", "twse", "baostock", "sec", "finmind-delisted", "sec-8k", "insider",
+    x.add_argument("source", choices=["b3", "twse", "baostock", "baostock-fin", "sec", "finmind-delisted", "sec-8k", "insider",
                                          "short", "earnings-docs", "twse-margin", "sec-13f", "sec-foreign", "foreign-docs"])
     x.add_argument("--since", help="earnings-docs: only filings on or after this date (YYYY-MM-DD)")
     x.add_argument("--limit", type=int, help="earnings-docs: stop after this many new filings")
@@ -502,9 +504,12 @@ def main(argv=None) -> int:
     x.add_argument("--worker", type=int, default=0, help="earnings-docs, foreign-docs: this worker's index (0..workers-1)")
     x.add_argument("--rate", type=float, help="foreign-docs: requests a second shared by all its workers (default 1.5)")
     x.add_argument("--everything", action="store_true", help="baostock: also stocks Yahoo already covers")
-    x.add_argument("--workers", type=int, default=3, help="baostock sessions / twse ranges / sec parse processes")
+    x.add_argument("--workers", type=int, help="baostock sessions / twse ranges / sec parse processes (default 3); "
+                                               "foreign-docs: number of workers sharing the queue (default 1)")
     x.add_argument("--years", nargs="+", type=int, help="first [last] year")
     args = p.parse_args(argv)
+    if args.cmd == "exchange" and args.workers is None:
+        args.workers = 1 if args.source == "foreign-docs" else 3
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
                 "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,

@@ -420,6 +420,131 @@ def baostock_run(root: Path, workers: int = 3, everything: bool = False, log=pri
     return listing
 
 
+# ---------------------------------------------------------------- China: BaoStock quarterly financials
+# Vendor-compiled from the companies' periodic reports (not a primary source); the user approved its use on
+# 2026-12-10. One call per stock, table and quarter (about 1.3 s from India), so the job loops by quarter, newest
+# first: if it stops early, the recent cross-sections are complete. pubDate (publication) and statDate are kept.
+
+BS_FIN = {"profit": "query_profit_data", "balance": "query_balance_data", "cash_flow": "query_cash_flow_data",
+          "operation": "query_operation_data", "growth": "query_growth_data", "dupont": "query_dupont_data"}
+BS_FIN_SOURCE = "BaoStock (vendor-compiled from periodic reports; approved by the user 2026-12-10)"
+
+
+def _bs_quiet(f):
+    """baostock prints 'login success!' and the like; keep it out of the logs."""
+    import contextlib
+    with contextlib.redirect_stdout(io.StringIO()):
+        return f()
+
+
+def _bs_fin_worker(args) -> dict:
+    """One BaoStock session: one table and quarter for its share of codes. Rows (and a placeholder for a code
+    with no data) go to a part file every 100 codes, so a restart resumes within the quarter."""
+    root, table, y, q, codes, worker = args
+    import time
+    import baostock as bs
+    out = exchange_dir(root, "CHN") / "financials" / table
+    part, log = out / f"{y}Q{q}.w{worker}.part.parquet", exchange_dir(root, "CHN") / f"fin_worker{worker}.log"
+    have = pd.read_parquet(part) if part.exists() else pd.DataFrame()
+    asked = set(have["code"]) if len(have) else set()
+    fn, rows, failed, streak, calls = getattr(bs, BS_FIN[table]), [], 0, 0, 0
+
+    def flush():
+        nonlocal have, rows
+        if rows:
+            have = pd.concat([have, pd.DataFrame(rows).astype(str)], ignore_index=True)
+            have.to_parquet(part.with_suffix(".tmp"), index=False)
+            part.with_suffix(".tmp").replace(part)
+            rows = []
+
+    _bs_quiet(bs.login)
+    for i, code in enumerate(c for c in codes if c not in asked):
+        for attempt in range(3):
+            try:
+                calls += 1
+                rs = fn(code=code, year=y, quarter=q)
+                got = [dict(zip(rs.fields, r)) for r in bs_rows(rs)]
+                rows.extend(got or [{"code": code, "_empty": "1"}])
+                streak = 0
+                break
+            except Exception as e:  # noqa: BLE001 - connection resets are common: log in again and retry
+                with open(log, "a") as fh:
+                    fh.write(f"{table} {y}Q{q} {code} attempt {attempt + 1}: {str(e)[:120]}\n")
+                time.sleep(10 * (attempt + 1))
+                try:
+                    _bs_quiet(bs.logout)
+                except Exception:  # noqa: BLE001
+                    pass
+                _bs_quiet(bs.login)
+        else:
+            failed, streak = failed + 1, streak + 1
+            if streak >= 10:  # ten codes in a row failed three times: possibly refused, so stop rather than push on
+                flush()
+                return {"failed": failed, "calls": calls, "stopped": True}
+        if (i + 1) % 100 == 0:
+            flush()
+    flush()
+    try:
+        _bs_quiet(bs.logout)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"failed": failed, "calls": calls, "stopped": False}
+
+
+def baostock_financials(root: Path, workers: int = 4, tables=None, first: int = 2007, log=print) -> int:
+    """BaoStock quarterly financial tables for every A-share listed in the quarter, from 2007Q1 (BaoStock's
+    first), newest quarter first; one file per table and quarter: financials/<table>/<year>Q<q>.parquet."""
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    from datetime import timedelta
+    listing = baostock_listing(root)
+    ipo = pd.to_datetime(listing["ipo_date"], errors="coerce")
+    out_date = pd.to_datetime(listing["out_date"], errors="coerce")  # empty for a listed stock
+    today, due = date.today(), {1: (4, 30), 2: (8, 31), 3: (10, 31), 4: (4, 30)}  # report deadlines; Q4 next year
+    quarters = [(y, q) for y in range(today.year, first - 1, -1) for q in (4, 3, 2, 1)
+                if date(y + (q == 4), *due[q]) + timedelta(days=7) <= today]
+    n = 0
+    for table in tables or BS_FIN:
+        out = exchange_dir(root, "CHN") / "financials" / table
+        out.mkdir(parents=True, exist_ok=True)
+        for y, q in quarters:
+            final = out / f"{y}Q{q}.parquet"
+            if final.exists():
+                continue
+            start, end = pd.Period(f"{y}Q{q}", "Q").start_time, pd.Period(f"{y}Q{q}", "Q").end_time
+            # listed by four months after the quarter (a new listing still publishes that quarter's report)
+            alive = (ipo <= end + pd.Timedelta(days=120)) & (out_date.isna() | (out_date >= start))
+            codes = sorted(listing.loc[alive, "code"])
+            t0 = time.time()
+            with ProcessPoolExecutor(max_workers=workers) as ex:
+                res = list(ex.map(_bs_fin_worker, [(str(root), table, y, q, codes[i::workers], i)
+                                                   for i in range(workers)]))
+            calls, failed = sum(r["calls"] for r in res), sum(r["failed"] for r in res)
+            secs = time.time() - t0
+            if any(r["stopped"] for r in res):
+                log(f"BaoStock {table} {y}Q{q}: a session kept failing (possibly refused); stopping. See fin_worker*.log")
+                return n
+            if failed:
+                log(f"BaoStock {table} {y}Q{q}: {failed} codes failed after retries; quarter left open for a rerun")
+                continue
+            parts = sorted(out.glob(f"{y}Q{q}.w*.part.parquet"))
+            df = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True)
+            if "_empty" in df:
+                df = df[df["_empty"] != "1"].drop(columns="_empty")
+            for c in df.columns.difference(["code", "pubDate", "statDate"]):
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+            df = df.assign(source=BS_FIN_SOURCE).drop_duplicates(["code", "statDate"])
+            df.to_parquet(final.with_suffix(".tmp"), index=False)
+            final.with_suffix(".tmp").replace(final)
+            for p in parts:
+                p.unlink()
+            n += 1
+            log(f"BaoStock {table} {y}Q{q}: {len(df):,} of {len(codes):,} A-shares with data; "
+                f"{calls:,} calls in {secs / 60:.0f} min ({calls / max(secs, 1):.2f}/s)")
+    log(f"BaoStock financials: {n} table-quarters written")
+    return n
+
+
 # ---------------------------------------------------------------- Taiwan: FinMind for delisted stocks
 
 FINMIND = "https://api.finmindtrade.com/api/v4/data"

@@ -30,11 +30,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from .esef import ISO2_TO_3
+
 STALE_DAYS = {"D": 10, "M": 95, "Q": 280, "Y": 800}  # as the fetch flags it (__main__.MAX_STALE_DAYS)
 # a failure that means "the source has no such series" rather than "try again"
 NO_DATA = re.compile(r"no rows|no data|nodata|not found|\b404\b|no fetcher|inputs not stored|no timezone|"
                      r"possibly delisted|invalid", re.I)
-ESEF_COUNTRIES = ("FR", "NL", "IT", "SE", "GB", "DE", "IE", "CH", "AT", "BE", "ES", "FI", "DK", "NO", "PT")
+ESEF_COUNTRIES = tuple(ISO2_TO_3)  # the countries bulk esef downloads
 DAILY_HOUR, WEEKLY_DOW, WEEKLY_HOUR = 6, 6, 7  # supervisor: daily from 06:00; company prices Sundays from 07:00
 
 
