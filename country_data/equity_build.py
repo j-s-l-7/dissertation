@@ -255,21 +255,43 @@ def coverage(root: Path, cls: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame
 
 
 def universe(root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Yahoo's listed companies plus the delisted companies from the exchange sources: (symbol, iso3, currency,
-    listed) and the classification with `status` (Listed/Delisted) and `adjusted`."""
+    """Yahoo's listed companies plus the companies from the exchange sources (delisted ones, and whole markets from
+    exchange_eod and the India lake): (symbol, iso3, currency, listed, source; source is empty for Yahoo) and the
+    classification with `status` (Listed/Delisted) and `adjusted`."""
     from .delisted import load
     d = equity_dir(root)
-    u = pd.read_parquet(d / "company.parquet")[["symbol", "iso3", "currency"]].assign(listed=True)
+    u = pd.read_parquet(d / "company.parquet")[["symbol", "iso3", "currency"]].assign(listed=True, source=None)
     cls = pd.read_parquet(d / "classification.parquet").assign(status="Listed", adjusted=True)
     from .india_lake import load as load_india
     x = pd.concat([load(root), load_india(root)], ignore_index=True)
     if len(x):
-        u = pd.concat([u, x[["symbol", "iso3", "currency"]].assign(listed=False)], ignore_index=True)
-        xc = x.assign(primary_symbol=x["symbol"], listing_rule="exchange source (delisted)", market_cap_usd=np.nan,
+        listed = x["status"].eq("Listed").to_numpy()
+        u = pd.concat([u, x[["symbol", "iso3", "currency", "source"]].assign(listed=listed)], ignore_index=True)
+        rule = np.where(listed, "exchange source (listed)", "exchange source (delisted)")
+        xc = x.assign(primary_symbol=x["symbol"], listing_rule=rule, market_cap_usd=np.nan,
                       fx_date=None)[[c for c in cls.columns if c in x.columns or c in ("primary_symbol", "listing_rule",
                                                                                      "market_cap_usd", "fx_date")]]
         cls = pd.concat([cls, xc], ignore_index=True)
     return u, cls
+
+
+def exchange_stale(stats: pd.DataFrame, u: pd.DataFrame) -> pd.DataFrame:
+    """Stale and quality flags of the exchange-source companies. Those sources are refreshed on their own schedule
+    (the India lake snapshot, exchange end-of-day files), so a listed company there is stale when its last price is
+    more than STALE_DAYS before the newest price of the same source and market, not before today: a company that
+    stopped trading is caught, a snapshot that is a few weeks old does not flag its whole market."""
+    x = u[u["source"].notna()].set_index("symbol")
+    on = stats["symbol"].isin(x.index)
+    if not on.any():
+        return stats
+    st = stats.loc[on]
+    last = pd.to_datetime(st["last_date"])
+    newest = last.groupby([st["iso3"], st["symbol"].map(x["source"])]).transform("max")
+    stale = st["symbol"].map(x["listed"]).astype(bool) & ((newest - last).dt.days > STALE_DAYS)
+    stats.loc[on, "stale"] = stale.to_numpy()
+    stats.loc[on, "quality_flag"] = ((st["spikes"] > 0) | (st["extreme_months"] > 0)
+                                     | (st["zero_volume_share"] > ZERO_VOL_SHARE) | stale).to_numpy()
+    return stats
 
 
 def build(root: Path, countries: list[str] | None = None, processes: int = 4, today: date | None = None,
@@ -293,6 +315,7 @@ def build(root: Path, countries: list[str] | None = None, processes: int = 4, to
     stats = pd.concat([old[~old["iso3"].isin(countries)], *parts], ignore_index=True)
     for col in ("quality_flag", "stale"):  # concat with the empty starting table leaves object dtype
         stats[col] = stats[col].astype("boolean").fillna(False).astype(bool)
+    stats = exchange_stale(stats, u)
     stats.to_parquet(stats_path, index=False)
     cs = country_sector(root, stats, cls)
     cs.to_parquet(d / "country_sector.parquet", index=False)
