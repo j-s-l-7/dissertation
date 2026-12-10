@@ -276,10 +276,20 @@ CBN_SITE = "https://www.cbn.gov.ng"
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 
-def _cbn_financial_workbook() -> Path:
-    """Newest Annual Statistical Bulletin, financial statistics workbook (about 4 MB), downloaded once per edition.
-    The edition list is the JSON the bulletin page itself loads (probed 2026-12-09); if the list or the download
-    fails, the newest stored edition is used."""
+def _opens_as_xlsx(path: Path) -> bool:
+    import openpyxl
+    try:
+        openpyxl.load_workbook(path, read_only=True).close()
+        return True
+    except Exception:  # noqa: BLE001  an HTML page, a truncated body or an .xls file
+        return False
+
+
+def _cbn_financial_workbooks() -> list[Path]:
+    """Stored Annual Statistical Bulletin financial statistics workbooks (about 4 MB each), newest edition first, after
+    downloading the newest edition if it is not stored yet. The edition list is the JSON the bulletin page itself
+    loads (probed 2026-12-09). A download is kept only if it opens as a workbook; if the list or the download
+    fails, the stored editions are used."""
     from urllib.parse import quote
     CBN_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -293,21 +303,34 @@ def _cbn_financial_workbook() -> Path:
             if not path.exists():
                 tmp = path.with_suffix(".tmp")
                 tmp.write_bytes(_get(CBN_SITE + quote(link)).content)
-                tmp.replace(path)
-            return path
-    except (requests.RequestException, ValueError):
-        pass
-    stored = sorted(CBN_DIR.glob("*_financial.xls*"))
+                if _opens_as_xlsx(tmp):
+                    tmp.replace(path)
+                else:
+                    tmp.unlink()
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        pass  # the list changed shape or the site is down: use what is stored
+    stored = sorted(CBN_DIR.glob("*_financial.xlsx"), reverse=True)
     if not stored:
         raise NoData("CBN Statistical Bulletin: edition list unavailable and no workbook stored")
-    return stored[-1]
+    return stored
 
 
 @lru_cache(maxsize=None)
 def _cbn_monthly_table(title: str) -> pd.Series:
-    """Year-by-month table whose sheet title contains `title` (e.g. Table A.19, All Share Index), as a month-end series."""
+    """Year-by-month table whose sheet title contains `title` (e.g. Table A.19, All Share Index), as a month-end series,
+    from the newest stored edition that has it."""
+    err = None
+    for path in _cbn_financial_workbooks():
+        try:
+            return _cbn_table(path, title)
+        except Exception as e:  # noqa: BLE001  unreadable workbook or no such table: try the previous edition
+            err = e
+    raise NoData(f"CBN bulletin {title!r}: {err}")
+
+
+def _cbn_table(path: Path, title: str) -> pd.Series:
     import openpyxl
-    wb = openpyxl.load_workbook(_cbn_financial_workbook(), read_only=True, data_only=True)
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
         ws = next((w for w in wb.worksheets
                    if any(isinstance(c, str) and title.lower() in c.lower()

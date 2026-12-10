@@ -237,7 +237,8 @@ INSTRUMENT = {  # kind -> instrument facet
     "volatility_index": "Index (implied volatility)", "eer_index": "Index (effective exchange rate)",
     "alt_indicator": "Alternative data estimate",
 }
-OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "imf", "imfsdmx", "mof_jp", "boc", "bcb", "epu", "pinksheet"}
+OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "wbincome", "imf", "imfsdmx",
+                "mof_jp", "boc", "bcb", "epu", "pinksheet"}
 
 
 @lru_cache(maxsize=None)
@@ -329,7 +330,10 @@ def classify_series(s: Series) -> dict:
         else "Derived" if s.source == "derived"
         else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe"
         else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst"
-        else "Publisher terms (IMF PortWatch)" if s.source == "portwatch" else "Personal use only (Yahoo)",
+        else "Publisher terms (IMF PortWatch)" if s.source == "portwatch"
+        else "Publisher terms (exchange / central bank; not verified)" if s.source in ("exchidx", "cbn")
+        else "Personal use only (Yahoo)" if s.source == "yahoo"
+        else "Publisher terms (not classified)",
         **extra,
     }
 

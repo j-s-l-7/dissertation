@@ -293,6 +293,15 @@ def _wb_income_table() -> dict[str, dict[int, int]]:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".tmp")
             tmp.write_bytes(r.content)
+            try:  # keep the reply only if it is the workbook (not an error page answered 200)
+                wb = openpyxl.load_workbook(tmp, read_only=True)
+                ok = "Country Analytical History" in wb.sheetnames
+                wb.close()
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                tmp.unlink()
+                raise requests.RequestException("OGHIST reply is not the workbook")
             tmp.replace(p)
         except requests.RequestException:
             if not p.exists():

@@ -332,7 +332,7 @@ def oecd_index_checks(root: Path) -> pd.DataFrame:
                                 "first": str(j.min().date()), "correlation": c}
         rows.append({"iso3": o.country_iso3, "oecd": o.code, **(best or {"index": "", "basis": "", "months": 0,
                                                                        "first": "", "correlation": float("nan")})})
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["iso3", "oecd", "index", "basis", "months", "first", "correlation"])
 
 
 def exchange_index_checks(root: Path) -> pd.DataFrame:
@@ -360,7 +360,9 @@ def exchange_index_checks(root: Path) -> pd.DataFrame:
         if not rows or rows[-1]["exchange"] != o.code:
             rows.append({"iso3": o.country_iso3, "exchange": o.code, "yahoo": "", "compared": int(len(rex)), "first": "",
                          "match_lag0": float("nan"), "match_lag_minus1": float("nan"), "match_lag_plus1": float("nan")})
-    return pd.DataFrame(rows)
+    # columns named so that a store without exchange indices yet gives an empty table, not one without columns
+    return pd.DataFrame(rows, columns=["iso3", "exchange", "yahoo", "compared", "first", "match_lag0", "match_lag_minus1",
+                                       "match_lag_plus1"])
 
 
 IMF_SHARE_BASIS = {"IMF.SHARE_EOP": "month end", "IMF.SHARE_AVG": "monthly average"}
@@ -396,7 +398,7 @@ def imf_index_checks(root: Path) -> pd.DataFrame:
                             "correlation": c}
         rows.append({"iso3": o.country_iso3, "imf": o.code, "basis": basis,
                      **(best or {"index": "", "months": 0, "first": "", "last": "", "correlation": float("nan")})})
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["iso3", "imf", "basis", "index", "months", "first", "last", "correlation"])
 
 
 IMF_BIS_PAIRS = {  # IMF suffix -> (BIS suffix, what is compared); both monthly, in percent

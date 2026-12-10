@@ -39,6 +39,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -101,18 +102,27 @@ MOEX_FIRST = date(1997, 1, 1)
 MOEX_SKIP = re.compile(r"^(SMAL|EQDP|TQDP|PS|RP|LIQ|SPEQ|TQTE|EQTE)")
 # Ordinary-market preference when a security trades on several boards the same day (T+ boards from 2013 first)
 MOEX_ORDER = ["TQBR", "TQBS", "TQNL", "TQNE", "TQLV", "TQDE", "TQTD", "EQBR", "EQBS", "EQNL", "EQNE", "EQLV", "EQDE"]
+MSK = ZoneInfo("Europe/Moscow")
+
+
+def _moex_final(path: Path, day: date) -> bool:
+    """A stored day is final once it was fetched after 06:00 Moscow time the next day (the evening session ends
+    23:50 MSK); a day fetched earlier may be empty or partial and is fetched again."""
+    after = datetime(day.year, day.month, day.day, 6, tzinfo=MSK) + timedelta(days=1)
+    return path.stat().st_mtime >= after.timestamp()
 
 
 def moex_download(root: Path, first: date = MOEX_FIRST, last: date | None = None, rate: float = 3.0,
                   log=print) -> dict:
-    """One gzipped JSON per calendar day (empty days too, so a rerun skips them), all share boards, every page."""
+    """One gzipped JSON per calendar day (empty days too, so a rerun skips them once final), all share boards, every
+    page. Days run to yesterday in Moscow, not on this machine's clock."""
     d = raw(root, "moex") / "history"
-    last = last or date.today() - timedelta(days=1)
+    last = last or datetime.now(MSK).date() - timedelta(days=1)
     s, thr = requests.Session(), Throttle(rate)
     day, n_new, n_rows = first, 0, 0
     while day <= last:
         path = d / f"{day:%Y}" / f"{day.isoformat()}.json.gz"
-        if not path.exists():
+        if not path.exists() or not _moex_final(path, day):
             rows, start, cols = [], 0, None
             while True:
                 j = _get(s, thr, f"{MOEX}/history/engines/stock/markets/shares/securities.json",
@@ -490,8 +500,13 @@ def ngx_download(root: Path, rate: float = 1.0, log=print) -> dict:
         except requests.RequestException as e:
             log(f"  NGX {day}: {type(e).__name__}")
             continue
+        if r.content[:4] != b"PK\x03\x04":  # an error page answered 200: not stored, so the next run asks again
+            log(f"  NGX {day}: reply is not a zip ({len(r.content):,} bytes)")
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(r.content)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(r.content)
+        tmp.replace(path)
         ok += 1
         new += 1
         if new % 250 == 0:
@@ -553,6 +568,8 @@ def ngx_rows(root: Path, log=print) -> pd.DataFrame:
         if cache.exists() and cache.stat().st_mtime >= z.stat().st_mtime:
             out += _read_json(cache)
             continue
+        if not PDFTEXT.exists():
+            raise FileNotFoundError(f"{PDFTEXT} not found: build it from tools/pdftext.swift before parsing NGX lists")
         day = date.fromisoformat(z.stem)
         rows: list[dict] = []
         try:
@@ -568,8 +585,9 @@ def ngx_rows(root: Path, log=print) -> pd.DataFrame:
                         if rows:
                             break
         except (zipfile.BadZipFile, OSError, subprocess.SubprocessError) as e:
-            log(f"  NGX {z.stem}: {type(e).__name__}")
-        _write_json(cache, rows)
+            log(f"  NGX {z.stem}: {type(e).__name__}")  # not cached: the next build parses this day again
+        else:
+            _write_json(cache, rows)
         out += rows
         if (i + 1) % 500 == 0:
             log(f"  NGX parsed {i + 1:,}/{len(zips):,} days")
@@ -580,11 +598,14 @@ def ngx_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame
     from .delisted import chain
     d = raw(root, "ngx")
     h = ngx_rows(root, log=log)
+    if h.empty:
+        log("NGX build: no price rows parsed")
+        return [], {}
     names = {}
     if (d / "equities.json.gz").exists():
         for e in _read_json(d / "equities.json.gz"):
             names[str(e.get("Symbol", "")).upper()] = e.get("Company2") or e.get("CompanyName") or e.get("Symbol")
-    last_day = pd.Timestamp(h["date"].max()) if len(h) else None
+    last_day = pd.Timestamp(h["date"].max())
     rows, prices = [], {}
     for code, g in h.groupby("symbol"):
         g = g.sort_values("date").drop_duplicates("date", keep="last")
@@ -679,6 +700,9 @@ def build(root: Path, markets: list[str], log=print) -> pd.DataFrame:
     for m in markets:
         iso3, fn = BUILD[m]
         rows, prices = fn(root, log=log)
+        if not prices:  # a failed parse or download must not wipe the market's stored files
+            log(f"{m}: nothing built; stored price files and companies kept")
+            continue
         for sym, p in prices.items():
             out = price_path(root, iso3, sym)
             out.parent.mkdir(parents=True, exist_ok=True)

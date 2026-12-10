@@ -22,7 +22,8 @@ mark() { echo "$1=$2" >> "$STATE"; }
 
 log "supervisor started (pid $$)"
 while true; do
-  if ! curl -s -m 10 http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
+  # -f: an API that answers 500 (e.g. config files missing after a move) counts as down
+  if ! curl -sf -m 10 http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
     log "API not answering: starting it"
     pkill -f "country_data serve" 2>/dev/null
     nohup "$PY" -m country_data serve >> "$REPO/data/logs/api.log" 2>&1 &
