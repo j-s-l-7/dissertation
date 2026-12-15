@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from country_data import derived
-from country_data.catalogue import STAGES, load_countries, load_series, plan, ranked
-from country_data.store import Series, Store, clean, quality
+from country_data.sources import derived
+from country_data.core.catalogue import STAGES, load_countries, load_series, plan, ranked
+from country_data.core.store import Series, Store, clean, quality
 
 
 def _series(kind="price_index"):
@@ -112,7 +112,7 @@ def _yahoo_frame(days, close, div=None):
 
 class EquityTest(unittest.TestCase):
     def test_minor_units_scale_prices_and_dividends_not_volume(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         self.assertEqual(equity.currency_of("GBp", "GBR"), ("GBP", 0.01))
         self.assertEqual(equity.currency_of(None, "SAU"), ("SAR", 1.0))
         prices, actions = equity.split_frames("VOD.L", _yahoo_frame(["2026-01-05", "2026-01-06"], [7000.0, 7100.0],
@@ -123,7 +123,7 @@ class EquityTest(unittest.TestCase):
         self.assertEqual(actions[["dividend", "split"]].values.tolist(), [[4.5, 0.0]])
 
     def test_universe_keeps_equities_and_flags_foreign_reporting(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         quotes = [{"symbol": "AAPL.MX", "quoteType": "EQUITY", "currency": "MXN", "financialCurrency": "USD"},
                   {"symbol": "WALMEX.MX", "quoteType": "EQUITY", "currency": "MXN", "financialCurrency": "MXN"},
                   {"symbol": "NAFTRAC.MX", "quoteType": "ETF", "currency": "MXN"}]
@@ -132,14 +132,14 @@ class EquityTest(unittest.TestCase):
         self.assertEqual(u["reports_in_foreign_ccy"].tolist(), [True, False])
 
     def test_screener_pages_until_total(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         pool = [{"symbol": f"S{i}", "quoteType": "EQUITY"} for i in range(600)]
         screen = lambda q, offset, size: {"total": 600, "quotes": pool[offset:offset + size]}
         quotes, total = equity.screen_exchange("JPX", pause=0, screen=screen)
         self.assertEqual((len(quotes), total), (600, 600))
 
     def test_dropped_tickers_retried_then_recorded_and_resume_skips_fresh(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         universe = pd.DataFrame({"symbol": ["A.L", "B.L", "C.L"], "iso3": "GBR", "exchange": "LSE",
                                  "price_scale": 0.01})
         calls = []
@@ -165,7 +165,7 @@ class ClassifyTest(unittest.TestCase):
         return pd.DataFrame(rows, columns=["symbol", "iso3", "name", "financial_currency", "market_cap"])
 
     def test_swiss_pilot_listing_types(self):
-        from country_data.classify import listing_types
+        from country_data.equity.classify import listing_types
         u = self._u([
             ["UBSG.SW", "CHE", "UBS Group AG", "USD", 1.1e11], ["UBS", "USA", "UBS Group AG", "USD", 1.1e11],
             ["NOVN.SW", "CHE", "Novartis AG", "USD", 2.4e11], ["NVS", "USA", "Novartis AG", "USD", 2.4e11],
@@ -194,7 +194,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(lt.at["TSMN.MX", "listing_type"], "secondary")
 
     def test_namesakes_and_a_h_pairs_stay_primary(self):
-        from country_data.classify import listing_types
+        from country_data.equity.classify import listing_types
         u = self._u([
             ["RRR", "USA", "Red Rock Resorts, Inc.", "USD", 3e9],
             ["RRR.L", "GBR", "Red Rock Resources Plc", "GBP", 2e6],
@@ -208,14 +208,14 @@ class ClassifyTest(unittest.TestCase):
         self.assertTrue(lt.at["1398.HK", "listing_rule"].startswith("A+H dual listing"))
 
     def test_usd_reporting_foreign_company_keeps_its_home_line_primary(self):
-        from country_data.classify import listing_types
+        from country_data.equity.classify import listing_types
         u = self._u([["BHP", "USA", "BHP Group Limited", "USD", 1.5e11],
                      ["BHP.AX", "AUS", "BHP Group Limited", "USD", 1.5e11]])
         lt = listing_types(u).assign(symbol=u["symbol"]).set_index("symbol")
         self.assertEqual(lt.at["BHP.AX", "listing_type"], "primary")
 
     def test_security_types(self):
-        from country_data.classify import security_type
+        from country_data.equity.classify import security_type
         row = lambda sym, iso3, name, industry="": {"symbol": sym, "iso3": iso3, "name": name, "industry": industry}
         self.assertEqual(security_type(row("PETR4.SA", "BRA", "Petrobras")), "Preferred")
         self.assertEqual(security_type(row("TAEE11.SA", "BRA", "Taesa")), "Unit")
@@ -227,21 +227,21 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(security_type(row("O", "USA", "Realty Income", "REIT - Retail")), "REIT")
 
     def test_size_buckets(self):
-        from country_data.classify import size_bucket
+        from country_data.equity.classify import size_bucket
         self.assertEqual([size_bucket(x) for x in [3e11, 5e10, 3e9, 5e8, 1e8, 1e6, None]],
                          ["Mega cap", "Large cap", "Mid cap", "Small cap", "Micro cap", "Nano cap", "Unknown size"])
 
 
 class TaxonomyTest(unittest.TestCase):
     def test_every_catalogue_series_is_classified(self):
-        from country_data import taxonomy
+        from country_data.core import taxonomy
         t = taxonomy.table(load_series())  # raises KeyError on any unmapped suffix
         for code, row in t.items():
             for f in ("domain", "category", "subcategory", "instrument", "region", "licence_class"):
                 self.assertTrue(row[f] and row[f] != "Unassigned", f"{code}: {f}")
 
     def test_spot_checks(self):
-        from country_data import taxonomy
+        from country_data.core import taxonomy
         t = taxonomy.table(load_series())
         self.assertEqual(t["JPN.SEC.ELEC"]["sector"], "Technology")
         self.assertEqual(t["JPN.SEC.ELEC"]["native_scheme"], "TOPIX-17 (ETFs)")
@@ -256,7 +256,7 @@ class TaxonomyTest(unittest.TestCase):
 
 class ThrottleTest(unittest.TestCase):
     def test_empty_full_batch_backs_off_and_retries(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         syms = [f"S{i}.L" for i in range(6)]
         universe = pd.DataFrame({"symbol": syms, "iso3": "GBR", "exchange": "LSE", "price_scale": 1.0})
         calls = []
@@ -276,7 +276,7 @@ class ThrottleTest(unittest.TestCase):
 
 class WorkersTest(unittest.TestCase):
     def test_partition_balances_and_covers_every_country(self):
-        from country_data.equity import partition
+        from country_data.equity.prices import partition
         counts = {"CHN": 5278, "HKG": 2561, "KOR": 2645, "CAN": 2641, "TWN": 2301, "AUS": 1730, "ARE": 59}
         groups = partition(counts, 3)
         self.assertEqual(sorted(c for g in groups for c in g), sorted(counts))
@@ -292,7 +292,7 @@ def _price_frame(sym, closes, start="2020-01-01", volume=1000):
 
 class BuildTest(unittest.TestCase):
     def test_glitch_is_flagged_not_edited(self):
-        from country_data.equity_build import symbol_stats
+        from country_data.equity.summaries import symbol_stats
         real = [100.0] * 300 + [160.0] * 301          # a real jump that holds: counted, not flagged
         st = symbol_stats(_price_frame("X", real), None, 1.0, date(2022, 4, 30))
         self.assertEqual((st["jumps_50"], st["spikes"], st["quality_flag"]), (1, 0, False))
@@ -302,7 +302,7 @@ class BuildTest(unittest.TestCase):
         self.assertAlmostEqual(st["last_close"], 101.0)
 
     def test_aggregates_ignore_market_cap(self):
-        from country_data import equity_build
+        from country_data.equity import summaries as equity_build
         with tempfile.TemporaryDirectory() as d:
             mdir = Path(d) / "curated" / "equity" / "monthly"
             mdir.mkdir(parents=True)
@@ -319,7 +319,7 @@ class BuildTest(unittest.TestCase):
             self.assertAlmostEqual(a.loc[a["sector"] == "Energy", "ew_ret_local"].iat[0], 0.04)
 
     def test_delisted_count_only_in_the_all_with_delisted_row_and_raw_prices_nowhere(self):
-        from country_data import equity_build
+        from country_data.equity import summaries as equity_build
         with tempfile.TemporaryDirectory() as d:
             mdir = Path(d) / "curated" / "equity" / "monthly"
             mdir.mkdir(parents=True)
@@ -340,7 +340,7 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn(equity_build.ALL_WITH_DELISTED, set(listed_only["sector"]))
 
     def test_placeholder_prices_before_listing_are_trimmed(self):
-        from country_data.equity_build import trim_placeholder, extreme_months
+        from country_data.equity.summaries import trim_placeholder, extreme_months
         p = pd.DataFrame({"date": pd.date_range("2007-10-01", periods=5).astype(str),
                           "adj_close": [0.005, 0.005, 66.0, 67.0, 70.0], "volume": [0, 0, 100, 5, 9]})
         self.assertEqual(trim_placeholder(p)["adj_close"].tolist(), [66.0, 67.0, 70.0])
@@ -353,7 +353,7 @@ class BuildTest(unittest.TestCase):
 
 class DelistedTest(unittest.TestCase):
     def test_chain_takes_dividends_out_of_the_price_jump(self):
-        from country_data.delisted import chain
+        from country_data.equity.delisted import chain
         # day 2 goes ex-dividend: previous close 10, reference 9 (1.0 paid), close 9.0 = no change in value
         adj = chain([10.0, 9.0, 9.9], [float("nan"), 9.0, 9.0])
         self.assertAlmostEqual(adj[-1], 9.9)
@@ -361,7 +361,7 @@ class DelistedTest(unittest.TestCase):
         self.assertAlmostEqual(adj[2] / adj[1], 1.1)
 
     def test_currencies_and_dates(self):
-        from country_data.delisted import chn_currency, _roc, b3_pick
+        from country_data.equity.delisted import chn_currency, _roc, b3_pick
         self.assertEqual([chn_currency(c) for c in ("sh.600001", "sh.900901", "sz.200011")], ["CNY", "USD", "HKD"])
         self.assertEqual(_roc("094/07/05"), "2005-07-05")
         gone = pd.DataFrame({"codneg": ["ABCD3", "ABCD4", "WXYZ4", "WXYZ11"], "days": [10, 500, 50, 300]})
@@ -369,7 +369,7 @@ class DelistedTest(unittest.TestCase):
 
     def test_incremental_rebuild_only_touches_changed_files(self):
         import os
-        from country_data import equity, equity_build
+        from country_data.equity import prices as equity, summaries as equity_build
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             for s in ("A.L", "B.L"):
@@ -393,7 +393,7 @@ class DelistedTest(unittest.TestCase):
 
 class DeadSymbolTest(unittest.TestCase):
     def test_all_dead_batch_is_not_throttling_and_is_skipped_later(self):
-        from country_data import equity
+        from country_data.equity import prices as equity
         syms = [f"D{i}.PA" for i in range(6)]
         universe = pd.DataFrame({"symbol": syms, "iso3": "FRA", "exchange": "PAR", "price_scale": 1.0})
         calls = []
@@ -415,7 +415,7 @@ class DeadSymbolTest(unittest.TestCase):
 class VerifyTest(unittest.TestCase):
     def test_unit_switch_and_unrecorded_split_are_caught_but_spikes_are_not(self):
         import numpy as np
-        from country_data.verify import jump_kinds
+        from country_data.quality.verify import jump_kinds
         pence = np.array([5.0] * 50 + [500.0] * 50)            # pounds -> pence, holds
         split = np.array([100.0] * 50 + [50.2] * 50)           # 2-for-1 not adjusted, holds
         spike = np.array([100.0] * 50 + [300.0] + [100.0] * 49)  # bad tick, reverts
@@ -426,7 +426,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(jump_kinds(penny), (0, 0))
 
     def test_adjustment_break_only_away_from_actions(self):
-        from country_data.verify import adjustment_breaks
+        from country_data.quality.verify import adjustment_breaks
         d = pd.bdate_range("2024-01-01", periods=60)
         close = pd.Series(100.0, index=range(60))
         adj = close * 0.95
@@ -437,7 +437,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(adjustment_breaks(p, acts.iloc[0:0]), 1)  # nothing explains it
 
     def test_trading_week_is_learned_per_market_and_year(self):
-        from country_data.verify import trading_weekdays
+        from country_data.quality.verify import trading_weekdays
         sun_thu = pd.Series([x for x in pd.date_range("2021-01-01", "2021-12-31") if x.weekday() in (6, 0, 1, 2, 3)])
         mon_fri = pd.Series([x for x in pd.date_range("2023-01-01", "2023-12-31") if x.weekday() < 5])
         week = trading_weekdays(pd.concat([sun_thu, mon_fri]))
@@ -445,7 +445,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(week[2023], {0, 1, 2, 3, 4})
 
     def test_return_match_detects_shifted_dates(self):
-        from country_data.verify import match_returns
+        from country_data.quality.verify import match_returns
         d = pd.bdate_range("2024-01-01", periods=30)
         rets = [0.01 * ((i % 7) - 3) for i in range(30)]
         yahoo = pd.DataFrame({"symbol": "X.TW", "date": d, "ret": rets})
@@ -456,7 +456,7 @@ class VerifyTest(unittest.TestCase):
         self.assertGreater(r["match_lag_minus1"], r["match_lag0"])
 
     def test_parse_twse_finds_stock_table_by_column_names(self):
-        from country_data.verify import parse_twse
+        from country_data.quality.verify import parse_twse
         j = {"tables": [{"fields": ["指數", "收盤指數"], "data": [["x", "1"]]},
                         {"fields": ["證券代號", "證券名稱", "收盤價"], "data": [["2330", "台積電", "1,005.00"], ["9999", "x", "--"]]}]}
         self.assertEqual(parse_twse(j), {"2330": 1005.0})
@@ -464,7 +464,7 @@ class VerifyTest(unittest.TestCase):
 
 class B3Test(unittest.TestCase):
     def test_parse_fixed_width_cash_rows_only(self):
-        from country_data.exchanges import b3_parse
+        from country_data.equity.exchanges import b3_parse
 
         def rec(date, ticker, tpmerc, close_cents, fatcot, isin):
             line = [" "] * 245
@@ -492,14 +492,14 @@ class B3Test(unittest.TestCase):
 
 class TwseTest(unittest.TestCase):
     def test_near_actions_vectorised(self):
-        from country_data.verify import near_actions
+        from country_data.quality.verify import near_actions
         d = pd.Series(pd.to_datetime(["2024-01-01", "2024-01-05", "2024-01-10"]))
         a = pd.Series(pd.to_datetime(["2024-01-06"]))
         self.assertEqual(near_actions(d, a).tolist(), [False, True, False])
         self.assertEqual(near_actions(d, a.iloc[0:0]).tolist(), [False, False, False])
 
     def test_twse_parse_cleans_numbers_and_no_trade(self):
-        from country_data.exchanges import twse_parse
+        from country_data.equity.exchanges import twse_parse
         j = {"tables": [{"fields": ["證券代號", "證券名稱", "成交股數", "成交筆數", "成交金額", "開盤價", "最高價", "最低價", "收盤價"],
                          "data": [["2330", "台積電", "1,234", "10", "1,000,000", "1,000.00", "1,010.00", "995.00", "1,005.00"],
                                   ["9999", "x", "0", "0", "0", "--", "--", "--", "--"]]}]}
@@ -512,7 +512,7 @@ class TwseTest(unittest.TestCase):
 class SecTest(unittest.TestCase):
     def test_parse_submissions_and_facts(self):
         import json, zipfile
-        from country_data import sec
+        from country_data.filings import sec
         with tempfile.TemporaryDirectory() as d:
             sub = Path(d) / "submissions.zip"
             with zipfile.ZipFile(sub, "w") as z:
@@ -552,7 +552,7 @@ class ChatTest(unittest.TestCase):
         return NS(stop_reason=stop, content=[NS(**b) for b in blocks])
 
     def _tools(self):
-        from country_data import chat
+        from country_data.app import chat
 
         class Fake(chat.Tools):
             def __init__(self):
@@ -565,7 +565,7 @@ class ChatTest(unittest.TestCase):
         return Fake()
 
     def test_tool_round_then_answer(self):
-        from country_data.chat import run_turn
+        from country_data.app.chat import run_turn
         tools = self._tools()
         replies = iter([self._msg("tool_use", {"type": "tool_use", "id": "t1", "name": "search_series",
                                                "input": {"query": "policy rate", "country": "IND"}}),
@@ -584,7 +584,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(events[-1]["type"], "done")
 
     def test_bad_input_is_an_error_result_and_truncated_calls_never_run(self):
-        from country_data.chat import run_turn
+        from country_data.app.chat import run_turn
         tools = self._tools()
         bad = self._msg("tool_use", {"type": "tool_use", "id": "t1", "name": "search_series", "input": {"query": 5}})
         replies = iter([bad, self._msg("end_turn", {"type": "text", "text": "ok"})])
@@ -600,7 +600,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(len(messages), 1)  # the cut-off turn is not kept
 
     def test_validate_and_no_key(self):
-        from country_data import chat
+        from country_data.app import chat
         spec = {t["name"]: t for t in chat.TOOL_SPECS}["screen_companies"]["input_schema"]
         self.assertIsNone(chat.validate(spec, {"ranges": {"ret_1y": [0.1, None]}, "limit": 10}))
         self.assertIn("<= 50", chat.validate(spec, {"limit": 500}))
@@ -613,7 +613,7 @@ class ChatTest(unittest.TestCase):
 class CharacteristicsTest(unittest.TestCase):
     def test_spread_estimators_recover_a_known_spread(self):
         import numpy as np
-        from country_data.characteristics import corwin_schultz, abdi_ranaldo
+        from country_data.equity.characteristics import corwin_schultz, abdi_ranaldo
         rng = np.random.default_rng(1)
         spread, days, steps = 0.02, 2000, 390
         mid = 100 * np.exp(np.cumsum(rng.normal(0, 0.01 / np.sqrt(steps), days * steps)))
@@ -625,7 +625,7 @@ class CharacteristicsTest(unittest.TestCase):
 
     def test_momentum_skips_the_last_month_and_beta_is_recovered(self):
         import numpy as np
-        from country_data.characteristics import symbol_chars, add_betas
+        from country_data.equity.characteristics import symbol_chars, add_betas
         days = pd.bdate_range("2015-01-01", "2019-12-31")
         adj = pd.Series(np.linspace(1, 2, len(days)), index=days)
         p = pd.DataFrame({"date": days.date.astype(str), "open": adj.values, "high": adj.values * 1.01,
@@ -646,7 +646,7 @@ class CharacteristicsTest(unittest.TestCase):
 
 class ScorecardTest(unittest.TestCase):
     def test_scores_follow_thresholds_and_missing_stays_missing(self):
-        from country_data.scorecard import score
+        from country_data.research.scorecard import score
         p = pd.DataFrame({"iso3": ["A", "B"], "year": 2020, "as_of": pd.Timestamp("2021-06-30").date(),
                           "growth": [1.0, -1.0], "growth_accel": [0.5, -0.5], "people": [2.0, None], "politics": [1.0, 12.0],
                           "billionaires": None, "state": [-2.0, 3.0], "geography": [6.0, -6.0], "factories": [0.0, -3.0],
@@ -661,7 +661,7 @@ class ScorecardTest(unittest.TestCase):
 
     def test_newey_west_shrinks_t_for_autocorrelated_series(self):
         import numpy as np
-        from country_data.scorecard import newey_west_t
+        from country_data.research.scorecard import newey_west_t
         x = pd.Series(np.repeat([0.3, 0.1, 0.2, 0.0, 0.25, 0.05], 3))  # strongly overlapping
         plain = x.mean() / (x.std() / np.sqrt(len(x)))
         self.assertLess(newey_west_t(x, 2), plain)
@@ -669,7 +669,7 @@ class ScorecardTest(unittest.TestCase):
 
 class ExtensionRulesTest(unittest.TestCase):
     def test_roe_is_flagged_never_capped(self):
-        from country_data.compounders import metrics
+        from country_data.research.compounders import metrics
         rows = [{"cik": "1", "fy": 2016 + i, "revenue": 100.0 * 1.1 ** i, "net_income": 50.0, "equity": 1.0,
                  "total_assets": 1000.0, "filed": f"{2017 + i}-02-01"} for i in range(6)]
         hurdle = pd.Series([100.0, 103.0, 106.0, 109.0, 112.0, 115.0], index=range(2016, 2022))
@@ -679,7 +679,7 @@ class ExtensionRulesTest(unittest.TestCase):
 
     def test_esef_period_end_is_the_day_before_midnight(self):
         import json
-        from country_data.esef import parse_file
+        from country_data.filings.esef import parse_file
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "x.json"
             p.write_text(json.dumps({"facts": {
@@ -694,7 +694,7 @@ class ExtensionRulesTest(unittest.TestCase):
         self.assertEqual(got, {"revenue": 100.0, "total_assets": 5.0})  # the segment fact is ignored
 
     def test_item_12_counts_only_before_item_2_02_existed(self):
-        from country_data.sec import earnings_events
+        from country_data.filings.sec import earnings_events
         k8 = pd.DataFrame({"cik": "1", "accession": ["a", "b", "c"], "form": "8-K",
                            "filed": ["2004-01-15", "2004-09-01", "2005-02-01"],
                            "accepted": ["2004-01-15T21:00:00.000Z"] * 3, "items": ["12,7", "12", "2.02,9.01"]})
@@ -703,14 +703,14 @@ class ExtensionRulesTest(unittest.TestCase):
         self.assertEqual(e["item"].tolist(), ["12", "2.02"])
 
     def test_finra_symbols_and_trailer(self):
-        from country_data.shortdata import finra_symbol
+        from country_data.equity.short_selling import finra_symbol
         self.assertEqual(finra_symbol(pd.Series(["BRK/B", "AAPL", "BF.B"])).tolist(), ["BRK-B", "AAPL", "BF-B"])
 
 
 class MlPanelTest(unittest.TestCase):
     def test_rank_normalise_and_annual_publication_lag(self):
         import numpy as np
-        from country_data.ml_panel import rank_normalise, _annual_known
+        from country_data.models.panel import rank_normalise, _annual_known
         df = pd.DataFrame({"month": ["m"] * 4, "x": [1.0, 2.0, 3.0, None]})
         r = rank_normalise(df, ["x"], ["month"])
         self.assertEqual(r["x"].tolist()[:3], [-1.0, 0.0, 1.0])
@@ -742,7 +742,7 @@ class WorldBankFallbackTest(unittest.TestCase):
 
 class DyadsTest(unittest.TestCase):
     def test_pairs_map_cow_codes_and_both_orders(self):
-        from country_data.dyads import _pairs, _both_orders
+        from country_data.research.dyads import _pairs, _both_orders
         df = pd.DataFrame({"c1": [2, 2, 999], "c2": [710, 2, 750], "year": [1950, 1950, 1950], "x": [1, 1, 1]})
         p = _pairs(df, "c1", "c2")
         self.assertEqual(p[["a", "b"]].values.tolist(), [["USA", "CHN"]])  # self-pairs and non-actors dropped
@@ -750,7 +750,7 @@ class DyadsTest(unittest.TestCase):
         self.assertEqual(sorted(map(tuple, both[["a", "b"]].values.tolist())), [("CHN", "USA"), ("USA", "CHN")])
 
     def test_west_germany_maps_to_deu(self):
-        from country_data.dyads import COW_TO_ISO
+        from country_data.research.dyads import COW_TO_ISO
         self.assertEqual(COW_TO_ISO[260], "DEU")
         self.assertEqual(COW_TO_ISO[255], "DEU")
 
@@ -758,7 +758,7 @@ class DyadsTest(unittest.TestCase):
 class TestNonSessionRows(unittest.TestCase):
     def test_rules(self):
         import pandas as pd
-        from country_data.equity import drop_non_sessions
+        from country_data.equity.prices import drop_non_sessions
         d = pd.DataFrame({"date": ["2010-07-29", "2010-07-30", "2026-02-05", "2026-02-06", "2011-03-05", "2015-03-08"],
                           "close": [1.0, 0.001, 1.0, 1.0, 1.0, 1.0]})  # Thu, Fri, Thu, Fri, Sat, Sun
         isr = drop_non_sessions(d, "ISR")["date"].tolist()
@@ -769,7 +769,7 @@ class TestNonSessionRows(unittest.TestCase):
 
 class CompletionTest(unittest.TestCase):
     def test_options_and_failure_classes(self):
-        from country_data.completion import NO_DATA, _opt
+        from country_data.quality.completion import NO_DATA, _opt
         args = ["fetch", "--layer", "macro", "rates", "--country", "IND", "USA"]
         self.assertEqual(_opt(args, "--layer"), ["macro", "rates"])
         self.assertEqual(_opt(args, "--country"), ["IND", "USA"])
@@ -780,7 +780,7 @@ class CompletionTest(unittest.TestCase):
 
     def test_queue_position_becomes_time(self):
         import time
-        from country_data.completion import _queue_status
+        from country_data.quality.completion import _queue_status
         q = pd.DataFrame({"iso3": ["A", "B", "A", "B"], "key": ["x/1", "x/2", "x/3", "x/4"]})
         with tempfile.TemporaryDirectory() as d:
             sub = Path(d) / "x"

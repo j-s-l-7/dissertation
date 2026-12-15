@@ -18,7 +18,7 @@ export type SeriesMeta = {
   non_positive: number;
   max_gap_days: number | null;
   retrieved_at: string;
-  // taxonomy (country_data/taxonomy.py)
+  // taxonomy (country_data/core/taxonomy.py)
   stage: number;
   domain: string;
   category: string;
@@ -324,7 +324,7 @@ export type DeepLearning = {
 
 export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open" | "documented"; fix: string };
 
-// Completion per country (/api/completion, country_data/completion.py)
+// Completion per country (/api/completion, country_data/quality/completion.py)
 export type CompletionComponent = "series" | "companies" | "filings";
 /** Item counts of one component for one country. stored + running + waiting = what can be obtained. */
 export type CompletionPart = {

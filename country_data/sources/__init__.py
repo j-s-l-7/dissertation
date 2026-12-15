@@ -1,6 +1,6 @@
 """Fetchers by source name. Each takes (source_code, kind) and returns a pandas Series indexed by date.
 Series with source "derived" are computed from stored series in derived.py, not fetched."""
-from . import exchidx, macro, national, official, yahoo
+from country_data.sources import exchidx, macro, national, official, yahoo
 
 FETCHERS = {
     "yahoo": yahoo.fetch,

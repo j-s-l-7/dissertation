@@ -63,7 +63,7 @@ parameters = "k, theta, sigma from an AR(1) fit to the US short rate, monthly, 1
 check = "maximum absolute error of bond prices and of yields against the closed-form solution"
 
 [language_model]
-# E. LoRA adapter so a small local model calls the store's 19 read-only chat tools (country_data/chat.py) correctly.
+# E. LoRA adapter so a small local model calls the store's 19 read-only chat tools (country_data/app/chat.py) correctly.
 base = "Qwen/Qwen3-0.6B or Qwen/Qwen3-1.7B (Apache-2.0, safetensors), fp32 on CPU; 1.7B only if 2 epochs fit in about 12 hours, measured on 20 steps"
 weights_location = "data/models (gitignored); weights, adapter and training data are never pushed or uploaded"
 adapter = "LoRA rank 16, alpha 32, dropout 0.05, on q, k, v, o, gate, up and down projections; learning rate 2e-4; 2 epochs; loss on the tool-call tokens only"

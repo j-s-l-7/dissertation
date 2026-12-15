@@ -41,13 +41,13 @@ Think of the project as a library with three floors:
 |---|---|---|---|
 | Ground floor: the delivery room | `data/raw/` | Files exactly as they came from each source (zip files, CSV files, web pages) | Download jobs (`bulk`, `exchange`, `eod`) |
 | First floor: the shelves | `data/curated/` | Clean, tidy tables: one file per series, one file per company | Cleaning jobs (`fetch`, `run-all`, `equity build`, the parsers) |
-| Top floor: the reading room | the viewer, <http://localhost:3000> | Charts, tables, filters and a search over everything | The API (`country_data/api.py`) and the viewer (`frontend/`) |
+| Top floor: the reading room | the viewer, <http://localhost:3000> | Charts, tables, filters and a search over everything | The API (`country_data/app/api.py`) and the viewer (`frontend/`) |
 
 - **To look at the data:** open <http://localhost:3000> while the supervisor is running (section 5).
 - **To see what is complete and what is still coming:** the viewer's **Completion** tab.
 - **To see every known problem in the data:** the viewer's **Data quality** tab, which reads `config/known_issues.toml`.
 - **To see the plan:** `docs/DATASET_PLAN.md`.
-- **To count everything again:** `../venv/bin/python scripts/inventory.py` (section 1 was made with it).
+- **To count everything again:** `../venv/bin/python scripts/reports/inventory.py` (section 1 was made with it).
 - **What goes to GitHub:** only the code and the documents. The repository `j-s-l-7/dissertation` is **public**.
   The `data/` folder is never uploaded (it is listed in `.gitignore`), and Yahoo data must not be shared.
 
@@ -55,7 +55,7 @@ Think of the project as a library with three floors:
 
 ## 1. What's in it, in numbers
 
-Counted on 15 December 2026 by `scripts/inventory.py` (it writes `data/curated/inventory.json`).
+Counted on 15 December 2026 by `scripts/reports/inventory.py` (it writes `data/curated/inventory.json`).
 
 | What | How much | From | Where it lives |
 |---|---|---|---|
@@ -113,7 +113,7 @@ sources that publish late or have stopped; the Completion tab lists them per cou
 
 ### 2.2 As a macro-investing database
 
-`scripts/track_c_score.py` scores the essential macro-investing items (20 rows: rates, curves, real yields, FX and
+`scripts/reports/track_c_score.py` scores the essential macro-investing items (20 rows: rates, curves, real yields, FX and
 carry, equity, commodities, volatility, credit, lending surveys, flows, leading indicators, financial conditions,
 positioning, balance of payments, data vintages) for seven economies: the US, the euro area, the UK, Japan, Canada,
 China and India. A cell counts only when its series is current.
@@ -228,7 +228,7 @@ Python lives one level up, in `../venv` (Python 3.14). Every command below start
 
 ## 5. What runs by itself (schedule)
 
-`scripts/supervise.sh` is the caretaker. Every minute it checks that the API (port 8000) and the viewer
+`scripts/ops/supervise.sh` is the caretaker. Every minute it checks that the API (port 8000) and the viewer
 (port 3000) answer, and restarts whichever stopped. It also runs two refresh blocks, one after the other:
 
 | When | What | Log |
@@ -247,8 +247,8 @@ Python lives one level up, in `../venv` (Python 3.14). Every command below start
 
 ```bash
 cd ~/Desktop/Dissertation/dissertation
-nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown     # start (it also starts the API and viewer)
-pkill -f scripts/supervise.sh                                         # stop
+nohup caffeinate -i scripts/ops/supervise.sh >/dev/null 2>&1 & disown     # start (it also starts the API and viewer)
+pkill -f scripts/ops/supervise.sh                                         # stop
 echo "daily=$(date +%F)" >> data/logs/supervisor.state                # before starting: skip today's daily refresh
 tail -f data/logs/supervisor.log                                      # watch it
 ```
@@ -299,8 +299,8 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 
 ```bash
 # look and check
-../venv/bin/python scripts/inventory.py              # what is in the database (add --sizes for disk sizes, slow)
-../venv/bin/python scripts/track_c_score.py          # macro-investing scorecard
+../venv/bin/python scripts/reports/inventory.py              # what is in the database (add --sizes for disk sizes, slow)
+../venv/bin/python scripts/reports/track_c_score.py          # macro-investing scorecard
 ../venv/bin/python -m country_data status            # what is stored, by layer
 ../venv/bin/python -m country_data verify            # cross-checks between sources
 ../venv/bin/python -m unittest discover -s tests -t .  # offline tests (57)
@@ -356,13 +356,13 @@ month), not the day it was published; add a publication lag before any backtest.
 | 8 | Economy and demographics: growth, prices, trade, balance of payments, public finance, money and credit, long-run history from 1870, port traffic, defence | World Bank, IMF, BIS, OECD, JST, IMF PortWatch, SIPRI (via World Bank) |
 | 9 | Companies (section 8.3) | exchanges, Yahoo, the Scraper for India |
 
-Every series also carries a classification from `country_data/taxonomy.py`: domain › category › subcategory, plus
+Every series also carries a classification from `country_data/core/taxonomy.py`: domain › category › subcategory, plus
 instrument, licence class, source, region (UN M49), income group, sector, government level and tenor. A test fails
 if any catalogue row is unclassified.
 
 ### 8.2 Macro-investing database
 
-Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`).
+Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/bulk/macro_builds.py`).
 
 | Item | Series | Sources | Layer |
 |---|---|---|---|
@@ -403,7 +403,7 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`
   10 Dec). Elsewhere today's listed companies only, so long-run averages there are biased toward survivors.
 - **Each company gets:** security type (common, preferred, depositary receipt, fund, REIT, ...), listing type
   (primary or secondary, with the rule that decided it), sector and industry, and size (mega to nano, by US-dollar
-  market value). These are rules of thumb (`country_data/classify.py`).
+  market value). These are rules of thumb (`country_data/equity/classify.py`).
 - **Checks:** daily returns match a second source on 99.5% of days (US, Nasdaq), 99.99% (Taiwan, TWSE), 99.4%
   (Brazil, B3) and 99.7% (India, the Scraper against Yahoo).
 - **Monthly measures** (`equity characteristics`, using only prices known at each month end): momentum, reversal,
@@ -426,7 +426,7 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`
 | BaoStock | China | quarterly financial tables from 2007 | `exchange baostock-fin` | **stopped**: BaoStock blacklisted us on 10 Dec |
 | HKEXnews | Hong Kong | results announcements (PDF) | `bulk hkex` | **not started**: waiting on you |
 
-How the Taiwan tables are built (`country_data/twse_xbrl.py`): one file per quarter in
+How the Taiwan tables are built (`country_data/filings/twse_xbrl.py`): one file per quarter in
 `data/curated/equity/exchange/TWN/xbrl/`, one row per reported number of the whole company (breakdowns left out),
 with the period's start and end dates. Q2 and Q3 reports hold both three-month and year-to-date figures, and Q4
 holds the full year, so always use the start and end columns. Report types: `cr` consolidated, `ir` individual (a
@@ -503,7 +503,7 @@ The full list of data problems is `config/known_issues.toml` (Data quality tab).
 - **Survivorship:** outside the eight markets with delisted companies, company data is today's listed companies.
 - **Price files are flagged, not edited**, when they show a >50% move that reverses within 5 days, mostly zero
   volume, or stale prices. Flagged companies are kept out of market aggregates. Read prices with
-  `country_data.equity.read_prices` (it drops Yahoo's bad Tel Aviv Friday rows).
+  `country_data.equity.prices.read_prices` (it drops Yahoo's bad Tel Aviv Friday rows).
 - **Euro area:** Bulgaria joined on 1 Jan 2026, so euro-area series now use the 21-member aggregate.
 - **Gaps:** no free policy rate or yields for Taiwan or Singapore; no EPU for the Netherlands, Switzerland, the euro
   area, Taiwan or Hong Kong; no free source for the items in section 2.2.

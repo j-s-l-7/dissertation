@@ -19,10 +19,11 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .yahoo import NoData
+from country_data.sources.yahoo import NoData
+from country_data.core import paths
 
 HEADERS = {"User-Agent": "country-data-research-pipeline/0.1"}
-RAW = Path(__file__).resolve().parents[2] / "data" / "raw" / "exchidx"
+RAW = paths.RAW / "exchidx"
 LICENCE = ("Exchange index data (TWSE, TSETMC): published free on the exchanges' websites; redistribution terms not "
            "verified, check before publishing")
 TWSE_FIRST = (1999, 1)

@@ -104,7 +104,7 @@ choice, 15 Dec); the data is not.
 | 1 | USA and foreign filers | SEC companyfacts / FSDS | XBRL | stored | CORE, done |
 | 2 | IND | Screener lake, FY2015 onward (`yf-*` rows excluded) | yes | stored | CORE, done |
 | 3 | EU, EEA and UK | ESEF: all 17,628 non-Ukrainian filings with xBRL-JSON stored (11 Dec; 604 needed a second pass) and parsed: 92,892 facts, 3,961 entities, 1,830 linked to a symbol after the 15 Dec re-parse filled the GLEIF name batch that failed on 11 Dec (46%; the checklist wants 80%: GLEIF ISIN–LEI map still to do). | xBRL-JSON | stored | CORE, parsed |
-| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB): XBRL instances to 2018Q4, inline XBRL from 2019Q1, 1,500–2,750 reports a quarter. Read into tables on 15 Dec (`exchange twse-xbrl`, `country_data/twse_xbrl.py`): 115,671 reports, none failed, 54.4 million facts; Assets = Liabilities + Equity in 115,528 of 115,533. Still to do: link company codes to price symbols. | XBRL, iXBRL | 4 GB raw, 0.3 GB tables | CORE, done |
+| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB): XBRL instances to 2018Q4, inline XBRL from 2019Q1, 1,500–2,750 reports a quarter. Read into tables on 15 Dec (`exchange twse-xbrl`, `country_data/filings/twse_xbrl.py`): 115,671 reports, none failed, 54.4 million facts; Assets = Liabilities + Equity in 115,528 of 115,533. Still to do: link company codes to price symbols. | XBRL, iXBRL | 4 GB raw, 0.3 GB tables | CORE, done |
 | 5 | KOR | OpenDART | structured | 1–2 GB | CORE, needs a key |
 | 6 | CHN | BaoStock financials (approved 10 Dec): profit table complete for 2026Q1–Q3, 2025Q4 partial. BaoStock blacklisted the connection on 10 Dec at about 21:18 (error 10001011; known issue src-baostock-blacklist), so it is not called again until the user has the block lifted. Primary alternative: CNINFO (documents). | vendor-compiled | <0.5 GB | CORE, blocked |
 | 7 | JPN | EDINET annual reports (CSV variant) | XBRL/CSV | 10–20 GB | CORE, needs a key |
@@ -141,7 +141,7 @@ choice, 15 Dec); the data is not.
 
 **SKIP (no free primary source):** OIS term curves, CDS, EMBI, FX forwards and implied volatility, MOVE, commodity futures curves and LME stocks, MSCI valuations, IG/HY spreads, PMIs, surprise indices, EPFR.
 
-**Track C status, 12 Dec.** `scripts/track_c_score.py` scores every CORE item above, plus the classes already
+**Track C status, 12 Dec.** `scripts/reports/track_c_score.py` scores every CORE item above, plus the classes already
 stored, for the seven economies of the section 6 checklist, counting only current series: 44% for the catalogue as
 committed before this work, 90.5% on 12 Dec (118.5 of 131 scored cells), 88.4% if the three exclusions not yet
 checked at source (FCI for Japan and India, India's real yields) count as missing. Cells with no free primary

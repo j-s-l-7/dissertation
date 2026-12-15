@@ -1,7 +1,7 @@
 # Series catalogue, grouped by layer. Every row is:
 #   [code, country_iso3, source, source_code, name, unit, currency, kind]
 # freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change.
-# Fetch order (stages) lives in country_data/catalogue.py: indices + FX, sectors, commodities, rates,
+# Fetch order (stages) lives in country_data/core/catalogue.py: indices + FX, sectors, commodities, rates,
 # yields + credit, political, geographic.
 
 [layers.indices_broad]
@@ -2497,13 +2497,13 @@ rows = [
 ]
 
 # BIS monthly series for every economy (consumer prices from the long series, central bank total assets); the rows
-# are generated into config/series_universe.toml by country_data.universe (BIS_ALL).
+# are generated into config/series_universe.toml by country_data.core.universe (BIS_ALL).
 [layers.macro_monthly]
 freq = "M"
 rows = []
 
 # IMF quarterly series for every economy (national accounts, unemployment); rows generated into
-# config/series_universe.toml by country_data.universe (IMF_ALL).
+# config/series_universe.toml by country_data.core.universe (IMF_ALL).
 [layers.macro_quarterly]
 freq = "Q"
 rows = [

@@ -1,5 +1,5 @@
 /** What a question is about, and how wide to look (the "scope ladder"). Mirrors SCOPES_BY_KIND in
- * country_data/knowledge.py. */
+ * country_data/app/knowledge.py. */
 export type FocusKind = "price_point" | "company" | "series_point" | "series" | "market_sector" | "country" | "scorecard" | "view";
 export type Focus = { kind: FocusKind; id: string; label: string; date?: string; scope?: string };
 

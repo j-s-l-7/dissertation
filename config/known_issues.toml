@@ -105,7 +105,7 @@ fix = "Not fixed. Planned: compare results in CHN, TWN and IND with and without 
 [[issue]]
 id = "ind-weekend-sessions"
 market = "IND"
-period = "2010 onward (Scraper lake NSE files); fixed for 1994-2010 in country_data.india_history"
+period = "2010 onward (Scraper lake NSE files); fixed for 1994-2010 in country_data.equity.india_history"
 found = "2026-12-07"
 mechanism = "The Scraper lake's NSE daily-file fetcher asks for weekdays only, so NSE's weekend sessions (Saturday 6 Feb 2010; budget-day Saturdays; Diwali muhurat sessions on weekends) are missing. On the next session the stored return spans two sessions."
 effect = "Daily returns and volatility on those days are wrong (608 stocks on 8 Feb 2010); monthly returns are unaffected unless a month ends on a missing weekend session. Found while checking the 1994-2010 NSE history against the lake (99.8% of overlap days match once 8 Feb 2010 is left out)."

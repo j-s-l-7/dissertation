@@ -13,7 +13,7 @@ source_code formats:
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
   oecdsdmx   "CLI:USA:LI"             OECD SDMX data, one all-area download a day per pull (PULLS), area, measure
-  bisflows   "LBS.S.C.US"             BIS banking and debt-securities extract (country_data.macrodb.bis_flows), quarterly
+  bisflows   "LBS.S.C.US"             BIS banking and debt-securities extract (country_data.bulk.macro_builds.bis_flows), quarterly
   cot        "legacy:099741:noncommercial"   CFTC report:contract code:trader group -> net long (long - short), weekly
                                       (tables written by `bulk cot`)
   breadth    "USA:up12m"              market breadth from company characteristics (`bulk breadth`), monthly
@@ -41,10 +41,11 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .yahoo import NoData
+from country_data.sources.yahoo import NoData
+from country_data.core import paths
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (country-data-research-pipeline/0.1)"}
-RAW = Path(__file__).resolve().parents[2] / "data" / "raw" / "macro"
+RAW = paths.RAW / "macro"
 LICENCES = {
     "fedgsw": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2007)",
     "fedtips": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2010)",
@@ -375,7 +376,7 @@ def fetch_breadth(source_code: str, kind: str = "") -> pd.Series:
 def fetch_bocq(source_code: str, kind: str = "") -> pd.Series:
     """Quarterly Valet series (the Senior Loan Officer Survey) are dated at the quarter's first day: move them to its
     end, like every other quarterly series in the store."""
-    from .national import fetch_boc
+    from country_data.sources.national import fetch_boc
     s = fetch_boc(source_code, kind)
     s.index = pd.DatetimeIndex(s.index).to_period("Q").to_timestamp(how="end").normalize()
     return s[~s.index.duplicated(keep="last")]

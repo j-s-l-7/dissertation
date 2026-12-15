@@ -30,15 +30,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import derived, equity, events, text
-from .catalogue import LAYERS, STAGES, load_countries, load_series, plan, plan_layers, ranked
-from .sources import FETCHERS
-from .store import Store, now_utc
+from country_data.sources import derived
+from country_data.equity import prices as equity
+from country_data.text import leaders as events, wikipedia as text
+from country_data.core.catalogue import LAYERS, STAGES, load_countries, load_series, plan, plan_layers, ranked
+from country_data.sources import FETCHERS
+from country_data.core.store import Store, now_utc
+from country_data.core import paths
 
 # A series is flagged for a look when it is short, stale or has impossible values, per frequency.
 MIN_OBS = {"D": 250, "M": 24, "Q": 12, "Y": 5}
 MAX_STALE_DAYS = {"D": 10, "M": 95, "Q": 280, "Y": 800}  # BIS quarterly data lag about two quarters
-DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
+DEFAULT_DATA = paths.DATA
 
 
 def cmd_rank(_args) -> None:
@@ -158,7 +161,7 @@ def cmd_run_all(args) -> int:
                 name, cmd = pending.pop(0)
                 fh = open(log_dir / f"{name}.log", "w")
                 proc = subprocess.Popen([sys.executable, "-m", "country_data", "--data-dir", str(args.data_dir), *cmd],
-                                        stdout=fh, stderr=subprocess.STDOUT, cwd=Path(__file__).resolve().parent.parent)
+                                        stdout=fh, stderr=subprocess.STDOUT, cwd=paths.REPO)
                 running[name] = (proc, fh, time.monotonic())
             for name, (proc, fh, t0) in list(running.items()):
                 if proc.poll() is not None:
@@ -195,7 +198,7 @@ def cmd_serve(args) -> None:
     import uvicorn
     os.environ["COUNTRY_DATA_DIR"] = str(Path(args.data_dir).resolve())
     print(f"Viewer API: http://127.0.0.1:{args.port}/api  (frontend: cd frontend && npm run dev)")
-    uvicorn.run("country_data.api:app", host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run("country_data.app.api:app", host="127.0.0.1", port=args.port, log_level="warning")
 
 
 def _equity_workers(args, countries: list[str]) -> int:
@@ -209,7 +212,7 @@ def _equity_workers(args, countries: list[str]) -> int:
     py, log_dir = sys.executable, Path(args.data_dir) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     for i, group in enumerate(equity.partition(left, args.workers), 1):
-        cmd = (f"cd {Path(__file__).resolve().parent.parent} && until {py} -m country_data equity prices "
+        cmd = (f"cd {paths.REPO} && until {py} -m country_data equity prices "
                f"--country {' '.join(group)} --batch {args.batch} --pause {args.pause}; do sleep 1200; done")
         log = log_dir / f"equity-prices-w{i}.log"
         with open(log, "a") as fh:
@@ -244,27 +247,27 @@ def cmd_equity(args) -> int:
             print(f"STOPPED: {run['stopped']}. Re-run later; fetched symbols are skipped.")
             return 1
     elif args.action == "sectors":
-        from . import classify
+        from country_data.equity import classify
         df = classify.fetch_sectors(args.data_dir, log=lambda m: print(m, flush=True))
         print(f"\n{len(df)} companies with a sector and industry")
     elif args.action == "classify":
-        from . import classify
+        from country_data.equity import classify
         c = classify.classify(args.data_dir)
         print(classify.summary(c).to_string(index=False))
         print(f"\ntotal {len(c)}; primary common stock "
               f"{int(((c.listing_type == 'primary') & (c.security_type == 'Common')).sum())}")
     elif args.action == "delisted":
-        from . import delisted
+        from country_data.equity import delisted
         log = lambda m: print(m, flush=True)
         delisted.check(args.data_dir, log=log)
         df = delisted.build(args.data_dir, log=log)
         print(f"\n{len(df)} delisted companies from exchange sources ({int(df['adjusted'].sum())} adjusted)")
     elif args.action == "characteristics":
-        from . import characteristics
+        from country_data.equity import characteristics
         out = characteristics.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
         print(f"\n{out['latest']:,} companies with characteristics, {out['portfolio_rows']:,} portfolio rows")
     elif args.action == "build":
-        from . import equity_build
+        from country_data.equity import summaries as equity_build
         out = equity_build.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
         print(f"\n{out['stats']} company stats, {out['country_sector_rows']} country x sector x month rows")
         print(out["coverage"].to_string(index=False))
@@ -274,27 +277,27 @@ def cmd_equity(args) -> int:
 
 
 def cmd_exchange(args) -> int:
-    from . import exchanges
+    from country_data.equity import exchanges
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.source == "b3":
         first, last = (args.years + [None])[:2] if args.years else (1986, None)
         out = exchanges.b3_run(args.data_dir, first, last, log=log)
         print(f"\nB3 listing: {len(out):,} tickers, {int((~out['traded_recently']).sum()):,} no longer trading")
     elif args.source == "sec":
-        from . import sec
+        from country_data.filings import sec
         sec.run(args.data_dir, workers=args.workers, log=log)
     elif args.source == "sec-8k":
-        from . import sec
+        from country_data.filings import sec
         sec.write_8k(args.data_dir, workers=args.workers, log=log)
     elif args.source == "sec-foreign":
-        from . import sec
+        from country_data.filings import sec
         sec.write_foreign(args.data_dir, workers=args.workers, log=log)
     elif args.source == "foreign-docs":
-        from . import foreign_docs
+        from country_data.filings import sec_foreign_docs as foreign_docs
         foreign_docs.run(args.data_dir, since=args.since, limit=args.limit, log=log, worker=args.worker,
                          workers=args.workers, rate=args.rate or foreign_docs.RATE)
     elif args.source == "sec-13f":
-        from . import sec13f
+        from country_data.filings import sec_13f as sec13f
         sec13f.build(args.data_dir, log=log, workers=1)  # one worker: INFOTABLE files are large
         try:  # let a running viewer API pick up the new holdings
             import requests
@@ -302,22 +305,22 @@ def cmd_exchange(args) -> int:
         except Exception:
             pass
     elif args.source == "twse-margin":
-        from . import twse_margin
+        from country_data.equity import twse_margin
         twse_margin.build(args.data_dir, log=log)
     elif args.source == "twse-xbrl":
-        from . import twse_xbrl  # Taiwan XBRL financial reports (bulk twse_xbrl zips) -> facts per quarter
+        from country_data.filings import twse_xbrl  # Taiwan XBRL financial reports (bulk twse_xbrl zips) -> facts per quarter
         twse_xbrl.run(args.data_dir, workers=args.workers, log=log)
     elif args.source == "earnings-docs":
-        from . import earnings_docs
+        from country_data.filings import sec_earnings_docs as earnings_docs
         earnings_docs.run(args.data_dir, since=args.since, limit=args.limit, worker=args.worker,
                           workers=args.workers, log=log, scope=args.scope)
         if args.worker == 0:
             earnings_docs.index(args.data_dir)
     elif args.source == "short":
-        from . import shortdata
+        from country_data.equity import short_selling as shortdata
         shortdata.run(args.data_dir, log=log)
     elif args.source == "insider":
-        from . import insider
+        from country_data.filings import sec_insider as insider
         insider.run(args.data_dir, log=log)
     elif args.source == "baostock":
         exchanges.baostock_run(args.data_dir, workers=args.workers, everything=args.everything, log=log)
@@ -333,7 +336,7 @@ def cmd_exchange(args) -> int:
 
 
 def cmd_verify(args) -> int:
-    from . import verify
+    from country_data.quality import verify
     s = verify.run(args.data_dir, workers=args.workers, external=args.external, log=lambda m: print(m, flush=True))
     with pd.option_context("display.width", 200, "display.max_colwidth", 70):
         print(s.drop(columns="as_of").to_string(index=False))
@@ -341,14 +344,14 @@ def cmd_verify(args) -> int:
 
 
 def cmd_scorecard(args) -> int:
-    from . import scorecard
+    from country_data.research import scorecard
     out = scorecard.run(args.data_dir, log=lambda m: print(m, flush=True))
     print(out["backtest"].round(3).to_string(index=False))
     return 0
 
 
 def cmd_compounders(args) -> int:
-    from . import compounders
+    from country_data.research import compounders
     log = lambda m: print(m, flush=True)
     compounders.run(args.data_dir, log=log)
     compounders.run_india(args.data_dir, log=log)
@@ -356,38 +359,38 @@ def cmd_compounders(args) -> int:
 
 
 def cmd_fsds(args) -> int:
-    from . import fsds
+    from country_data.filings import sec_fsds as fsds
     fsds.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_esef(args) -> int:
-    from . import esef
+    from country_data.filings import esef
     esef.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_atlas(args) -> int:
-    from . import knowledge
+    from country_data.app import knowledge
     knowledge.build_atlas(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_regimes(args) -> int:
-    from . import regimes
+    from country_data.research import regimes
     regimes.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_dyads(args) -> int:
-    from . import dyads
+    from country_data.research import dyads
     log = lambda m: print(m, flush=True)
     (dyads.download if args.action == "download" else dyads.build)(args.data_dir, log=log)
     return 0
 
 
 def cmd_ml(args) -> int:
-    from . import ml_models
+    from country_data.models import ladder as ml_models
     log = lambda m: print(m, flush=True)
     if args.action == "canaries":
         return 0 if ml_models.canaries(args.data_dir, log=log) else 1
@@ -403,13 +406,13 @@ def cmd_ml(args) -> int:
 
 
 def cmd_ml_panel(args) -> int:
-    from . import ml_panel
+    from country_data.models import panel as ml_panel
     ml_panel.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_eod(args) -> int:
-    from . import exchange_eod
+    from country_data.equity import exchange_eod
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.action == "download":
         for m in args.markets:
@@ -424,13 +427,13 @@ def cmd_eod(args) -> int:
 
 
 def cmd_india(args) -> int:
-    from . import india_lake
+    from country_data.equity import india_lake
     india_lake.run(args.data_dir, args.snapshot, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_bulk(args) -> int:
-    from . import bulkfetch
+    from country_data.bulk import downloads as bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
     return 0
 
@@ -526,7 +529,7 @@ def main(argv=None) -> int:
 
 
 def cmd_india_history(args) -> None:
-    from . import india_history as ih
+    from country_data.equity import india_history as ih
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.action == "download":
         print(ih.download(args.data_dir, log=log))
@@ -538,7 +541,7 @@ def cmd_india_history(args) -> None:
 
 
 def cmd_universe(args) -> None:
-    from . import universe
+    from country_data.core import universe
     if args.action == "probe":
         universe.probe()
     if args.action == "economies":  # the macro tier's country list; build then adds its rows

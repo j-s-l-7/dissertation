@@ -22,7 +22,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .yahoo import NoData
+from country_data.sources.yahoo import NoData
+from country_data.core import paths
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (country-data-research-pipeline/0.1)"}
 LICENCES = {
@@ -147,7 +148,7 @@ def fetch_pinksheet(source_code: str, kind: str = "") -> pd.Series:
 
 # ---------------------------------------------------------------- uncertainty indices (author-published files)
 
-UNCERTAINTY_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "uncertainty"
+UNCERTAINTY_DIR = paths.RAW / "uncertainty"
 UNCERTAINTY_LICENCE = ("Free with citation: Ahir, Bloom and Furceri, World Uncertainty Index (worlduncertaintyindex.com); "
                        "Caldara and Iacoviello, Geopolitical Risk and Trade Policy Uncertainty (matteoiacoviello.com)")
 
@@ -155,7 +156,7 @@ UNCERTAINTY_LICENCE = ("Free with citation: Ahir, Bloom and Furceri, World Uncer
 def _uncertainty_file(pattern: str) -> Path:
     files = sorted(UNCERTAINTY_DIR.glob(pattern))
     if not files:
-        from ..bulkfetch import uncertainty
+        from country_data.bulk.downloads import uncertainty
         uncertainty(UNCERTAINTY_DIR.parents[1])
         files = sorted(UNCERTAINTY_DIR.glob(pattern))
     if not files:
@@ -196,7 +197,7 @@ def fetch_uncertainty(source_code: str, kind: str = "") -> pd.Series:
 
 # ---------------------------------------------------------------- Cboe volatility indices
 
-CBOE_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "cboe"
+CBOE_DIR = paths.RAW / "cboe"
 CBOE_LICENCE = ("Cboe index history files (cdn-api.cboe.com): furnished for convenience without accuracy guarantee; "
                 "personal research use, do not redistribute")
 
@@ -230,7 +231,7 @@ def fetch_cboe(source_code: str, kind: str = "") -> pd.Series:
 
 # ---------------------------------------------------------------- Jorda-Schularick-Taylor Macrohistory Database
 
-JST_PATH = Path(__file__).resolve().parents[2] / "data" / "raw" / "macro_history" / "JSTdatasetR6.xlsx"
+JST_PATH = paths.RAW / "macro_history" / "JSTdatasetR6.xlsx"
 JST_LICENCE = ("Jorda-Schularick-Taylor Macrohistory Database R6 (macrohistory.net): CC BY-NC-SA 4.0, "
                "non-commercial use with attribution")
 
@@ -238,7 +239,7 @@ JST_LICENCE = ("Jorda-Schularick-Taylor Macrohistory Database R6 (macrohistory.n
 @lru_cache(maxsize=None)
 def _jst() -> pd.DataFrame:
     if not JST_PATH.exists():
-        from ..bulkfetch import macro_history
+        from country_data.bulk.downloads import macro_history
         macro_history(JST_PATH.parents[2])
     return pd.read_excel(JST_PATH)
 
@@ -261,7 +262,7 @@ def fetch_jst(source_code: str, kind: str = "") -> pd.Series:
 
 # ---------------------------------------------------------------- IMF PortWatch (ship tracking)
 
-PORTWATCH_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "portwatch"
+PORTWATCH_DIR = paths.RAW / "portwatch"
 PORTWATCH_LICENCE = ("IMF PortWatch (IMF and University of Oxford, AIS-based estimates): IMF terms of use; research use "
                      "with attribution, check IMF terms before redistributing")
 
@@ -294,7 +295,7 @@ def fetch_portwatch(source_code: str, kind: str = "") -> pd.Series:
 
 CBN_LICENCE = ("Central Bank of Nigeria Statistical Bulletin (cbn.gov.ng): public statistics republished from the Nigerian "
                "Exchange; attribution, check terms before redistributing")
-CBN_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "cbn"
+CBN_DIR = paths.RAW / "cbn"
 CBN_SITE = "https://www.cbn.gov.ng"
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 

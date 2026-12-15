@@ -26,7 +26,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .yahoo import NoData
+from country_data.sources.yahoo import NoData
+from country_data.core import paths
 
 HEADERS = {"User-Agent": "country-data-research-pipeline/0.1"}
 LICENCES = {
@@ -76,7 +77,7 @@ BIS_XRU_AREAS = ["IN", "GB", "XM", "CH", "JP", "HK", "CN", "TW", "AU", "KR", "CA
 def _bis_xru(freq: str) -> pd.DataFrame:
     # Collection A = average of the period (the daily rate for D). Monthly A reaches back furthest
     # (GBP from 1791, ZAR from 1900; probed 2026-12-02).
-    from ..universe import markets
+    from country_data.core.universe import markets
     areas = BIS_XRU_AREAS + [m["iso2"] for m in markets() if m["iso2"] not in BIS_XRU_AREAS]
     url = (f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_XRU/1.0/{freq}.{'+'.join(areas)}..A"
            "?format=csv&detail=dataonly")
@@ -121,7 +122,7 @@ def _series(df: pd.DataFrame, period_col: str, value_col: str, freq: str, what: 
     return s.dropna()
 
 
-BIS_BULK_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "bis"
+BIS_BULK_DIR = paths.RAW / "bis"
 BIS_META = {"STRUCTURE", "STRUCTURE_ID", "ACTION"}
 
 
@@ -132,7 +133,7 @@ def _bis_bulk(flow: str) -> pd.DataFrame:
     import zipfile
     path = BIS_BULK_DIR / f"{flow}_csv_flat.zip"
     if not path.exists():
-        from ..exchanges import download_resume
+        from country_data.equity.exchanges import download_resume
         download_resume(f"https://data.bis.org/static/bulk/{flow}_csv_flat.zip", path, HEADERS)
     with zipfile.ZipFile(path) as z:
         df = pd.read_csv(z.open(z.namelist()[0]), low_memory=False)
@@ -213,7 +214,7 @@ def fetch_imf(source_code: str, kind: str = "", today: date | None = None) -> pd
     return _series(df, "year", "value", "Y", f"IMF {source_code}")
 
 
-IMF_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "imf"
+IMF_DIR = paths.RAW / "imf"
 IMF_DATA = "https://api.imf.org/external/sdmx/2.1/data/IMF.STA,{flow}/{pattern}?startPeriod=1800&detail=dataonly"
 
 
@@ -274,7 +275,7 @@ def fetch_imfsdmx(source_code: str, kind: str = "") -> pd.Series:
 
 
 WB_INCOME_URL = "https://datacatalogfiles.worldbank.org/ddh-published/0037712/DR0090754/OGHIST.xlsx"
-WB_INCOME_PATH = Path(__file__).resolve().parents[2] / "data" / "raw" / "worldbank" / "OGHIST.xlsx"
+WB_INCOME_PATH = paths.RAW / "worldbank" / "OGHIST.xlsx"
 INCOME_GROUP = {"L": 1, "LM": 2, "UM": 3, "H": 4}
 
 
