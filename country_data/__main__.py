@@ -45,6 +45,7 @@ DEFAULT_DATA = paths.DATA
 
 
 def cmd_rank(_args) -> None:
+    """Print the country priority list from config/countries.toml (score = relevance x speed to data)."""
     rows = [(i + 1, c.iso3, c.name, c.relevance, c.time_to_data, c.score, c.access)
             for i, c in enumerate(ranked(load_countries()))]
     print(pd.DataFrame(rows, columns=["rank", "iso3", "country", "relevance", "time_to_data", "score",
@@ -52,6 +53,7 @@ def cmd_rank(_args) -> None:
 
 
 def cmd_fetch(args) -> int:
+    """Fetch one stage, or the named layers, for all or some countries; store each series and write a run manifest."""
     countries = load_countries()
     only = set(args.country) if args.country else (
         {c.iso3 for c in ranked(countries)[: args.top]} if args.top else None)
@@ -103,6 +105,7 @@ def _leaders(root: Path, run: dict) -> None:
 
 
 def cmd_text(args) -> int:
+    """Dated text layers: current leaders (CIA World Leaders); Wikipedia politics and geography (set aside since 7 Dec)."""
     run, ok, bad = {"series": [], "failures": []}, 0, 0
     if args.kind == "leaders":
         _leaders(args.data_dir, run)
@@ -145,6 +148,7 @@ def _jobs(countries_text: list[str]) -> tuple[list[tuple[str, list[str]]], list[
 
 
 def cmd_run_all(args) -> int:
+    """The daily refresh: every fetch job at once, one process per layer group, then the store is consolidated."""
     store = Store(args.data_dir)
     store.migrate_meta()
     log_dir = Path(args.data_dir) / "logs" / f"{pd.Timestamp.now():%Y%m%d-%H%M%S}"
@@ -179,6 +183,7 @@ def cmd_run_all(args) -> int:
 
 
 def cmd_status(args) -> None:
+    """Print what is stored: series per layer, with first and last dates."""
     t = Store(args.data_dir).series_table()
     if t.empty:
         print("nothing stored yet")
@@ -223,6 +228,7 @@ def _equity_workers(args, countries: list[str]) -> int:
 
 
 def cmd_equity(args) -> int:
+    """Company data: universe (who is listed), prices, status, sectors, classify, delisted, build (summary tables), characteristics."""
     countries = args.country or list(equity.EXCHANGES)
     # India has no Yahoo exchange here but is a market for the steps that read stored prices (Scraper lake)
     lake_ok = args.action in ("build", "characteristics", "status")
@@ -277,6 +283,7 @@ def cmd_equity(args) -> int:
 
 
 def cmd_exchange(args) -> int:
+    """Exchanges' and regulators' own files: B3, TWSE, BaoStock, FinMind, SEC (filers, facts, 8-K, 6-K, 13F, insiders), short selling, Taiwan margin and XBRL reports."""
     from country_data.equity import exchanges
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.source == "b3":
@@ -336,6 +343,7 @@ def cmd_exchange(args) -> int:
 
 
 def cmd_verify(args) -> int:
+    """Cross-check prices, indices, FX and series between sources (local processes; --external adds one paced outside check)."""
     from country_data.quality import verify
     s = verify.run(args.data_dir, workers=args.workers, external=args.external, log=lambda m: print(m, flush=True))
     with pd.option_context("display.width", 200, "display.max_colwidth", 70):
@@ -344,6 +352,7 @@ def cmd_verify(args) -> int:
 
 
 def cmd_scorecard(args) -> int:
+    """Build the country scorecard and its backtest against later equity returns."""
     from country_data.research import scorecard
     out = scorecard.run(args.data_dir, log=lambda m: print(m, flush=True))
     print(out["backtest"].round(3).to_string(index=False))
@@ -351,6 +360,7 @@ def cmd_scorecard(args) -> int:
 
 
 def cmd_compounders(args) -> int:
+    """Build the US and India consistent-compounder company metrics from annual figures."""
     from country_data.research import compounders
     log = lambda m: print(m, flush=True)
     compounders.run(args.data_dir, log=log)
@@ -359,30 +369,35 @@ def cmd_compounders(args) -> int:
 
 
 def cmd_fsds(args) -> int:
+    """Read the SEC Financial Statement Data Sets into annual face-statement figures."""
     from country_data.filings import sec_fsds as fsds
     fsds.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_esef(args) -> int:
+    """Parse European annual reports (ESEF), link them to listed companies, write the figures table."""
     from country_data.filings import esef
     esef.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_atlas(args) -> int:
+    """Rebuild the store-wide atlas the chat reads first (data/curated/atlas/atlas.md)."""
     from country_data.app import knowledge
     knowledge.build_atlas(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_regimes(args) -> int:
+    """Fit volatility, fat-tail and two-state regime models to each benchmark index."""
     from country_data.research import regimes
     regimes.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_dyads(args) -> int:
+    """Country-pair history: download the raw files, then build the pair-year table."""
     from country_data.research import dyads
     log = lambda m: print(m, flush=True)
     (dyads.download if args.action == "download" else dyads.build)(args.data_dir, log=log)
@@ -390,6 +405,7 @@ def cmd_dyads(args) -> int:
 
 
 def cmd_ml(args) -> int:
+    """The pre-registered model ladder: canaries (leakage checks), run, evaluate, combine."""
     from country_data.models import ladder as ml_models
     log = lambda m: print(m, flush=True)
     if args.action == "canaries":
@@ -406,12 +422,14 @@ def cmd_ml(args) -> int:
 
 
 def cmd_ml_panel(args) -> int:
+    """Build the model training panel: one row per company and month."""
     from country_data.models import panel as ml_panel
     ml_panel.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_eod(args) -> int:
+    """End-of-day company prices from exchanges with no other source: download, then build."""
     from country_data.equity import exchange_eod
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.action == "download":
@@ -427,12 +445,14 @@ def cmd_eod(args) -> int:
 
 
 def cmd_india(args) -> int:
+    """Load India's companies, prices and fundamentals from the Scraper lake snapshot."""
     from country_data.equity import india_lake
     india_lake.run(args.data_dir, args.snapshot, log=lambda m: print(m, flush=True))
     return 0
 
 
 def cmd_bulk(args) -> int:
+    """Download publishers' whole files, or run a macro-investing build, for each named job."""
     from country_data.bulk import downloads as bulkfetch
     bulkfetch.run(args.data_dir, args.jobs, log=lambda m: print(m, flush=True))
     return 0
@@ -529,6 +549,7 @@ def main(argv=None) -> int:
 
 
 def cmd_india_history(args) -> None:
+    """India 1994-2010: download NSE daily files, build them, then splice them under the lake's prices."""
     from country_data.equity import india_history as ih
     log = lambda m: print(m, flush=True)  # noqa: E731
     if args.action == "download":
@@ -541,6 +562,7 @@ def cmd_india_history(args) -> None:
 
 
 def cmd_universe(args) -> None:
+    """Coverage: probe Yahoo candidates, write the economies list, regenerate config/series_universe.toml."""
     from country_data.core import universe
     if args.action == "probe":
         universe.probe()

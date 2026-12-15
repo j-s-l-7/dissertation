@@ -1,0 +1,40 @@
+# The project's description for Python tools: its name, the Python it needs and the packages it uses.
+# Nothing is installed from this file automatically. The packages live in ../venv (Python 3.14); the
+# versions below are the ones installed there on 16 Dec 2026, given as minimums.
+
+[project]
+name = "country-data"
+version = "0.1.0"
+description = "Free, official data on every country's economy, on markets and on listed companies, cleaned into a local store with a local viewer."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "pandas>=3.0",          # every table
+  "numpy>=2.4",
+  "pyarrow>=26.0",        # parquet files
+  "requests>=2.33",       # every download
+  "openpyxl>=3.1",        # publishers' Excel files
+  "yfinance>=1.2",        # Yahoo Finance (one client at a time)
+  "fastapi>=0.165",       # the local web API (country_data/app/api.py)
+  "pydantic>=2.14",
+  "uvicorn>=0.55",
+]
+
+[project.optional-dependencies]
+research = [              # country_data/research and country_data/models
+  "scikit-learn>=1.9",
+  "statsmodels>=0.15",
+  "arch>=9.0",
+  "lightgbm>=4.7",
+  "scipy>=1.18",
+]
+chat = ["anthropic>=2.16"]  # "Ask the data" (country_data/app/chat.py); needs a key in config/local.toml
+china = ["baostock>=0.9"]   # China A-shares (blocked by the source since 10 Dec 2026; not called)
+# The deep-learning tier (scripts/models/dl) runs in a separate environment, ../dl-env (Python 3.12):
+# torch, transformers, sentence-transformers, gymnasium, stable-baselines3, deepxde.
+
+[project.scripts]
+country-data = "country_data.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["country_data*"]

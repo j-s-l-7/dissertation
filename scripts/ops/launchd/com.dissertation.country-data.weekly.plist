@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template, not installed: launchd needs Full Disk Access for /bin/zsh and Python, which is not granted,
+     so scripts/ops/supervise.sh does this job instead. To install anyway: replace REPO_DIR with the
+     repository's absolute path, copy the file to ~/Library/LaunchAgents/ and run launchctl load on it. -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.dissertation.country-data.weekly</string>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
-    <string>/Users/brainx/Desktop/Data/financial-agent/dissertation/scripts/refresh.sh</string>
+    <string>REPO_DIR/scripts/refresh.sh</string>
     <string>weekly</string>
   </array>
   <!-- launchd runs a missed slot when the Mac wakes, unlike cron -->

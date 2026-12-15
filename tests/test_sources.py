@@ -1,0 +1,53 @@
+"""The per-series fetchers (country_data/sources): derived spreads, IMF and World Bank rules.
+
+Run: ../venv/bin/python -m unittest discover -s tests -t .   (from the repository root)
+"""
+import tempfile
+import unittest
+from datetime import date
+from unittest import mock
+from pathlib import Path
+
+import pandas as pd
+
+from country_data.sources import derived
+from country_data.core.store import Series, Store
+
+
+class DerivedTest(unittest.TestCase):
+    def test_spread_aligns_on_common_dates(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = Store(Path(d))
+            a = Series("AAA.YLD.10Y", "AAA", "yields", "a", "oecd", "x", "pct", "", "M", "yield_pct", "t")
+            b = Series("USA.YLD.10Y", "USA", "yields", "b", "oecd", "y", "pct", "", "M", "yield_pct", "t")
+            st.write(a, pd.Series([5.0, 6.0], index=pd.to_datetime(["2026-01-31", "2026-02-28"])), "t")
+            st.write(b, pd.Series([4.0, 4.5, 4.7], index=pd.to_datetime(["2025-12-31", "2026-01-31",
+                                                                         "2026-02-28"])), "t")
+            out = derived.compute("AAA.YLD.10Y - USA.YLD.10Y", st, {"AAA.YLD.10Y": a, "USA.YLD.10Y": b})
+            self.assertEqual(list(out.round(2)), [0.5, 1.3])  # 5.0-4.5, 6.0-4.7; 2025-12 has no A
+
+
+class ImfTest(unittest.TestCase):
+    def test_imf_drops_projection_years(self):
+        from country_data.sources import official
+        vals = {"FRA": {"2024": 113.1, "2025": 115.0, "2026": 116.2, "2031": 120.0}}
+        with mock.patch.object(official, "_imf_indicator", return_value=vals):
+            s = official.fetch_imf("FRA:GGXWDG_NGDP", today=date(2026, 12, 2))
+        self.assertEqual([d.year for d in s.index], [2024, 2025])
+        self.assertEqual(str(s.index[-1].date()), "2025-12-31")
+
+
+class WorldBankFallbackTest(unittest.TestCase):
+    def test_single_country_call_when_all_countries_gives_latest_only(self):
+        from unittest import mock
+        from country_data.sources import official
+        latest = pd.DataFrame([("USA", "2025", 3.1)], columns=["iso3", "year", "value"])
+        full = pd.DataFrame([("USA", str(y), 3.0) for y in range(1960, 2026)], columns=["iso3", "year", "value"])
+        with mock.patch.object(official, "_worldbank_indicator", return_value=latest), \
+             mock.patch.object(official, "_worldbank_country", return_value=full):
+            s = official.fetch_worldbank("USA:MS.MIL.XPND.GD.ZS")
+        self.assertEqual(len(s), 66)
+
+
+if __name__ == "__main__":
+    unittest.main()

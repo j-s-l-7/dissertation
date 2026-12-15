@@ -224,8 +224,9 @@ The dates slip by the time lost to:
   - Stop the SEC jobs and tell the user; never work around a block.
 
 **Restarts**
-- After a shutdown, follow the restart recipe in memory (laptop-project-map).
-- Also relaunch the 13F waiter and the Nasdaq chain.
+- After a shutdown, start the supervisor again (README section 5): `nohup caffeinate -i scripts/ops/supervise.sh >/dev/null 2>&1 & disown`
+  from `dissertation/`. It restarts the API and the viewer and runs any refresh that is due.
+- ESEF, Taiwan, ChinaBond, 6-K and the 13F and Nasdaq chains are complete (15 Dec); nothing else needs relaunching.
 - Filings jobs started 10 Dec, all resumable (stored files and quarters are skipped); from `dissertation/`, each as `nohup … & disown`:
   - `../venv/bin/python -m country_data bulk esef >> data/logs/bulk-esef.log 2>&1`, then `-m country_data esef` (parse);
   - `-m country_data bulk twse_xbrl >> data/logs/bulk-twse-xbrl.log 2>&1`;
