@@ -309,8 +309,8 @@ period = "all dates (government bond curve)"
 found = "2026-12-11"
 mechanism = "ChinaBond (CCDC), the official publisher of China's government bond yield curve, answers its curve query keylessly (a POST per day), but no terms of use for its data could be found on yield.chinabond.com.cn or chinabond.com.cn."
 effect = "China's curve in Track C is the OECD 10-year yield (monthly) only; no 2-, 5- or 30-year points."
-status = "open"
-fix = "Ask the user whether ChinaBond's curve may be used; if yes, collect month-end curves (about 250 requests, slowly)."
+status = "fixed"
+fix = "The user approved ChinaBond on 2026-12-15. Month-end curves from 2006 are stored as CHN.YLD.<tenor>_CB, 3 months to 50 years (layer yields; one request every 4 seconds, each day cached in data/raw/macro/chinabond/)."
 
 [[issue]]
 id = "src-fci-coverage"

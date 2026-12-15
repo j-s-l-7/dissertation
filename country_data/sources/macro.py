@@ -34,7 +34,7 @@ import os
 import re
 import time
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -64,6 +64,7 @@ LICENCES = {
     "shiller": "Robert J. Shiller online data (free; cite Shiller, Irrational Exuberance; no warranty)",
     "ecbcs": "European Commission (DG ECFIN) business and consumer surveys: reuse with attribution (Commission Decision 2011/833/EU)",
     "eurostat": "Eurostat: reuse with attribution (Commission Decision 2011/833/EU)",
+    "chinabond": "ChinaBond (CCDC) government bond yield curve: no terms of use found on its sites; used with the user's approval of 2026-12-15",
 }
 
 FED = "https://www.federalreserve.gov"
@@ -467,3 +468,67 @@ def fetch_eurostat(source_code: str, kind: str = "") -> pd.Series:
     freq = "Q" if p.index.str.contains("-Q").all() else "M" if p.index.str.match(r"^\d{4}-\d{2}$").all() else "Y"
     idx = pd.PeriodIndex(p.index.str.replace("-Q", "Q"), freq=freq).to_timestamp(how="end").normalize()
     return pd.Series(p.to_numpy(dtype=float), index=idx).sort_index()
+
+
+# ---- ChinaBond (CCDC) government bond yield curve ----
+# yield.chinabond.com.cn answers one keyless POST per day with the whole fitted curve as [[years, yield %], ...]
+# (0 to 30 years in 2006, to 50 years now); a non-trading day answers [], and so does every day before March 2006.
+# Month-end curves only: the last trading day of each finished month, dated at the calendar month end like every
+# monthly series in the store. One request every few seconds; each day's reply is kept for good under
+# raw/macro/chinabond/<date>.json (a past day never changes), so a stopped run resumes where it was.
+CB_URL = "https://yield.chinabond.com.cn/cbweb-mn/yc/searchYc"
+CB_GOVT = "2c9081e50a2f9606010a3068cae70001"  # "ChinaBond Government Bond Yield Curve (YTM)"
+CB_FIRST_MONTH = "2006-01"
+CB_PAUSE = 4.0  # seconds between requests
+CB_LOOKBACK = 10  # days searched back from a month end for its last trading day (Spring Festival can close a week)
+
+
+def _cb_day(day: date) -> list:
+    path = RAW / "chinabond" / f"{day:%Y-%m-%d}.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    if day >= date.today():
+        raise ValueError(f"ChinaBond: {day} is not a finished day")
+    query = (f"xyzSelect=txy&&workTimes={day:%Y-%m-%d}&&dxbj=0&&qxll=0,&&yqqxN=N&&yqqxK=K&&ycDefIds={CB_GOVT},"
+             "&&wrjxCBFlag=0&&locale=en_US")
+    waits = (CB_PAUSE, 30, 60, 120, 240, 300)  # a timeout or lost connection (also a Wi-Fi switch) is tried again for
+    for attempt, wait in enumerate(waits):       # about 12 minutes; any other error stops the run
+        time.sleep(wait)
+        try:
+            r = requests.post(f"{CB_URL}?{query}", headers=HEADERS, timeout=90)
+            break
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt == len(waits) - 1:
+                raise
+    r.raise_for_status()
+    reply = r.json()  # an HTML page (a block or a changed site) raises here and nothing is cached
+    curve = [c for c in reply if c.get("ycDefId") == CB_GOVT]
+    points = (curve[0].get("seriesData") or []) if curve else []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(points))
+    tmp.replace(path)
+    return points
+
+
+@lru_cache(maxsize=None)
+def _cb_month_ends() -> pd.DataFrame:
+    """Rows: calendar month ends from 2006 to the last finished month; columns: maturity in years (rounded to 4 dp)."""
+    rows = {}
+    for month in pd.period_range(CB_FIRST_MONTH, pd.Period(date.today(), "M") - 1, freq="M"):
+        end = month.to_timestamp(how="end").date()
+        for back in range(CB_LOOKBACK + 1):
+            points = _cb_day(end - timedelta(days=back))
+            if points:
+                rows[pd.Timestamp(end)] = {round(float(t), 4): float(y) for t, y in points}
+                break
+    return pd.DataFrame.from_dict(rows, orient="index").sort_index()
+
+
+def fetch_chinabond(source_code: str, kind: str = "") -> pd.Series:
+    """source_code: maturity in years ("0.25", "10"). Values in percent, month end."""
+    df = _cb_month_ends()
+    years = round(float(source_code), 4)
+    if years not in df.columns:
+        raise NoData(f"ChinaBond: no {source_code}-year point")
+    return df[years].dropna()

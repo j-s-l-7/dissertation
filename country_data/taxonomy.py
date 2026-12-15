@@ -309,6 +309,9 @@ def _track_c() -> dict:
         out[f"YLD.{t}_AAA"] = (D_RATES, "Government bond yields", f"{label(t)} (AAA curve)", {"tenor": t})
         out[f"REAL.{t}_ZC"] = (D_RATES, "Real yields (inflation-linked)", label(t), {"tenor": t})
         out[f"BEI.{t}_ZC"] = (D_RATES, "Breakeven inflation", label(t), {"tenor": t})
+    for t in ("3M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y", "50Y"):
+        out[f"YLD.{t}_CB"] = (D_RATES, "Government bond yields", f"{label(t)} (ChinaBond curve, month end)",
+                              {"tenor": t})
     out["REAL.LONG_D"] = (D_RATES, "Real yields (inflation-linked)", "Long-term", {"tenor": "LONG"})
     out["BEI.LONG_D"] = (D_RATES, "Breakeven inflation", "Long-term", {"tenor": "LONG"})
     out["BEI.5Y5Y"] = (D_RATES, "Breakeven inflation", "5-year, 5 years forward", {"tenor": "5Y5Y"})
@@ -415,6 +418,7 @@ def classify_series(s: Series) -> dict:
         else "Publisher terms (central bank; free with attribution)" if s.source in ("nyfed", "boeiadb", "boecurve",
                                                                                    "boj", "chicagofed")
         else "Personal use only (Yahoo)" if s.source == "yahoo"
+        else "Publisher terms (none found; used with the user's approval, 2026-12-15)" if s.source == "chinabond"
         else "Publisher terms (not classified)",
         **extra,
     }

@@ -72,7 +72,7 @@ ITEMS = {
         "USA": [[f"USA.YLD.{t}_D", f"USA.YLD.{t}_ZC"] for t in T4], "EMU": [[f"EMU.YLD.{t}_AAA"] for t in T4],
         "GBR": [[f"GBR.YLD.{t}_ZC"] for t in T4], "JPN": [[f"JPN.YLD.{t}_D"] for t in T4],
         "CAN": [[f"CAN.YLD.{t}_D"] for t in ("2Y", "5Y", "10Y", "LONG")],
-        "CHN": fallback(["CHN.YLD.10Y"], "src-chinabond-terms", True),
+        "CHN": [[f"CHN.YLD.{t}_CB"] for t in T4],
         "IND": fallback(["IND.YLD.10Y"], "src-fbil-recaptcha", True)},
     "Real yields and breakevens": {"USA": [["USA.REAL.10Y_ZC"], ["USA.BEI.10Y_ZC"]],
                                    "GBR": [["GBR.REAL.10Y_ZC"], ["GBR.BEI.10Y_ZC"]],
