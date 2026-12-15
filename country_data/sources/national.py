@@ -11,6 +11,7 @@ source_code formats:
 from __future__ import annotations
 
 import io
+import os
 import re
 import time
 from datetime import date
@@ -48,10 +49,20 @@ def _month_end(periods) -> pd.DatetimeIndex:
 
 @lru_cache(maxsize=None)
 def _mof_table() -> pd.DataFrame:
-    url = "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/historical/jgbcme_all.csv"
-    df = pd.read_csv(io.StringIO(_get(url).text), skiprows=1, na_values=["-"])
-    df.index = pd.to_datetime(df.pop("Date"), format="%Y/%m/%d")
-    return df
+    """jgbcme_all.csv holds the history to the end of last month; jgbcme.csv holds the current month."""
+    base = "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate"
+    parts = []
+    for url in (f"{base}/historical/jgbcme_all.csv", f"{base}/jgbcme.csv"):
+        try:
+            df = pd.read_csv(io.StringIO(_get(url).text), skiprows=1, na_values=["-"])
+        except requests.RequestException:
+            if parts:  # the current-month file is optional: keep the history
+                continue
+            raise
+        df.index = pd.to_datetime(df.pop("Date"), format="%Y/%m/%d", errors="coerce")  # the file ends with a note
+        parts.append(df[df.index.notna()])
+    df = pd.concat(parts).sort_index()
+    return df[~df.index.duplicated(keep="last")]
 
 
 def fetch_mof_jp(source_code: str, kind: str = "") -> pd.Series:
@@ -193,9 +204,21 @@ CBOE_LICENCE = ("Cboe index history files (cdn-api.cboe.com): furnished for conv
 def fetch_cboe(source_code: str, kind: str = "") -> pd.Series:
     """source_code is the Cboe index name ("VIX"): the daily close (or the single value column)."""
     path = CBOE_DIR / f"{source_code}_History.csv"
-    if not path.exists():
-        from ..bulkfetch import cboe_vol
-        cboe_vol(CBOE_DIR.parents[1])
+    if not path.exists() or time.time() - path.stat().st_mtime > 20 * 3600:
+        # nothing else refreshes these files (bulk cboe_vol only runs by hand): fetch this one, via a temp file, and
+        # keep the stored copy if Cboe does not answer (completion then shows the lag)
+        try:
+            r = requests.get(f"https://cdn-api.cboe.com/api/global/us_indices/daily_prices/{source_code}_History.csv",
+                             headers=HEADERS, timeout=120)
+            r.raise_for_status()
+            if not r.content.lstrip().upper().startswith(b"DATE"):
+                raise ValueError(f"Cboe {source_code}: unexpected reply")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+            tmp.write_bytes(r.content)
+            tmp.replace(path)
+        except (requests.RequestException, ValueError):
+            pass
     if not path.exists():
         raise NoData(f"no Cboe file for {source_code}")
     df = pd.read_csv(path)

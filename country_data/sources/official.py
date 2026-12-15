@@ -177,7 +177,7 @@ def fetch_ecb(source_code: str, kind: str = "") -> pd.Series:
     flow, key = source_code.split("/", 1)
     r = _get(f"https://data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata")
     df = pd.read_csv(io.StringIO(r.text))
-    freq = "D" if key.startswith(("B.", "D.")) else "M"
+    freq = "D" if key.startswith(("B.", "D.")) else "Q" if key.startswith("Q.") else "M"
     return _series(df, "TIME_PERIOD", "OBS_VALUE", freq, f"ECB {source_code}")
 
 

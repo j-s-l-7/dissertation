@@ -441,8 +441,12 @@ def _bs_fin_worker(args) -> dict:
     """One BaoStock session: one table and quarter for its share of codes. Rows (and a placeholder for a code
     with no data) go to a part file every 100 codes, so a restart resumes within the quarter."""
     root, table, y, q, codes, worker = args
+    import socket
     import time
     import baostock as bs
+    # baostock sets no timeout: a connection left dead by sleep or a network change would hang the session (and
+    # the quarter) for good. With one, the call fails, and the retry logs in again on a fresh connection.
+    socket.setdefaulttimeout(60)
     out = exchange_dir(root, "CHN") / "financials" / table
     part, log = out / f"{y}Q{q}.w{worker}.part.parquet", exchange_dir(root, "CHN") / f"fin_worker{worker}.log"
     have = pd.read_parquet(part) if part.exists() else pd.DataFrame()
@@ -494,9 +498,11 @@ def _bs_fin_worker(args) -> dict:
 def baostock_financials(root: Path, workers: int = 4, tables=None, first: int = 2007, log=print) -> int:
     """BaoStock quarterly financial tables for every A-share listed in the quarter, from 2007Q1 (BaoStock's
     first), newest quarter first; one file per table and quarter: financials/<table>/<year>Q<q>.parquet."""
+    import socket
     import time
     from concurrent.futures import ProcessPoolExecutor
     from datetime import timedelta
+    socket.setdefaulttimeout(120)  # see _bs_fin_worker; the listing reply is large, so allow longer
     listing = baostock_listing(root)
     ipo = pd.to_datetime(listing["ipo_date"], errors="coerce")
     out_date = pd.to_datetime(listing["out_date"], errors="coerce")  # empty for a listed stock
