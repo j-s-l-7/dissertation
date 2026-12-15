@@ -1,451 +1,540 @@
-# dissertation
+# Country, market and company database
 
-This folder holds country-level market, rates, political, geographic and macro data for the countries a
-resident Indian can reach through GIFT City (GIFT IFSC). It has three parts:
+**In one sentence:** this project downloads free, official data about the economy of every country, about
+financial markets, and about listed companies and their reports; it cleans the data into tidy tables on this laptop
+and shows them in a small website that runs on the laptop.
 
-- `country_data/`: the scrapers and parquet store.
-- `country_data/api.py`: a local FastAPI service.
-- `frontend/`: a Next.js viewer for browsing and studying the data by hand. It is built the same way as
-  the Rebirth Assistant frontend (Next 16, React 19, Tailwind v4, an `/api` backend).
+It is the data foundation for a dissertation in macroeconomics. The rule for now is **collect first, analyse later**:
+no scoring or modelling until the collection is complete.
 
-Everything stays on this machine. Nothing is published, and Yahoo data is personal-use only.
+> **Status on 15 December 2026**
+> - **For the research:** about **85%** complete ([how this is measured](#2-how-complete-is-it)).
+> - **As a macro-investing ("macro hedge fund style") database:** **90.5%** on its scorecard.
+> - **Size:** **100.7 GB** in this project's `data` folder, plus **5.0 GB** of India company documents kept
+>   in a neighbouring project ([details](#1-whats-in-it-in-numbers)).
 
-What is collected, what is still missing and in what order is tracked in `docs/DATASET_PLAN.md`. The viewer's
-**Completion** tab gives live counts per country (series, companies and filings: stored, running, unavailable),
-and **Data quality** lists every known issue (`config/known_issues.toml`), including each source skipped
-because it blocks scripts.
+---
 
-## Run
+## Contents
 
-```bash
-cd dissertation
-nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown   # usual way: keeps API and viewer up, runs the refreshes
-../venv/bin/python -m country_data run-all --parallel 18 --no-wikipedia   # all country scrapers at once (about 1-2 min)
-../venv/bin/python -m country_data serve                   # API on http://127.0.0.1:8000/api
-cd frontend && npm run dev                                 # viewer on http://localhost:3000
-```
+0. [Start here: the two-minute tour](#0-start-here-the-two-minute-tour)
+1. [What's in it, in numbers](#1-whats-in-it-in-numbers)
+2. [How complete is it?](#2-how-complete-is-it)
+3. [Where everything is (folder map)](#3-where-everything-is-folder-map)
+4. [How data moves through the system](#4-how-data-moves-through-the-system)
+5. [What runs by itself (schedule)](#5-what-runs-by-itself-schedule)
+6. [Now, next, and waiting on you](#6-now-next-and-waiting-on-you)
+7. [Commands to copy and paste](#7-commands-to-copy-and-paste)
+8. [The data in detail](#8-the-data-in-detail)
+9. [The viewer (the local website)](#9-the-viewer-the-local-website)
+10. [Rules we follow](#10-rules-we-follow)
+11. [Licences, caveats and known problems](#11-licences-caveats-and-known-problems)
+12. [Glossary: plain words for technical terms](#12-glossary-plain-words-for-technical-terms)
 
-Wikipedia and Wikidata jobs are left out of every refresh (primary sources only), and the text collected
-earlier was moved to `data/excluded/`.
+---
 
-Other commands:
+## 0. Start here: the two-minute tour
 
-```bash
-../venv/bin/python -m country_data rank                    # country priority list
-../venv/bin/python -m country_data fetch --stage 1         # one stage; or --layer fx_official; --country USA GBR
-../venv/bin/python -m country_data text wikipedia          # politics/geography text: excluded from the dataset, kept for reference
-../venv/bin/python -m country_data status                  # what is stored
-../venv/bin/python -m country_data equity universe         # company list per market (Yahoo screener)
-../venv/bin/python -m country_data equity prices           # full daily price history per company (hours; resumable)
-../venv/bin/python -m country_data equity sectors          # sector and industry per company
-../venv/bin/python -m country_data equity classify         # security type, listing type, size (offline, seconds)
-../venv/bin/python -m country_data equity delisted         # delisted companies from exchange files (China, Taiwan, Brazil)
-../venv/bin/python -m country_data equity build            # company stats, monthly panels, market x sector, coverage
-../venv/bin/python -m country_data exchange sec --workers 6   # US filers, delistings, XBRL facts, annual table (~10 min)
-../venv/bin/python -m country_data universe probe|build|economies      # top-50 markets: Yahoo candidates, catalogue rows, economy list
-../venv/bin/python -m country_data india-history download|build|splice # India: NSE daily files 1994-2010
-../venv/bin/python -m country_data eod download|build <market>         # exchange end-of-day prices: moex pse tsetmc bvl ngx (nasdaq: US check)
-../venv/bin/python -m unittest discover -s tests -t .      # offline tests
-```
+Think of the project as a library with three floors:
 
-Re-running is safe. New values overwrite stored ones on the same date, and each manifest counts how
-many past values the source revised. Each series has its own metadata file, so parallel scrapers never
-overwrite each other. After a run, `POST /api/reload` (or restarting `serve`) picks up new series.
+| Floor | Folder | What is there | Who puts it there |
+|---|---|---|---|
+| Ground floor: the delivery room | `data/raw/` | Files exactly as they came from each source (zip files, CSV files, web pages) | Download jobs (`bulk`, `exchange`, `eod`) |
+| First floor: the shelves | `data/curated/` | Clean, tidy tables: one file per series, one file per company | Cleaning jobs (`fetch`, `run-all`, `equity build`, the parsers) |
+| Top floor: the reading room | the viewer, <http://localhost:3000> | Charts, tables, filters and a search over everything | The API (`country_data/api.py`) and the viewer (`frontend/`) |
 
-## Supervisor and scheduled refresh
+- **To look at the data:** open <http://localhost:3000> while the supervisor is running (section 5).
+- **To see what is complete and what is still coming:** the viewer's **Completion** tab.
+- **To see every known problem in the data:** the viewer's **Data quality** tab, which reads `config/known_issues.toml`.
+- **To see the plan:** `docs/DATASET_PLAN.md`.
+- **To count everything again:** `../venv/bin/python scripts/inventory.py` (section 1 was made with it).
+- **What goes to GitHub:** only the code and the documents. The repository `j-s-l-7/dissertation` is **public**.
+  The `data/` folder is never uploaded (it is listed in `.gitignore`), and Yahoo data must not be shared.
 
-`scripts/supervise.sh` keeps the store working while the laptop is on. Every minute it checks the API
-(`/api/health`; an HTTP error counts as down) and the viewer, and restarts whichever stopped answering. It also
-runs two refresh blocks, one after the other in the same loop, so there is never more than one Yahoo client:
+---
 
-- **Daily from 06:00:** BIS and IMF bulk files, catalogue rows (`universe build`, which rewrites
-  `config/series_universe.toml`), the country series (`run-all --parallel 18 --no-wikipedia`), scorecard,
-  atlas, API reload. Log: `data/logs/scheduled-daily.log`.
-- **Sundays from 07:00:** company prices (Yahoo, one client), India from the latest Scraper lake snapshot plus
-  the NSE 1994-2010 splice, company stats and characteristics, US compounders, TWSE margin days, country pairs,
-  new 13F quarters, atlas. Log: `data/logs/scheduled-weekly.log`.
+## 1. What's in it, in numbers
 
-```bash
-nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown   # start (survives closing the terminal)
-pkill -f scripts/supervise.sh                                       # stop
-```
+Counted on 15 December 2026 by `scripts/inventory.py` (it writes `data/curated/inventory.json`).
 
-Each block records its day in `data/logs/supervisor.state` (`daily=YYYY-MM-DD`, `weekly=YYYY-MM-DD`). A block
-that is due runs as soon as the supervisor starts, so when restarting after 06:00 on a day whose refresh should
-not run again, append that day's `daily=` line first. The supervisor's own log is `data/logs/supervisor.log`.
+| What | How much | From | Where it lives |
+|---|---|---|---|
+| **Country data series** (economy, markets, politics, geography) | **18,577** series in 38 layers, for **220** economies; **6.20 million** data points | 1791 | `data/curated/obs/<layer>/<code>.parquet` |
+| **Company daily prices** | **54,079** companies in **48** stock markets; **184 million** daily price rows; delisted companies included where a source has them | 1962 (USA) | `data/curated/equity/prices/<country>/<symbol>.parquet` |
+| Company monthly measures (momentum, volatility, liquidity, beta, ...) | **9.0 million** company-months | 1962 | `data/curated/equity/characteristics/` |
+| **US company reports (SEC EDGAR)** | **17.8 million** reported numbers (XBRL facts); 995,055 filers; 448,388 earnings-release texts; 512,515 interim reports of foreign companies (6-K); 7.3 million insider trades; 312,839 fund-holding records (13F) | 1995 (6-K), 2003 (earnings texts), 2009 (XBRL) | `data/curated/equity/exchange/USA/`, texts in `data/raw/sec_*` |
+| **European company annual reports (ESEF)** | 17,628 reports from 30 countries; 92,892 headline numbers; 3,961 companies, 1,831 of them matched to a stock | 2018 (mostly 2020 on) | `data/curated/equity/exchange/EUR/`, files in `data/raw/esef/` |
+| **Taiwan company reports (XBRL)** | 115,671 reports over 55 quarters; **54.4 million** reported numbers; balance sheets add up in 115,528 of 115,533 reports | 2013 | `data/curated/equity/exchange/TWN/xbrl/` |
+| **India company documents and figures** | 86,713 documents (29,441 annual reports, 24,830 earnings-call transcripts, 32,442 call presentations); 8.2 million reported numbers | 1998 | documents: `~/Scraper - Screener.in/data/documents`; index and numbers: `data/curated/text/`, `data/curated/equity/exchange/IND/` |
+| Futures positions of traders (CFTC) | 530,043 market-weeks | 1986 | `data/curated/positioning/` |
+| First-release ("as known then") data | 27 vintage files (US and 21 OECD economies) | 1965 | `data/curated/vintages/` |
+| Relations between countries | 108,366 country-pair-years (alliances, conflicts, trade, UN votes) | 1815 | `data/curated/dyads/` |
 
-**Power.** Keep the laptop on mains power, ideally with the Mac's own adapter: a 25 W USB-C charger cannot keep
-up under heavy load. On battery with the lid closed the Mac goes into clamshell sleep, which `caffeinate -i`
-cannot prevent, and a flat battery stops every job. The long downloads (6-K, ESEF, Taiwan, Hong Kong, BaoStock)
-are not supervised. The commands to relaunch them after a shutdown are in `docs/DATASET_PLAN.md` (section 5,
-Restarts); they all resume where they stopped.
+**Size on disk** (measured with `du` on 15 December 2026):
 
-launchd is not used: macOS protects `~/Desktop`, and launchd jobs would need Full Disk Access for `/bin/zsh`
-and Python. The plists in `scripts/launchd/` are kept for that case; the copies installed in
-`~/Library/LaunchAgents` still point to the folder's old location and do nothing.
-
-## Operating rules
-
-The full list is in `docs/DATASET_PLAN.md` (section 5). In short:
-
-- **Sources:** primary sources only (no Wikipedia). A vendor-compiled source needs the user's approval
-  (BaoStock financials, approved 2026-12-10).
-- **Blocks:** never work around a bot check, a 403 or a terms page. Record the source as skipped in
-  `config/known_issues.toml` instead.
-- **Rates:** SEC at most 9.5 requests a second in total and one SEC job at a time; one Yahoo client; one
-  client per host.
-- **Writes:** the bulk downloaders write to a temporary file and rename it when complete, so an interrupted job
-  leaves no truncated file.
-- **Packages:** no pip installs without the user's approval.
-
-## Stages (fetch order)
-
-| Stage | What | Sources |
+| Part | Size | Files |
 |---|---|---|
-| 1 | Broad indices; FX vs USD; official FX vs EUR; BIS official FX vs USD (daily from 1953-94, monthly from 1957; GBP from 1791); US-listed country ETFs (what NSE IX sells) | Yahoo, ECB, BIS |
-| 2 | Sectors (ETFs where no free index history exists) | Yahoo |
-| 3 | Commodities: daily futures; monthly Pink Sheet from 1960 | Yahoo, World Bank |
-| 4 | Policy and 3-month rates; Brazil Selic daily | BIS, OECD, BCB |
-| 5 | 10Y yields (monthly; daily for EA, Japan from 1974, Canada); spread vs US 10Y | OECD, ECB, Japan MoF, Bank of Canada |
-| 6 | Governance (WGI); policy uncertainty (EPU); leader timelines; politics text as of each date | World Bank, EPU, Wikidata, Wikipedia |
-| 7 | Geography indicators; capital and distance to New Delhi; geography text | World Bank, Wikidata, Wikipedia |
-| 8 | Economy and demographics: population, age structure, GDP per capita, inflation, CA; government debt and balances (central from 1950, long-run public debt from 1800) | World Bank, IMF |
-| 9 | Company data: about 53,000 securities in 48 markets on 10 Dec 2026, 4,395 of them delisted (live counts in the Completion tab); full daily prices, dividends, splits; sector, industry, security type, listing type, size | Yahoo; exchange files (B3, TWSE, BaoStock, NSE, MOEX, PSE, TSETMC, BVL, NGX); the Scraper lake for India; rules in `classify.py` |
+| `data/raw/` (downloads as received) | 88.4 GB | 1,018,135 |
+| of which European annual reports (uncompressed JSON) | 57.4 GB | 17,629 |
+| `data/curated/` (clean tables) | 11.3 GB | 149,565 |
+| everything in `data/` (measured at 18:20) | **100.4 GB** | 1,168,494 |
+| added later on 15 Dec: Taiwan tables, ChinaBond replies | 0.3 GB | 446 |
+| India documents (outside this repository) | 5.0 GB | 86,873 |
+| India source database, the Scraper's lake (outside this repository; its prices and figures are copied into `data/curated`, so not counted twice above) | 11.9 GB | 9,253 |
 
-## Ranking
+**Including India:** the data this project holds comes to about **105.7 GB** (100.7 + 5.0), or about **117.6 GB** if the
+Scraper's database is counted as well.
 
-`config/countries.toml` scores each country as relevance × (6 − time_to_data).
+---
 
-- **relevance:** how much the market matters to Indians investing abroad via GIFT City.
-- **time_to_data:** how easy it is to get all stages for free.
-- **access tags:** `now`, `now_press` (press reports only), `announced`, `indirect` (through funds).
+## 2. How complete is it?
 
-The evidence is in `../reports/GIFT City country data priority.md`. IFSCA regulates GIFT IFSC and RBI's
-LRS governs the remittance. SEBI circulars cover only the IFSC-FPI route and the onshore MF overseas cap.
+### 2.1 For the research
 
-## Layout
+The yardstick is the list of essential items in `docs/DATASET_PLAN.md`, in three equal parts: country macro data,
+companies (prices and reports together, as one part), and the macro-investing database. The weights are a judgement;
+scoring every item equally would give a lower figure.
+
+| Part | Before the macro-investing build (11 Dec) | Now (15 Dec) | What is still missing |
+|---|---|---|---|
+| Country macro data (220 economies) | ~90% | ~90% | real exchange rates outside the BIS sets, crisis dates beyond the 18 long-run countries, 2024 income groups |
+| Companies: prices | ~85% | ~85% | second sources for Singapore and Korea, markets beyond the 48, the cross-check run in every market |
+| Companies: reports | ~55% | **~65%** | Japan and Korea (need your keys), China (blocked at source), European matching (46%; target 80%). Taiwan was added on 15 Dec |
+| Macro-investing database | ~40% | **90.5%** | see 2.2 |
+| **Overall** | **~65%** | **~85%** | (90 + 75 + 90.5) ÷ 3 = 85.2, where 75 is the average of prices (85) and reports (65) |
+
+Everything already set up for collection is stored: 99.8% of the catalogue's series (18,577 of 18,608; 1,463 more
+are "unavailable at source"), every company with a price source, and every queued filing. What is missing is
+collection that has not been built yet, or that needs a key or a source that refuses scripts.
+
+About a quarter of the stored series (4,679) are **behind**: their newest value is older than usual for their
+frequency (more than 10 days for daily data, 95 for monthly, 280 for quarterly, 800 for yearly). Most of these are
+sources that publish late or have stopped; the Completion tab lists them per country.
+
+### 2.2 As a macro-investing database
+
+`scripts/track_c_score.py` scores the essential macro-investing items (20 rows: rates, curves, real yields, FX and
+carry, equity, commodities, volatility, credit, lending surveys, flows, leading indicators, financial conditions,
+positioning, balance of payments, data vintages) for seven economies: the US, the euro area, the UK, Japan, Canada,
+China and India. A cell counts only when its series is current.
+
+| Date | Score | Note |
+|---|---|---|
+| before 11 Dec | 44% | the catalogue as it was |
+| 12 Dec | 90.5% (118.5 of 131 cells) | after the macro-investing build |
+| 15 Dec | **90.5%** (118.5 of 131 cells) | ChinaBond curve added; the US zero-coupon and inflation-linked curves count as stale because the Fed's file ends on 4 Dec (more than 10 days) |
+| 15 Dec, cautious | 88.4% | counting the 3 exclusions not yet checked at source as missing |
+
+**Not in the score, because no free primary source exists:** credit default swaps, emerging-market bond indices,
+overnight-index-swap curves, FX forwards and options, the MOVE index, commodity futures curves, LME stocks, MSCI
+valuations, investment-grade and high-yield spreads, purchasing managers' indices, surprise indices, and fund
+flows (EPFR). A professional macro fund buys these from data vendors; this database does not have them.
+
+---
+
+## 3. Where everything is (folder map)
 
 ```
-data/curated/obs/<layer>/<code>.parquet   (code, date, value): same shape as the Scraper lake's macro.series_daily
-data/curated/meta/<code>.json             per-series metadata, licence and quality (series.parquet = snapshot)
-data/curated/text/*.parquet               politics_<ISO> (dated Wikipedia snapshots), geography_<ISO>, geo_facts
-data/curated/events/leaders*.parquet      dated heads of government/state, plus a vintage per fetch
-data/manifests/<run>.json                 per-run record: rows, dates, gaps, revisions, failures
-data/logs/<run>/<scraper>.log             one log per scraper from run-all
-data/curated/equity/company.parquet       company universe (one row per Yahoo symbol); universe/<date>.parquet keeps every build
-data/curated/equity/prices/<ISO3>/<symbol>.parquet    symbol, date, OHLC, adj_close, volume, available_from
-data/curated/equity/actions/<ISO3>/<symbol>.parquet   dividends and splits
-data/curated/equity/sectors.parquet       sector and industry (Yahoo screener)
-data/curated/equity/classification.parquet  security type, listing type (+ rule), sector, industry, size
-data/curated/equity/exchange/<ISO3>/      exchange-sourced listings, prices and filing figures (CHN/financials/<table>/<year>Q<q>.parquet, EUR/esef_annual.parquet)
-data/raw/<source>/                        raw downloads (sec_foreign, esef, twse_xbrl, hkex, bis, imf, ...)
+dissertation/                     this repository (code and documents; on GitHub)
+├── README.md                     this guide
+├── docs/
+│   └── DATASET_PLAN.md           the plan: what to collect, in what order, and the "dataset ready" checklists
+├── config/                       settings and lists, all plain text
+│   ├── series.toml               the catalogue: every country series, its source and its code (hand-written)
+│   ├── series_universe.toml      more catalogue rows, generated by `universe build` (do not edit by hand)
+│   ├── universe.toml             the 50 largest stock markets and where each one's prices come from
+│   ├── countries.toml            country list, access routes and priority scores
+│   ├── economies.toml            all 217 World Bank economies: region, income group
+│   ├── regions.toml              UN regions (M49)
+│   ├── known_issues.toml         every known data problem: what, why, effect, fix (the Data quality tab)
+│   ├── ml_prereg.toml, dl_prereg.toml   model plans registered before any fit (for later; not in use now)
+│   └── local.toml                private keys (never committed; you create it)
+├── country_data/                 the Python package that does all the work
+│   ├── __main__.py               the command line: `python -m country_data <command>`
+│   ├── catalogue.py, store.py    read the catalogue; save series (with metadata and quality checks)
+│   ├── sources/                  one fetcher per source: official.py (BIS, ECB, OECD, IMF, World Bank, ...),
+│   │                             national.py (central banks, ministries), macro.py (macro-investing sources),
+│   │                             yahoo.py, exchidx.py (exchange indices)
+│   ├── bulkfetch.py, macrodb.py  large downloads and builds (`bulk <job>`)
+│   ├── equity.py, equity_build.py, classify.py, characteristics.py, delisted.py, exchange_eod.py, exchanges.py,
+│   │   india_lake.py, india_history.py      company prices, cleaning, classification and monthly measures
+│   ├── sec.py, sec13f.py, foreign_docs.py, earnings_docs.py, insider.py, fsds.py   US filings
+│   ├── esef.py, twse_xbrl.py, india_docs.py  European, Taiwanese and Indian reports
+│   ├── taxonomy.py               the classification of every series (domain, category, licence, ...)
+│   ├── completion.py, verify.py  how complete the data is; cross-checks between sources
+│   ├── api.py                    the local web API that the viewer reads
+│   └── ...                       other builders: dyads.py (country pairs), events.py (leaders), knowledge.py (atlas)
+├── scripts/
+│   ├── supervise.sh              keeps the API and viewer up and runs the daily and weekly refreshes
+│   ├── inventory.py              counts everything in the database (section 1)
+│   ├── track_c_score.py          scores the macro-investing database (section 2.2)
+│   ├── refetch_missed_prices.py  fetches again only the companies a weekly price run missed
+│   └── ...                       every other script: see the table below
+├── frontend/                     the viewer: a Next.js website (opened at http://localhost:3000)
+├── tests/                        offline tests: `../venv/bin/python -m unittest discover -s tests -t .`
+└── data/                         ALL the data (not on GitHub)
+    ├── raw/<source>/             downloads as received
+    ├── curated/
+    │   ├── obs/<layer>/<code>.parquet      country series: one file each, columns code, date, value
+    │   ├── meta/<code>.json                each series' source, licence, dates and quality checks
+    │   ├── equity/                         companies: prices/, characteristics/, exchange/<country>/ (reports)
+    │   ├── positioning/, vintages/, dyads/, text/, events/   other datasets
+    │   └── inventory.json, track_c_score.json               the latest counts and score
+    ├── logs/                     one log per job (the supervisor's own log is supervisor.log)
+    └── manifests/                one record per run: what was stored, revised or failed
 ```
 
-Dates are reference-period ends. A monthly value is dated on the last day of its month, and an annual
-value on 31 Dec. They are not publication dates: OECD monthly data lags by weeks, and WGI for year Y
-appears around September of Y+1. Add an `available_from` lag before any backtest.
+Python lives one level up, in `../venv` (Python 3.14). Every command below starts from the `dissertation/` folder.
 
-## Classification
+**Every script in `scripts/`, and whether it is still used**
 
-Every series carries a taxonomy from `country_data/taxonomy.py`. The levels are domain › category ›
-subcategory (for example Macroeconomy › Public finance › Government debt), plus these facets:
-- instrument, licence class and source
-- region and sub-region (UN M49, `config/regions.toml`)
-- sector (the same 11 sectors as companies; each sector series keeps its own scheme: GICS, ICB, TOPIX-17 or
-  Hang Seng)
-- government level (central, general, long-run public) and tenor
+| Script | What it does | Status |
+|---|---|---|
+| `supervise.sh` | keeps the API and viewer up; runs the daily and Sunday refreshes | **in use, always running** |
+| `inventory.py` | counts everything in the database (section 1) | in use |
+| `track_c_score.py` | scores the macro-investing database (section 2.2) | in use |
+| `refetch_missed_prices.py` | fetches again only the companies a weekly price run lost to Yahoo throttling | in use when needed |
+| `weekly_tail.sh` | finishes a Sunday refresh that a shutdown cut short | reusable |
+| `sec_rebalance.sh`, `foreign_docs_chain.sh` | ran the SEC 6-K download within the SEC's speed limit | finished 14 Dec; kept for reruns |
+| `refresh.sh`, `launchd/` | the old scheduler (needs Full Disk Access, never granted) | not used |
+| `data_complete.sh`, `india_history_chain.sh`, `macro_tier.sh`, `earnings_phase2.sh`, `rebuild_sessions.sh` | one-off chains of 3-8 Dec | finished; kept for the record |
+| `ml_run.sh`, `ml_amend7.sh`, `ml_amend8.sh`, `after_ml.sh`, `amend8_ef.py`, `by_market_net.py`, `embed_earnings.py`, `dl/` | model runs from before the collect-first rule | paused; kept for the record |
 
-A test fails if any catalogue row is unmapped. There is no developed/emerging label, because MSCI's
-classification page could not be fetched and that label should come from a dated source.
+---
 
-Companies get:
-- **security type:** common, preferred, unit, B share, depositary receipt, fund or trust, REIT, shell/SPAC
-- **listing type:** primary, or secondary with the primary symbol and the rule that decided it
-- **sector and industry:** Yahoo's 11 sectors and about 145 industries
-- **size:** USD market cap, converted at the stored FX close: mega ≥ 200bn, large ≥ 10bn, mid ≥ 2bn,
-  small ≥ 300m, micro ≥ 50m, nano below
+## 4. How data moves through the system
 
-How listing type is decided:
-- Listings are grouped by normalised name across markets.
-- The home market comes from the legal form (AG, plc, Inc., S.A.B. de C.V., ...), then the reporting
-  currency. Xetra loses ties.
-- Three foreign boards are marked secondary by rule: LSE `0XXX.L` lines, Brazilian BDRs and the Mexican SIC.
+```
+ the source on the internet
+        │  download job (bulk / exchange / eod), one client per website, polite speed
+        ▼
+ data/raw/<source>/            kept exactly as received, written whole (temporary file, then rename)
+        │  cleaning job (fetch / run-all / equity build / a parser)
+        ▼
+ data/curated/                 tidy tables + metadata + quality checks; a manifest for every run
+        │  api.py reads them (POST /api/reload picks up new files)
+        ▼
+ http://localhost:3000         the viewer: charts, filters, completion and data-quality pages
+```
 
-These are heuristics. ISIN country prefixes from official exchange lists would settle domicile properly.
+- **A series** (for example India's inflation) has a code like `IND.IMF.CPI`: country, source, item. Its row in
+  `config/series.toml` says where to fetch it. Re-running is safe: a new value replaces the old one on the same date,
+  and the manifest counts how many past values the source revised.
+- **A company** has one price file. Prices come from exchange files where possible and from Yahoo otherwise
+  (section 8.3).
+- **A report** (filing) is downloaded as a file, then parsed into a table of reported numbers.
 
-The 17 markets added to the universe on 8 Dec 2026 (6,744 companies) have no classification yet, so they are
-missing from the characteristics and the model panel until `equity classify` is re-run. That waits for the
-user's decision, because it changes the panel the model pre-registration was built on.
+---
 
-## Viewer
+## 5. What runs by itself (schedule)
 
-- **Explore:**
-  - Up to 8 series, one y-axis. Each series keeps its colour while selected.
-  - Series can be rebased to 100 or shown as levels, and prices can be shown in INR or local currency.
-  - Shows CAGR, volatility, drawdown, monthly-return correlations, a table view and CSV export.
-- **Country profile:**
-  - Access routes; capital and distance to New Delhi.
-  - Latest values with a one-year change (click a row to plot it).
-  - Leader timeline, Wikipedia politics text as of each date, and geography text.
-The tabs follow what you do with the data:
+`scripts/supervise.sh` is the caretaker. Every minute it checks that the API (port 8000) and the viewer
+(port 3000) answer, and restarts whichever stopped. It also runs two refresh blocks, one after the other:
 
-- **Compare:** up to 8 series and companies on one chart (rebased or levels, local currency or INR), with
-  CAGR, volatility, drawdown, correlations, a table view and CSV export. "Add a company" searches the
-  company universe.
-- **Screen companies:**
-  - Category filters: market, exchange, sector › industry, security type, listing type, size and price data
-    quality.
-  - Metric filters (min–max): 1-year and 5-year return, volatility, worst drawdown, traded value, dividend
-    yield, market cap and the year price history starts.
-  - Flagged price histories are hidden by default.
-  - Click a company for its chart and "Add to Compare".
-- **Markets:**
-  - A market × sector heatmap of median or equal-weight returns over 1, 3, 5 or 10 years, in INR or local
-    currency.
-  - It is built bottom-up from today's primary common stocks, so it is survivor-biased. Use the official
-    indices as the benchmark.
-  - Click a cell for its index.
-- **Country profile, Coverage** (companies and price history per market, delisted companies, verification)
-  **and Data quality.**
-- **Ask the data** (button in the header, on every tab): a chat panel where Claude answers questions by calling
-  read-only tools over the local store: series search and values, the company screener, company detail and
-  prices, SEC annual figures, market x sector returns and indices, coverage and verification. Each answer
-  shows the lookups it made as chips (hover for the exact call).
-  - The loop runs in the local API (`country_data/chat.py`, Messages API, Claude Opus 5.5, adaptive thinking,
-    medium effort, server-side refusal fallback). Conversations stay in the API's memory; the question and
-    the tool results Claude reads are sent to Anthropic's API. No tool can read files, run code or go online.
-  - Needs the `anthropic` package (`../venv/bin/python -m pip install anthropic`) and a key: add `anthropic_api_key = "sk-ant-..."` to `config/local.toml` (git-ignored) or set
-    `ANTHROPIC_API_KEY` (the file is read on each question, no restart). Without one the panel says so.
+| When | What | Log |
+|---|---|---|
+| **Every day from 06:00** | BIS and IMF bulk files → catalogue rows (`universe build`) → all country series (`run-all`, 18 at a time) → scorecard → atlas → API reload | `data/logs/scheduled-daily.log` |
+| **Sundays from 07:00** (after the daily block) | company prices (Yahoo, one client) → India from the Scraper → company build and monthly measures → macro-investing builds (breadth, CFTC, vintages, BIS flows) → US compounders → Taiwan margin → country pairs → new 13F quarters → atlas | `data/logs/scheduled-weekly.log` |
 
-The browser never loads raw panels. `equity build` precomputes per-company stats, monthly panels and the
-market × sector table, and recomputes only symbols whose price file changed.
+- Each block writes its day into `data/logs/supervisor.state`. A block that is due starts as soon as the supervisor
+  starts.
+- A missed day is not repeated: the next run fetches the newest data anyway, so nothing is lost.
+- **Power matters.** On battery with the lid closed, or when the battery runs out, the Mac sleeps and every job
+  pauses. Between 12 and 15 December it slept more than 50 hours this way, and the 45 W charger cannot keep up with heavy work
+  (the battery still drains to 0%). Use the Mac's own 61 W charger.
 
-- **Filters (all stages and layers):**
-  - stage and layer; domain › category › subcategory; sector; government level
-  - region and sub-region, frequency, source, instrument, licence
-  - history start ("starts by 1950"), quality flags
-  - Each option shows its count under the other active filters. Stage 9 opens the Companies tab.
-- **Data quality:** every series with its source, licence and checks (non-positive values, staleness, gaps).
+**Start, stop, restart after a shutdown:**
 
-INR conversion goes back well before Yahoo's Dec 2003 start. It splices three FX sources:
-- **BIS official rates:** used wherever they exist. USD/INR is daily from 1973 and monthly averages from
-  1957; other currencies start daily between 1953 and 1994.
-- **Yahoo:** only for the days after BIS's last published date (BIS lags about a week).
-- **BIS monthly averages:** only before BIS daily begins.
+```bash
+cd ~/Desktop/Dissertation/dissertation
+nohup caffeinate -i scripts/supervise.sh >/dev/null 2>&1 & disown     # start (it also starts the API and viewer)
+pkill -f scripts/supervise.sh                                         # stop
+echo "daily=$(date +%F)" >> data/logs/supervisor.state                # before starting: skip today's daily refresh
+tail -f data/logs/supervisor.log                                      # watch it
+```
 
-Before 1999, single-country euro-area series (DAX, CAC, FTSE MIB, AEX, ISEQ and those markets' company prices)
-convert with BIS's country series, which move with the Deutsche mark, French franc, lira, guilder or Irish
-pound at the fixed euro rate. Multi-country euro series (EURO STOXX, STOXX sectors) use BIS's synthetic euro.
-In Aug-Dec 1992 that difference is large: the lira fell 32% against the dollar, the mark 9%, the synthetic
-euro 14%.
+---
 
-Only FX known on or before each date is used, within 40 days, so monthly segments still apply. Dates before
-a currency's FX history drop out. Rates, yields and indicators are never converted.
+## 6. Now, next, and waiting on you
 
-## Filings
+**Done on 15 December 2026**
+- SEC 6-K download complete: 512,515 of 512,698 reports (183 failed twice; likely missing at the SEC).
+- Weekly refresh complete (prices of 43,120 companies). The 1,188 that Yahoo throttled were fetched again at 20:18: all
+  stored, none missing. The other 80 misses are symbols that no longer exist.
+- Taiwan's 115,671 XBRL reports read into tables (54.4 million numbers).
+- China's government yield curve from ChinaBond (249 month ends, March 2006 to November 2026; approved by you on
+  15 Dec). Its 10-year equals the OECD's China 10-year in all 154 overlapping months (median gap 0.01 bp).
+- European reports parsed again: 1,830 companies matched to a stock (was 1,757).
+- Newest-date check: the 31 December 2026 dates on some survey, CAPE and breadth points are the sources' own
+  labels, not errors (known issue `period-end-labels`).
 
-Company reports, by source. "In progress" means downloading on 10 Dec 2026; the Completion tab shows where each
-job stands.
+**Running or queued**
 
-| Source | Markets | What | Command | Status |
-|---|---|---|---|---|
-| SEC companyfacts and FSDS | US and foreign SEC filers | XBRL financial facts (17.8M) from 10-K, 10-Q, 20-F and 40-F filings | `exchange sec --workers 6`, `fsds` | stored |
-| SEC 8-K | USA | earnings-release dates and texts | `exchange sec-8k`, `exchange earnings-docs` | stored |
-| SEC 6-K | foreign private issuers (CAN, GBR, CHN, BRA, ISR, JPN and others) | interim reports and press releases, text | `exchange foreign-docs --worker N --workers 6 --rate 9.5` (`scripts/sec_rebalance.sh`) | in progress |
-| SEC 13F | US-listed securities | institutional holdings, point in time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
-| ESEF (filings.xbrl.org) | EU, EEA and UK: 27 countries, not Ukraine | annual IFRS reports (xBRL-JSON); headline figures linked to symbols by LEI and name | `bulk esef`, then `esef` | stored and parsed, 11 Dec: 17,628 filings from 30 countries, 3,961 companies, 1,757 linked to a symbol |
-| Scraper lake | IND | fundamentals from FY2015 with availability dates; call transcripts, presentations and annual reports (indexed by `india_docs.py`) | `india` | stored |
-| MOPS (TWSE) | TWN | one zip a quarter of every company's inline-XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl` | stored (55 of 55 quarters, 4 GB, 11 Dec); no reader yet |
-| BaoStock (vendor-compiled, approved 2026-12-10) | CHN | quarterly profit, balance sheet, cash flow, operation, growth and DuPont tables from 2007, with publication dates | `exchange baostock-fin` | stopped: BaoStock blacklisted the connection on 10 Dec; profit table for 2026Q1-Q3 only (known issue `src-baostock-blacklist`) |
-| HKEXnews | HKG | results announcements (final, then interim) as PDFs, newest first; stops at 25 GB free disk | `bulk hkex` | in progress; figures not extracted |
+| Job | State | Log |
+|---|---|---|
+| Supervisor, API, viewer | always running | `data/logs/supervisor.log` |
+| Daily refresh | every day from 06:00 (the 15 Dec run finished at 20:13) | `data/logs/scheduled-daily.log` |
+| Sunday refresh | next on 20 Dec from 07:00 | `data/logs/scheduled-weekly.log` |
+| Long downloads | none running: 6-K, ESEF, Taiwan and ChinaBond are complete | `data/logs/` |
 
-- **Need a key from the user:** Japan (EDINET), Korea (OpenDART; KRX also answers scripts with a 403), the UK
-  before ESEF (Companies House).
-- **Skipped because the site blocks scripts or its terms forbid them:** Malaysia, Indonesia and South Africa
-  (Cloudflare), Thailand (Incapsula), Australia (documents behind a terms page), Brazil (CVM returns 403), Canada
-  (SEDAR+ terms) and Pakistan (PSX). See `config/known_issues.toml` and the plan's SKIP rows.
-- **No filings on filings.xbrl.org:** Germany, Ireland and Switzerland.
-- Firms from any of these markets that file with the SEC are covered through the SEC rows.
+**Next (no decision needed)**
+- Link Taiwan's reports to the Taiwan price files (company code to symbol).
+- Better European matching (ISIN and LEI lists), toward the 80% target.
+- Second price sources for Singapore and Korea; markets beyond the 48.
 
-## Macro-investing database (Track C)
+**Waiting on you**
+- Keys: **EDINET** (Japan reports), **OpenDART** (Korea reports), **KRX** (Korea prices), **Companies House**
+  (UK reports before ESEF).
+- **Hong Kong:** start the download of results announcements (about 25 GB of PDFs)?
+- **China:** BaoStock blocked us on 10 Dec. Tell me if the block is lifted; CNINFO is the alternative (documents,
+  not tables).
+- **Re-classify the 17 markets** added on 8 Dec (6,744 companies). It changes the panel the model plan was built
+  on, so it is your call.
 
-Built 11-12 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`). `scripts/track_c_score.py`
-scores the plan's essential Track C items (docs/DATASET_PLAN.md section 3) for the seven economies of its checklist
-(US, euro area, UK, Japan, Canada, China, India). On one rubric, counting only series that are current: 44% for the
-catalogue as committed before this work (`--baseline`), 90.5% on 12 Dec (118.5 of 131 cells), or 88.4% if the
-three exclusions not yet checked at source count as missing. Cells with no free primary source are left out of the
-share and named in `config/known_issues.toml`.
+---
+
+## 7. Commands to copy and paste
+
+All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run again: it skips what it already has.
+
+```bash
+# look and check
+../venv/bin/python scripts/inventory.py              # what is in the database (add --sizes for disk sizes, slow)
+../venv/bin/python scripts/track_c_score.py          # macro-investing scorecard
+../venv/bin/python -m country_data status            # what is stored, by layer
+../venv/bin/python -m country_data verify            # cross-checks between sources
+../venv/bin/python -m unittest discover -s tests -t .  # offline tests (57)
+
+# country series
+../venv/bin/python -m country_data run-all --parallel 18 --no-wikipedia   # everything (what the daily block runs)
+../venv/bin/python -m country_data fetch --layer yields_daily             # one layer (or --stage 5, --country USA GBR)
+../venv/bin/python -m country_data bulk bis_refresh imf                   # big bulk files
+../venv/bin/python -m country_data universe build                         # regenerate config/series_universe.toml
+
+# companies
+../venv/bin/python -m country_data equity prices --pause 3   # all company prices (hours; one Yahoo client only)
+../venv/bin/python -m country_data equity build              # company stats, monthly panels, coverage
+../venv/bin/python -m country_data equity characteristics    # monthly measures
+../venv/bin/python -m country_data eod download|build <market>   # exchange prices: moex pse tsetmc bvl ngx nasdaq
+
+# company reports
+../venv/bin/python -m country_data exchange sec --workers 6        # US filers and XBRL facts (~10 min)
+../venv/bin/python -m country_data bulk esef && ../venv/bin/python -m country_data esef   # European reports
+../venv/bin/python -m country_data bulk twse_xbrl                  # Taiwan report zips (one per quarter)
+../venv/bin/python -m country_data exchange twse-xbrl --workers 4  # read them into tables (about 20 min)
+
+# macro-investing builds (also every Sunday)
+../venv/bin/python -m country_data bulk breadth cot vintages bis_flows
+
+# the website by hand (the supervisor normally does this)
+../venv/bin/python -m country_data serve            # API on http://127.0.0.1:8000/api
+cd frontend && npm run dev                          # viewer on http://localhost:3000
+```
+
+After new files are written, `curl -X POST http://127.0.0.1:8000/api/reload` lets the viewer see them. After a code
+change, restart the API (stop it; the supervisor starts it again within a minute).
+
+---
+
+## 8. The data in detail
+
+### 8.1 Country series, by stage
+
+Each series has a code `<COUNTRY>.<SOURCE OR GROUP>.<ITEM>`, a row in the catalogue, a file of observations and a
+metadata file. Dates are the **end of the period** the value describes (a monthly value is dated the last day of its
+month), not the day it was published; add a publication lag before any backtest.
+
+| Stage | What | Main sources |
+|---|---|---|
+| 1 | Broad stock indices; exchange rates against the dollar and euro (back to 1791 for sterling); country ETFs; volatility indices | Yahoo, ECB, BIS, OECD, IMF, Cboe |
+| 2 | Sector indices; market breadth (share of stocks rising); US valuations (CAPE from 1871) | Yahoo, company data, Shiller |
+| 3 | Commodities: daily futures; monthly World Bank prices from 1960 | Yahoo, World Bank |
+| 4 | Policy rates, 3-month rates, overnight rates; carry against the US | BIS, OECD, central banks |
+| 5 | Government bond yields and curves, real yields, credit spreads, lending surveys, financial conditions, CFTC positioning | OECD, Fed, ECB, BoE, BoJ, MoF, BoC, ChinaBond, Chicago Fed, CFTC |
+| 6 | Governance, policy uncertainty, leaders | World Bank, EPU and other uncertainty indices, CIA World Leaders |
+| 7 | Geography | World Bank |
+| 8 | Economy and demographics: growth, prices, trade, balance of payments, public finance, money and credit, long-run history from 1870, port traffic, defence | World Bank, IMF, BIS, OECD, JST, IMF PortWatch, SIPRI (via World Bank) |
+| 9 | Companies (section 8.3) | exchanges, Yahoo, the Scraper for India |
+
+Every series also carries a classification from `country_data/taxonomy.py`: domain › category › subcategory, plus
+instrument, licence class, source, region (UN M49), income group, sector, government level and tenor. A test fails
+if any catalogue row is unclassified.
+
+### 8.2 Macro-investing database
+
+Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`).
 
 | Item | Series | Sources | Layer |
 |---|---|---|---|
 | Overnight rates | SOFR (2018), EFFR (2000), euro STR (2019), EONIA (1999-2021), SONIA (1997), TONA (1998), CORRA; OECD call-money rates (monthly), the only ones for China and India | NY Fed, ECB, BoE, BoJ, BoC, OECD | `rates_daily`, `rates` |
-| Government curves | US Treasury 1M-30Y (H.15, 1962) and zero-coupon 1-30Y (Fed GSW, 1961); euro area AAA 1-30Y (2004); UK nominal spot 2-30Y (1979); JGB 1-40Y (1974); Canada 2Y to long | Fed, ECB, BoE, Japan MoF, BoC | `yields_daily` |
-| Real yields, breakevens | US TIPS real and breakeven 5-20Y and 5y5y (1999); UK real and implied inflation 5-20Y (1985); Canada Real Return Bond and breakeven | Fed, BoE, BoC | `yields_daily` |
+| Government curves | US Treasury 1M-30Y (H.15, 1962) and zero-coupon 1-30Y (Fed GSW, 1961); euro area AAA 1-30Y (2004); UK 2-30Y (1979); Japan 1-40Y (1974); Canada 2Y to long; **China 3M-50Y month ends (ChinaBond, 2006)** | Fed, ECB, BoE, Japan MoF, BoC, ChinaBond | `yields_daily`, `yields` |
+| Real yields, breakevens | US TIPS 5-20Y and 5y5y (1999); UK 5-20Y (1985); Canada Real Return Bond | Fed, BoE, BoC | `yields_daily` |
 | Credit | excess bond premium and GZ spread (1973); Fed SLOOS (1990); ECB bank lending survey; BoC Senior Loan Officer Survey (1999) | Fed, ECB, BoC | `credit`, `credit_quarterly` |
-| Financial conditions | NFCI, ANFCI and subindices (weekly, 1971); CISS (daily) for the euro area, US, UK, China and 10 euro members | Chicago Fed, ECB | `fin_conditions` |
-| Business cycle | OECD leading indicator, business and consumer confidence, retail volumes; European Commission sentiment for the euro area and its four largest members plus the Netherlands (1985) | OECD, European Commission | `cycle_monthly` |
-| Carry | 3-month rate differential over the US, 16 economies | derived | `fx_carry` |
-| Positioning | CFTC legacy (1986), financial futures and disaggregated (2006) reports for every market as tables; 23 net-position series (S&P 500, Treasuries, major currencies, gold, oil, copper) | CFTC | `positioning`; `curated/positioning/` |
-| Balance of payments | current, goods and services, financial, direct, portfolio and other investment accounts, quarterly, about 156 economies; euro area (21 members, from 1999) from Eurostat | IMF, Eurostat | `macro_quarterly` |
-| Bank flows, debt | cross-border bank claims and liabilities (stocks and adjusted flows), international debt securities, 50 markets and the euro area | BIS (stored bulk files) | `bis_flows` |
-| Equity breadth, valuation | share of stocks advancing, with positive 12-1 momentum, and near their 52-week high (48 markets and the euro area, from the company data); US CAPE, P/E, dividend and earnings yield (1871) | derived, Shiller | `equity_breadth`, `equity_valuation` |
-| Data vintages | Philadelphia Fed real-time data (US GDP, deflator, consumption, unemployment, industrial production, every vintage since 1965); OECD revision editions for 21 economies (CPI, production, retail, employment, GDP, CLI and others) | Philadelphia Fed, OECD | `curated/vintages/` |
+| Financial conditions | NFCI, ANFCI and parts (weekly, 1971); CISS (daily) for the euro area, US, UK, China and 10 euro members | Chicago Fed, ECB | `fin_conditions` |
+| Business cycle | OECD leading indicator, business and consumer confidence, retail volumes; European Commission sentiment (1985) | OECD, European Commission | `cycle_monthly` |
+| Carry | 3-month rate difference with the US, 16 economies | derived | `fx_carry` |
+| Positioning | CFTC legacy (1986), financial futures and disaggregated (2006) reports for every market; 23 net-position series | CFTC | `positioning`; `curated/positioning/` |
+| Balance of payments | current, goods and services, financial, direct, portfolio and other investment, quarterly, about 156 economies; euro area of 21 from Eurostat | IMF, Eurostat | `macro_quarterly` |
+| Bank flows, debt | cross-border bank claims and liabilities, international debt securities, 50 markets and the euro area | BIS | `bis_flows` |
+| Equity breadth, valuation | share of stocks rising, with positive 12-1 momentum and near a 52-week high (48 markets and the euro area); US CAPE, P/E, dividend and earnings yield (1871) | company data, Shiller | `equity_breadth`, `equity_valuation` |
+| Data vintages | Philadelphia Fed real-time data (US GDP, deflator, consumption, unemployment, production, every vintage since 1965); OECD revision editions for 21 economies | Philadelphia Fed, OECD | `curated/vintages/` |
 
-- **Builds:** `python -m country_data bulk bis_flows cot vintages breadth`, in the supervisor's Sunday block; the
-  catalogue rows refresh with the daily run-all. The BIS extract reruns only when the BIS files change.
-- **Checks (12 Dec):** H.15 vs OECD US 10-year, median 0.2 bp. The plan's 10 bp test names the Fed zero-coupon
-  curve: its 10-year zero yield differs from H.15's par yield by a median 11.6 bp (zero and par yields differ by
-  construction), the same curve's par yield by 9.2 bp. BoE vs OECD UK 10-year 6.5 bp; MoF vs OECD Japan 2.5 bp; EFFR vs SOFR 2 bp; CFTC longs
-  equal open interest in 100% (legacy, disaggregated) and 99.7% (financial futures) of market-weeks. The ECB AAA
-  curve sits a median 58 bp under the OECD euro-area 10-year, which averages all members: a different measure.
-- **Not available or not used:** India's FBIL and RBI rates (captcha), China's Shibor (unreachable) and ChinaBond
-  curve (no terms of use found); financial-conditions indices for Japan, Canada and India (charts only); renminbi
-  and rupee futures (not in CFTC reports); an OECD euro-area CLI (the Commission's sentiment indicator stands in).
-  The Fed's Data Download Program, which serves H.15 and the SLOOS, retires its packages in March 2027.
+- **Checks (12 Dec):** H.15 against the OECD US 10-year: median gap 0.2 bp. Fed zero-coupon 10-year against H.15 par:
+  11.6 bp (zero and par yields differ by construction); the same curve's par yield: 9.2 bp. BoE against OECD UK:
+  6.5 bp; MoF against OECD Japan: 2.5 bp; EFFR against SOFR: 2 bp. CFTC longs equal open interest in 100% (legacy,
+  disaggregated) and 99.7% (financial futures) of market-weeks. The ECB AAA curve sits 58 bp under the OECD
+  euro-area 10-year, which averages all members: a different measure. ChinaBond's 10-year equals the OECD China 10-year
+  in all 154 overlapping months (2014-2026; median gap 0.01 bp, largest 0.53 bp).
+- **Not available:** India's FBIL and RBI rates (captcha), China's Shibor (site unreachable); financial-conditions
+  indices for Japan, Canada and India (charts only); renminbi and rupee futures (not in CFTC reports); an OECD
+  euro-area leading indicator. The Fed's data portal, which serves H.15 and the SLOOS, retires its packages in
+  March 2027.
 
-## Licences and caveats
+### 8.3 Companies
 
-- **Yahoo** (indices, ETFs, futures, FX): personal research use only.
-  - Never publish or redistribute raw series.
-  - Index levels are price indices, except DAX and Ibovespa (total-return).
-  - FX has gaps of up to about 19 months before 2006; use ECB official FX (`fx_official`) instead.
-  - WTI −37.63 on 2020-04-20 is real.
-- **Open data:**
-  - **BIS:** cite the BIS. No Singapore or Taiwan.
-  - **ECB:** credit the ECB and do not modify the statistics.
-  - **World Bank (WGI, WDI, Pink Sheet):** CC BY 4.0. Freeze WGI vintages.
-  - **Bank of Canada, BCB and Japan MoF:** official open data with attribution.
-  - **IMF (Global Debt Database, WEO, Public Finances in Modern History):** free reuse with accurate
-    attribution; commercial reuse needs IMF permission. WEO projections are dropped; its latest year can
-    still be a staff estimate.
-  - **EPU:** cite Baker, Bloom and Davis.
-  - **OECD:** the licence page was unreadable (403); confirm before publishing.
-- **Wikipedia text:** CC BY-SA 4.0. Wikidata: CC0, but crowd-edited; check recent entries.
-- **Not used:**
-  - FRED ICE BofA spreads: 3-year cap; reproduction prohibited.
-  - ACLED: bars ML use.
-  - Stooq: blocks scripts.
-  - US Treasury CSV: the URL returned 404.
-- **Company data (Yahoo):**
-  - Survivorship: Yahoo's universe is today's listed companies. `equity delisted` adds 1,140 delisted
-    companies from exchange files under their own symbols (`<ISO3>:<code>`):
-    - China 343 (BaoStock, 1990+): close / preclose, the exchange's ex-rights reference.
-    - Taiwan 183 (TWSE day files, 2004+): TWSE's own reference prices on ex-rights, ex-dividend and
-      capital-reduction days (TWT49U, TWTAUU). FinMind's `spread` is close minus the previous close for most
-      stocks, so it is not used for adjustment.
-    - Brazil 613 (B3 COTAHIST, July 1994+) and Taiwan 1 (FinMind): raw prices, labelled Unadjusted and kept
-      out of every aggregate.
-    - On ex-rights days the adjusted returns match Yahoo on 91% (China, 211 days) and 88.5% (Taiwan, 15,568
-      days) of days, against 23% and 2.8% for raw closes.
-    - The delisting return itself (takeover cash, bankruptcy loss) is not in the data.
-    - US exits (SEC Forms 25/15) are dates only. Delisted firms are merged for IND, CHN, TWN, BRA, NGA, RUS, IRN
-      and PER (4,395 on 10 Dec 2026); other markets still miss theirs.
-  - For China and Taiwan, Markets shows "All sectors (incl. delisted)" next to "All sectors (listed today)",
-    so the survivorship gap is visible.
-  - Markets' median is each month's cross-company median, compounded: not the median company's return over
-    the window, and well below equal weight over long windows.
-  - Yahoo pre-listing placeholder prices (a flat zero-volume price far from the first trade) are trimmed,
-    and month-end rises above 10x are flagged.
-  - Most non-US price histories start around 2000.
-  - `Close` and `Adj Close` are rewritten after every split or dividend, so each file is replaced whole.
-  - GBp, ZAc and ILA are converted to GBP, ZAR and ILS.
-  - Sector is missing for about 1,150 LSE rows, mostly `0XXX.L` cross-listings.
-  - Not on Yahoo: Abu Dhabi (ADX), Hanoi (HNX).
-  - Yahoo throttles by IP. On 2026-12-02, three parallel workers (`equity prices --workers 3`) were 5× faster for
-    the first ~15 minutes, then drew heavier throttling than one worker (about 35 against 115 companies a
-    minute). Use one worker for long runs.
-  - Price histories are flagged, not edited, when they have a >50% daily move that reverts within 5 days (bad
-    tick or unadjusted split), mostly zero volume, or stale prices. Flagged companies stay in the stats but are
-    left out of the Markets aggregates.
-  - India comes from the Scraper lake (NSE, 2010 onward) spliced with NSE's own daily files for 1994-2010
-    (`india-history`), 1,927 delisted companies included.
-- **Gaps:**
-  - No free policy rate or yields for Taiwan or Singapore.
-  - Central government debt (IMF GDD): none for NLD, CHN or ARE (use `GGDEBT`); VNM ends 2021.
-  - World Bank central government balance (`FISCAL`): none for JPN, HKG, CHN or VNM (use `GGBAL`).
-  - Long-run public debt (`PUBDEBT_LR`): definitions mix general and central government by country and era
-    (Mauro et al.); none for SGP.
-  - No EPU for NLD, CHE, EMU, TWN or HKG.
-  - No BIS daily FX for VND (monthly from 1983 only).
+- **Universe:** the plan covers 52 stock markets: the 50 largest by value (World Bank), plus Taiwan and Finland.
+  48 of them have price files, 54,079 companies in all. The other four have no usable source: Kazakhstan, Morocco,
+  Pakistan (the exchange blocks scripts) and Luxembourg.
+- **Where prices come from:** exchange files where they exist (Brazil B3 from 1986, Taiwan TWSE from 2004, China
+  BaoStock, India NSE from 1994, Russia MOEX from 1997, Philippines, Iran, Peru, Nigeria), Yahoo for the rest
+  (personal use only). India comes from the Scraper's database (NSE from 2010) joined to NSE's own files for
+  1994-2010.
+- **Delisted companies** are included for India, China, Taiwan, Brazil, Nigeria, Russia, Iran and Peru (4,395 on
+  10 Dec). Elsewhere today's listed companies only, so long-run averages there are biased toward survivors.
+- **Each company gets:** security type (common, preferred, depositary receipt, fund, REIT, ...), listing type
+  (primary or secondary, with the rule that decided it), sector and industry, and size (mega to nano, by US-dollar
+  market value). These are rules of thumb (`country_data/classify.py`).
+- **Checks:** daily returns match a second source on 99.5% of days (US, Nasdaq), 99.99% (Taiwan, TWSE), 99.4%
+  (Brazil, B3) and 99.7% (India, the Scraper against Yahoo).
+- **Monthly measures** (`equity characteristics`, using only prices known at each month end): momentum, reversal,
+  volatility, maximum return, skewness, 52-week high, zero-return days, illiquidity (Amihud), bid-ask estimates,
+  beta and idiosyncratic volatility. The US momentum factor correlates 0.83 with Ken French's (636 months).
+- **Rupee conversion** splices BIS official exchange rates (USD/INR daily from 1973, monthly from 1957) with Yahoo
+  for the days after BIS's latest date.
 
-## Extension layers (built 2026-12-03)
+### 8.4 Company reports (filings)
 
-```bash
-../venv/bin/python -m country_data bulk <job ...>        # raw downloads: sec_insider sec_fsds sec_13f esef gleif bis_fin
-                                                          # bis_more cboe_vol cboe_more finra_short sfc_short twse_margin
-                                                          # portwatch macro_history factors_more uncertainty benchmarks
-../venv/bin/python -m country_data equity characteristics # monthly price-based characteristics + long-short checks
-../venv/bin/python -m country_data scorecard              # country scorecard (10-rules format) + backtest
-../venv/bin/python -m country_data compounders            # US consistent-compounder screen (SEC figures)
-../venv/bin/python -m country_data fsds                   # SEC face-statement figures: check and fill companyfacts
-../venv/bin/python -m country_data esef                   # EU/UK annual IFRS figures (ESEF), linked by LEI and name
-../venv/bin/python -m country_data exchange sec-8k        # 8-K events: earnings release dates and timing
-../venv/bin/python -m country_data exchange earnings-docs --workers 4 --worker K   # release texts, 8 req/s shared
-../venv/bin/python -m country_data exchange insider       # SEC Forms 3/4/5 transactions and monthly aggregates
-../venv/bin/python -m country_data exchange short         # FINRA monthly short share, SFC weekly positions
-```
+| Source | Markets | What | Command | State on 15 Dec |
+|---|---|---|---|---|
+| SEC companyfacts and FSDS | US and foreign SEC filers | XBRL numbers from 10-K, 10-Q, 20-F and 40-F (17.8 million) | `exchange sec --workers 6`, `fsds` | stored |
+| SEC 8-K | USA | earnings-release dates and texts (448,388) | `exchange sec-8k`, `exchange earnings-docs` | stored |
+| SEC 6-K | foreign companies filing in the US (Canada, UK, China, Brazil, Israel, Japan, ...) | interim reports and press releases, text (512,515) | `exchange foreign-docs` | **complete** (183 failed twice) |
+| SEC 13F | US-listed securities | fund holdings, as known at the time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
+| ESEF | EU, EEA and UK (30 countries; not Ukraine) | annual IFRS reports; headline numbers matched to stocks by LEI and name | `bulk esef`, then `esef` | stored and parsed: 3,961 companies, 1,830 matched |
+| MOPS (TWSE) | Taiwan | every company's quarterly XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl`, then `exchange twse-xbrl` | **read into tables on 15 Dec** (54.4 million numbers) |
+| The Scraper | India | figures from FY2015 with availability dates; call transcripts, presentations, annual reports | `india` | stored |
+| BaoStock | China | quarterly financial tables from 2007 | `exchange baostock-fin` | **stopped**: BaoStock blacklisted us on 10 Dec |
+| HKEXnews | Hong Kong | results announcements (PDF) | `bulk hkex` | **not started**: waiting on you |
 
-- **Characteristics** (all markets, monthly, prices up to each month end only): momentum 12-1 and 6-1, reversal,
-  volatility, max return, skewness, 52-week high, zero-return days, Amihud (USD), Corwin-Schultz and Abdi-Ranaldo
-  spreads, 36-month beta and idiosyncratic volatility. No historical size/value/turnover (no point-in-time share
-  counts). Check: the US momentum long-short correlates 0.84 with Ken French's UMD (636 months). The long-short
-  universe drops stocks with today's quality flag (computed over each stock's full history), so treat those
-  portfolios as calculation checks, not tradable backtests.
-- **Country scorecard**: growth plus the published "10 rules" (people, political cycle, billionaires (no free
-  data), state, geography/trade, factories, inflation, currency, debt, hype), thresholds ours, year t dated
-  30 June of t+1. Backtest vs official indices in INR: total score rank correlation +0.17 at 3 years (Newey-West
-  t 2.6) and +0.23 at 5 years. In-sample, with today's data vintages, country list and group split; inflation and
-  hype (as scored) point the wrong way and are left as specified. The political rule uses leader tenure from
-  Wikidata.
-- **US compounder screen**: 5-year mean and minimum ROE, revenue growth vs nominal GDP, growth volatility. ROE is
-  kept as computed and flagged (`roe_check`) when book equity is small or negative; a flagged company can still
-  pass the screen, so filter on `roe_check` when that matters.
-- **New country layers**: BIS credit-to-GDP gaps, private credit, debt service ratios, real house prices and
-  effective exchange rates; World Uncertainty Index, Geopolitical Risk, Trade Policy Uncertainty; Cboe volatility
-  indices; extra World Bank indicators; Jorda-Schularick-Taylor long-run history from 1870 (CC BY-NC-SA); IMF
-  PortWatch daily port calls, seaborne trade and chokepoint transits (2019+).
-- **US disclosures**: insider transactions (2006+), 8-K earnings events (449k, Item 12 from 2003 and Item 2.02
-  from 2004, timed before open / after close), the release texts (EX-99 exhibits, complete text; companies in
-  today's universe, newest first), FINRA short volume (2018+). Earnings-call transcripts are not collected (no
-  free licensed source).
-- **Not built / blocked**: Brazil CVM fundamentals (403 to scripted requests), AQR and GMD (pages load links with
-  JavaScript), JODI (download failure); Germany and Ireland are absent from filings.xbrl.org. UCDP now comes from
-  its download centre (see country pairs).
+How the Taiwan tables are built (`country_data/twse_xbrl.py`): one file per quarter in
+`data/curated/equity/exchange/TWN/xbrl/`, one row per reported number of the whole company (breakdowns left out),
+with the period's start and end dates. Q2 and Q3 reports hold both three-month and year-to-date figures, and Q4
+holds the full year, so always use the start and end columns. Report types: `cr` consolidated, `ir` individual (a
+company without subsidiaries), `er` parent company only. `_summary.json` has the balance check per quarter.
 
-### More layers (built 2026-12-03, afternoon)
+- **Need a key from you:** Japan (EDINET), Korea (OpenDART; KRX refuses scripts with 403), the UK before ESEF
+  (Companies House).
+- **Skipped because the site blocks scripts or its terms forbid them:** Malaysia, Indonesia, South Africa
+  (Cloudflare), Thailand (Incapsula), Australia (terms page), Brazil (CVM returns 403), Canada (SEDAR+ terms),
+  Pakistan (PSX). Companies from these markets that file with the SEC are covered by the SEC rows.
+- **Not on filings.xbrl.org:** Germany, Ireland, Switzerland.
 
-```bash
-../venv/bin/python -m country_data india                  # India from the Scraper lake (NSE bhavcopy 2010-, incl. delisted)
-../venv/bin/python -m country_data dyads download|build   # country pairs for empirical game theory
-../venv/bin/python -m country_data exchange twse-margin   # Taiwan margin trading 2001-
-../venv/bin/python -m country_data exchange sec-13f       # 13F institutional ownership 2013Q2- (OpenFIGI CUSIP map)
-../venv/bin/python -m country_data exchange earnings-docs --scope all ...   # release texts of every filer incl. delisted
-../venv/bin/python -m country_data ml-panel               # training panel, one row per company-month
-../venv/bin/python -m country_data ml canaries|run [--resume RUN]          # pre-registered model ladder
-../dl-env/bin/python scripts/embed_earnings.py            # earnings-release embeddings (PyTorch environment)
-```
+### 8.5 Other datasets
 
-- **India** (Scraper lake snapshot): 3,632 NSE stocks since 2010 incl. 836 delisted, adjusted with the lake's
-  corporate-action factors (99.7% of daily returns within 0.5% of Yahoo's adjusted closes on a 330-stock check);
-  Screener fundamentals with availability dates; shareholding pattern (promoter, FII, DII) on the Screen.
-- **Country pairs** (`data/curated/dyads/`, licences in `SOURCES.csv`): alliances (ATOP 5.1, COW 4.1), militarised
-  disputes (COW MIDs 4.03), interstate armed conflict (UCDP 26.1), UN General Assembly ideal points (Voeten,
-  1946-2025, CC0), diplomatic exchange, defence cooperation, CEPII Gravity trade/agreements (1948-2021), IMF monthly
-  bilateral trade (1960 to the latest month), per state COW NMC v7 capabilities (1816-2022) and UCDP conflicts and
-  deaths. 36 states: the store's economies plus RUS UKR IRN PAK TUR PRK POL ARG EGY NGA QAT. Chat tool
-  `country_pair_history`. Not collected: SIPRI dyadic arms register (its export needs the interactive tool),
-  WTO disputes and Global Trade Alert (API keys), Global Sanctions Data Base (request form), GDELT (size).
-- **Taiwan margin trading**: market and per-stock margin-purchase and short-sale balances, 2001-; short-to-margin
-  ratio and 3-month margin change on the Screen.
-- **13F institutional ownership**: holders, shares and USD value per security-quarter from original 13F-HR filings
-  made within 47 days (point in time), unit errors corrected row by row, breadth and breadth change.
-- **Military spending % GDP** (SIPRI via World Bank) now has full history (the all-countries API call returns only
-  the latest year for that indicator; the single-country call is used as a fallback).
-- **Model ladder** (`config/ml_prereg.toml`, committed before any fit, amendments dated): lock-box from 2024,
-  held-out MEX SAU SGP SWE, annual expanding-window refits, zero / Huber OLS-3 / elastic net / LightGBM / MLP /
-  average, rank IC as the primary metric, trial registry for the deflated Sharpe. Report:
-  `../reports/Nonlinear and deep learning model plan.md`.
-- **Environments**: `../venv` (Python 3.14: pandas, scikit-learn, LightGBM, XGBoost, CatBoost, statsmodels, arch,
-  shap, optuna, hmmlearn, skfolio, linearmodels, DoubleML, PySR); `../dl-env` (Python 3.12 from conda-forge via
-  `../tools/bin/micromamba`: PyTorch 2.15 CPU, transformers, sentence-transformers, gymnasium, stable-baselines3,
-  DeepXDE, PyTorch Geometric). PyTorch has no Intel-Mac wheels on PyPI; use `device="cpu"` (Metal fails here).
+- **Country pairs** (`data/curated/dyads/`, licences in `SOURCES.csv`): alliances, disputes, armed conflict, UN
+  voting, diplomacy, defence cooperation, trade (CEPII gravity, IMF monthly trade) and military capabilities.
+- **US disclosures:** insider transactions (2006), short volume (FINRA, 2018), 13F holdings.
+- **Taiwan margin trading** (2001): margin and short-sale balances per stock and market.
+- **Atlas** (`data/curated/atlas/atlas.md`): a text summary per country, rebuilt daily.
+- **Excluded:** Wikipedia and Wikidata text, kept in `data/excluded/` for reference only (primary sources rule).
+
+---
+
+## 9. The viewer (the local website)
+
+Open <http://localhost:3000>. The tabs:
+
+| Tab | What it does |
+|---|---|
+| **Compare** | Up to 8 series and companies on one chart (rebased to 100 or levels; local currency or rupees), with growth, volatility, drawdown, correlations, a table and CSV export |
+| **Screen companies** | Filter companies by market, sector, type, size, returns, volatility, dividend yield and more; click one for its chart |
+| **Markets** | A market × sector heatmap of returns over 1-10 years. Built from today's listed companies, so it favours survivors |
+| **Country scorecard** | A country score in a published "10 rules" format, with a backtest (built before the collect-first rule; not maintained) |
+| **Models** | Results of earlier model runs (paused under the collect-first rule) |
+| **Country profile** | One country: latest values, access routes, leaders, macro-investing layers |
+| **Coverage** | Companies and price history per market, delisted companies, cross-checks |
+| **Completion** | For every country: series, companies and filings stored, running, waiting or unavailable, with time estimates |
+| **Data quality** | Every known issue, with its cause, effect and fix |
+| **Ask the data** (header button) | A chat that answers questions by looking things up in the local store. Needs an Anthropic key in `config/local.toml`; the question and the looked-up results are sent to Anthropic's API |
+
+Filters on every series list: stage, layer, domain › category › subcategory, sector, region, income group, frequency,
+source, instrument, licence, history start and quality flags.
+
+---
+
+## 10. Rules we follow
+
+- **Primary sources only.** Official statistics offices, central banks, exchanges and regulators. No Wikipedia. A
+  data vendor needs your approval first (BaoStock, approved 10 Dec; ChinaBond, approved 15 Dec).
+- **Never get around a block.** A captcha, a bot check, a 403 or a terms page means stop; the source is recorded
+  as skipped in `config/known_issues.toml`.
+- **Be polite to websites:** one client per website, one Yahoo client, the SEC at most 9.5 requests a second in
+  total.
+- **Write files whole:** downloads go to a temporary file and are renamed when complete, so a crash never leaves a
+  half file.
+- **No new software packages without your approval.**
+- **Longest history:** fetch from each source's first date; join sources only when they agree where they overlap.
+- **Privacy:** the repository is public. No personal details, and no data files, go into it.
+
+---
+
+## 11. Licences, caveats and known problems
+
+The full list of data problems is `config/known_issues.toml` (Data quality tab). The most important ones:
+
+- **Yahoo** (indices, ETFs, futures, FX, most company prices): personal research use only; never publish raw
+  series. Index levels are price indices except the DAX and Ibovespa. WTI's −37.63 on 2020-04-20 is real.
+- **Open data:** BIS, ECB, World Bank (CC BY 4.0), OECD (CC BY 4.0), IMF (free reuse with attribution; commercial
+  reuse needs permission), central banks (attribution), CFTC and Fed (public domain), Eurostat and the European
+  Commission (reuse with attribution), Shiller (free with citation), JST (CC BY-NC-SA). ChinaBond has no terms of
+  use on its site; it is used with your approval.
+- **Dates are period ends, not publication days.** OECD monthly data lags by weeks; WGI for year Y appears around
+  September of Y+1; survey rounds (Fed SLOOS, ECB lending survey) are dated by the quarter they are run in.
+- **Survivorship:** outside the eight markets with delisted companies, company data is today's listed companies.
+- **Price files are flagged, not edited**, when they show a >50% move that reverses within 5 days, mostly zero
+  volume, or stale prices. Flagged companies are kept out of market aggregates. Read prices with
+  `country_data.equity.read_prices` (it drops Yahoo's bad Tel Aviv Friday rows).
+- **Euro area:** Bulgaria joined on 1 Jan 2026, so euro-area series now use the 21-member aggregate.
+- **Gaps:** no free policy rate or yields for Taiwan or Singapore; no EPU for the Netherlands, Switzerland, the euro
+  area, Taiwan or Hong Kong; no free source for the items in section 2.2.
+
+---
+
+## 12. Glossary: plain words for technical terms
+
+| Word | Meaning |
+|---|---|
+| **Series** | A list of numbers over time for one thing, like "India's inflation, every month since 1957" |
+| **Layer** | A group of similar series fetched together, like `yields_daily` (daily bond yields) |
+| **Stage** | A bigger group of layers (stages 1-9, section 8.1) |
+| **Catalogue** | The list of every series we want: `config/series.toml` and `config/series_universe.toml` |
+| **Observation / data point** | One number on one date in a series |
+| **Parquet** | The file type of the clean tables: compact, fast, and readable by Python, R and Excel add-ons |
+| **Raw / curated** | Raw = as downloaded; curated = cleaned and checked |
+| **Manifest** | A record of one run: what was stored, what changed, what failed |
+| **Supervisor** | The script that keeps everything running and refreshes the data on schedule |
+| **API** | The small local server (port 8000) that hands data to the viewer |
+| **Viewer** | The local website (port 3000) |
+| **Filing / report** | A document a company must publish: annual report, quarterly report, press release |
+| **XBRL / inline XBRL** | Reports with every number tagged by meaning ("Revenue", "Assets"), so a computer can read them |
+| **ESEF** | The European rule that listed companies publish annual reports in inline XBRL |
+| **SEC, 10-K, 10-Q, 8-K, 6-K, 20-F, 13F** | The US regulator and its report types: annual, quarterly, news, foreign news, foreign annual, fund holdings |
+| **Delisted** | A company no longer traded (bought, merged or failed). Keeping them avoids "survivorship bias" |
+| **Yield curve** | Interest rates on government bonds of different lengths (3 months to 50 years) on one date |
+| **Carry** | How much more one country's short-term interest rate pays than another's |
+| **Positioning (CFTC)** | How many futures contracts different kinds of traders hold, long or short, each week |
+| **Vintage** | A number as it was first published, before later revisions |
+| **Breadth** | The share of a market's stocks that are rising |
+| **CAPE** | Price divided by ten-year average earnings, a measure of how expensive a stock market is |
+| **bp (basis point)** | One hundredth of a percentage point (0.01%) |
+| **Track A / B / C** | The plan's three parts: A country macro, B companies (prices and reports), C macro-investing |

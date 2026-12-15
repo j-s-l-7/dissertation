@@ -2,7 +2,8 @@
 
 Written 9 Dec 2026 from two planning passes (Fable agents: dataset requirements; collection operations). It covers
 **dataset readiness only**. Analysis, scoring, outcomes and validation come after collection is complete (user, 9 Dec).
-Local file; commits stay local.
+Status lines updated 15 Dec 2026. The plan is committed with the code to the public GitHub repository (the user's
+choice, 15 Dec); the data is not.
 
 ## 1. Scope (set by the user, 9 Dec 2026)
 
@@ -102,15 +103,15 @@ Local file; commits stay local.
 |---|---|---|---|---|---|
 | 1 | USA and foreign filers | SEC companyfacts / FSDS | XBRL | stored | CORE, done |
 | 2 | IND | Screener lake, FY2015 onward (`yf-*` rows excluded) | yes | stored | CORE, done |
-| 3 | EU, EEA and UK | ESEF: all 17,628 non-Ukrainian filings with xBRL-JSON stored (11 Dec; 604 needed a second pass) and parsed: 92,892 facts, 3,961 entities, 1,757 linked to a symbol (44%; the checklist wants 80%: GLEIF ISIN–LEI map still to do; one GLEIF name batch failed, re-parse to fill). | xBRL-JSON | stored | CORE, downloaded |
-| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB). Each holds every company's report as inline XBRL (.html): 2,000–2,700 a quarter. Reader still to write (bs4, installed). | iXBRL | 4 GB | CORE, downloaded |
+| 3 | EU, EEA and UK | ESEF: all 17,628 non-Ukrainian filings with xBRL-JSON stored (11 Dec; 604 needed a second pass) and parsed: 92,892 facts, 3,961 entities, 1,830 linked to a symbol after the 15 Dec re-parse filled the GLEIF name batch that failed on 11 Dec (46%; the checklist wants 80%: GLEIF ISIN–LEI map still to do). | xBRL-JSON | stored | CORE, parsed |
+| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB): XBRL instances to 2018Q4, inline XBRL from 2019Q1, 1,500–2,750 reports a quarter. Read into tables on 15 Dec (`exchange twse-xbrl`, `country_data/twse_xbrl.py`): 115,671 reports, none failed, 54.4 million facts; Assets = Liabilities + Equity in 115,528 of 115,533. Still to do: link company codes to price symbols. | XBRL, iXBRL | 4 GB raw, 0.3 GB tables | CORE, done |
 | 5 | KOR | OpenDART | structured | 1–2 GB | CORE, needs a key |
 | 6 | CHN | BaoStock financials (approved 10 Dec): profit table complete for 2026Q1–Q3, 2025Q4 partial. BaoStock blacklisted the connection on 10 Dec at about 21:18 (error 10001011; known issue src-baostock-blacklist), so it is not called again until the user has the block lifted. Primary alternative: CNINFO (documents). | vendor-compiled | <0.5 GB | CORE, blocked |
 | 7 | JPN | EDINET annual reports (CSV variant) | XBRL/CSV | 10–20 GB | CORE, needs a key |
 | 8 | IND FY2012–14 | Annual-report PDFs already on disk (1,235 / 1,668 / 1,643) | PDF → table | 0 (2–3 days of CPU) | EXTEND |
 | 9 | GBR before ESEF | Companies House iXBRL | iXBRL | per probe | EXTEND, needs a key |
-| 10 | 6-K remainder (running) | SEC | text | ~27 GB | EXTEND (continues; data volume is not a constraint) |
-| 11 | HKG | HKEXnews results announcements (final, then interim) for the HKG universe, newest first; about a seventh of an annual report's size (Mar 2024: 1,779 final-results PDFs, 1.6 GB). Stops at 25 GB free disk. Figures still to extract. | PDF only | up to ~45 GB | EXTEND, running |
+| 10 | 6-K reports | SEC | text | 6.4 GB | EXTEND, done 14 Dec: 512,515 of 512,698 (183 failed in two passes) |
+| 11 | HKG | HKEXnews results announcements (final, then interim) for the HKG universe, newest first; about a seventh of an annual report's size (Mar 2024: 1,779 final-results PDFs, 1.6 GB). Stops at 25 GB free disk. Figures still to extract. Started 10 Dec, stopped by hand the same evening during connection drops (80 index files stored); not restarted. | PDF only | up to ~45 GB | EXTEND, waiting on the user |
 | — | AUS, ZAF, MYS, THA, IDN; KOR via KRX | Probed 10 Dec: Bursa, IDX and JSE behind Cloudflare, SET behind Incapsula, ASX documents behind a terms page, KRX 403 (known issues src-*) | — | — | SKIP |
 | — | BRA (CVM 403), CAN (SEDAR+ terms) | Blocked; SEC 20-F/40-F covers cross-listed firms | — | — | SKIP |
 
@@ -151,8 +152,15 @@ sentiment, carry, CFTC positioning (three reports, longs = shorts checked), IMF/
 flows and international debt, equity breadth (48 markets), US valuation (Shiller), vintages (Philadelphia Fed;
 OECD editions for 21 economies). 10-year checks: Fed zero-coupon vs H.15 par 11.6 bp (zero and par differ by construction), Fed par vs H.15 9.2 bp, H.15 vs OECD 0.2 bp.
 Still open: euro-area and Japanese real yields; UK (BoE Credit Conditions Survey) and Japanese (BoJ SLOS) lending
-surveys; valuations outside the US; China's retail sales and curve beyond 10 years (ChinaBond terms, user
-decision); euro-area international debt securities; India's and China's daily overnight rates (blocked).
+surveys; valuations outside the US; China's retail sales; euro-area international debt securities; India's and
+China's daily overnight rates (blocked).
+
+**Track C status, 15 Dec.** The user approved ChinaBond: China's government curve, 3 months to 50 years, month ends
+from 2006 (`CHN.YLD.<tenor>_CB`). Score: 118.5 of 131 cells = 90.5% (88.4% counting the three unchecked exclusions as missing) on 15 Dec
+at 22:30; China's curve cell is now full. Stale cells: the US zero-coupon and TIPS curves (the Fed's file ends 4 Dec),
+UK carry (the OECD UK 3-month rate stops in Feb 2026), China's call rate, and the OECD business confidence of Canada
+and India. Check: ChinaBond's 10-year equals the OECD China 10-year in all 154 overlapping months (median gap
+0.01 bp, largest 0.53 bp).
 
 ## 4. Execution order and timeline
 
@@ -173,6 +181,12 @@ Lanes run in parallel, one client per host. Dates assume the laptop stays **on m
 \* needs a key or the user's approval.
 
 **Estimate:** CORE ready about Sat 19 Dec (range 17–22 Dec); EXTEND about Thu 24 Dec. About 120–130 working hours in total.
+
+**Revised 15 Dec.** Steps 1–3 are done, and step 4 in part (Taiwan XBRL read; SGX, Korea and markets beyond the
+48 not yet). The laptop slept more than 50 hours between 12 and 15 Dec (battery, and a 45 W charger that cannot
+keep up with heavy jobs). The CORE work that needs no key (Singapore and Korea price sources, markets beyond
+the 48, European matching, checklists and freeze) needs about a week on mains power: about 22–24 Dec. Items
+that need a key (Japan, Korea) or an unblocked source (China) wait on the user.
 
 The dates slip by the time lost to:
 - laptop sleep or shutdowns on battery;
@@ -263,4 +277,8 @@ The dates slip by the time lost to:
 3. Is the Database of Political Institutions acceptable for leader and party history?
 4. FRED/ALFRED under FRED's terms, or the Philadelphia Fed and OECD vintages only?
 5. The WEO historical forecasts file: download it by hand in a browser (scripts get 404)?
-6. Full Disk Access for launchd (scheduling only; no effect on collection time); pushing the local commits.
+6. Full Disk Access for launchd (scheduling only; no effect on collection time). ~~Pushing the local commits~~:
+   decided 15 Dec, push to the public repository.
+7. ~~ChinaBond's curve (no terms of use found)?~~ Approved 15 Dec.
+8. Hong Kong: restart the HKEXnews download (about 25 GB of PDFs)?
+9. Re-classify the 17 markets added on 8 Dec (changes the panel the model plan was built on)?
