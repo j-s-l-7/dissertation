@@ -8,6 +8,7 @@ const STATUS: Record<KnownIssue["status"], { label: string; icon: string; cls: s
   fixed: { label: "Fixed", icon: "✓", cls: "text-brand" },
   screened: { label: "Screened out", icon: "◐", cls: "text-warn" },
   open: { label: "Open", icon: "!", cls: "text-bad" },
+  documented: { label: "Documented", icon: "i", cls: "text-muted" },
 };
 
 /** Known data issues found by checks, with what was done; filtered to the selected country (plus store-wide ones). */

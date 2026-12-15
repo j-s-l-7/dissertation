@@ -322,7 +322,7 @@ export type DeepLearning = {
   language_model: { eval: Record<string, Record<string, DlEvalCell>> | null; train: { seconds_per_step?: number; steps?: number; examples?: number } | null };
 };
 
-export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open"; fix: string };
+export type KnownIssue = { id: string; market: string; period: string; found: string; mechanism: string; effect: string; status: "fixed" | "screened" | "open" | "documented"; fix: string };
 
 // Completion per country (/api/completion, country_data/completion.py)
 export type CompletionComponent = "series" | "companies" | "filings";

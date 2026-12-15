@@ -253,10 +253,10 @@ job stands.
 | SEC 8-K | USA | earnings-release dates and texts | `exchange sec-8k`, `exchange earnings-docs` | stored |
 | SEC 6-K | foreign private issuers (CAN, GBR, CHN, BRA, ISR, JPN and others) | interim reports and press releases, text | `exchange foreign-docs --worker N --workers 6 --rate 9.5` (`scripts/sec_rebalance.sh`) | in progress |
 | SEC 13F | US-listed securities | institutional holdings, point in time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
-| ESEF (filings.xbrl.org) | EU, EEA and UK: 27 countries, not Ukraine | annual IFRS reports (xBRL-JSON); headline figures linked to symbols by LEI and name | `bulk esef`, then `esef` | 12 countries stored and parsed (FY2020-25); 3,291 filings from 15 more in progress |
+| ESEF (filings.xbrl.org) | EU, EEA and UK: 27 countries, not Ukraine | annual IFRS reports (xBRL-JSON); headline figures linked to symbols by LEI and name | `bulk esef`, then `esef` | stored and parsed, 11 Dec: 17,628 filings from 30 countries, 3,961 companies, 1,757 linked to a symbol |
 | Scraper lake | IND | fundamentals from FY2015 with availability dates; call transcripts, presentations and annual reports (indexed by `india_docs.py`) | `india` | stored |
-| MOPS (TWSE) | TWN | one zip a quarter of every company's inline-XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl` | in progress; no reader yet |
-| BaoStock (vendor-compiled, approved 2026-12-10) | CHN | quarterly profit, balance sheet, cash flow, operation, growth and DuPont tables from 2007, with publication dates | `exchange baostock-fin --workers 4` | in progress (about a day a table) |
+| MOPS (TWSE) | TWN | one zip a quarter of every company's inline-XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl` | stored (55 of 55 quarters, 4 GB, 11 Dec); no reader yet |
+| BaoStock (vendor-compiled, approved 2026-12-10) | CHN | quarterly profit, balance sheet, cash flow, operation, growth and DuPont tables from 2007, with publication dates | `exchange baostock-fin` | stopped: BaoStock blacklisted the connection on 10 Dec; profit table for 2026Q1-Q3 only (known issue `src-baostock-blacklist`) |
 | HKEXnews | HKG | results announcements (final, then interim) as PDFs, newest first; stops at 25 GB free disk | `bulk hkex` | in progress; figures not extracted |
 
 - **Need a key from the user:** Japan (EDINET), Korea (OpenDART; KRX also answers scripts with a 403), the UK
@@ -266,6 +266,42 @@ job stands.
   (SEDAR+ terms) and Pakistan (PSX). See `config/known_issues.toml` and the plan's SKIP rows.
 - **No filings on filings.xbrl.org:** Germany, Ireland and Switzerland.
 - Firms from any of these markets that file with the SEC are covered through the SEC rows.
+
+## Macro-investing database (Track C)
+
+Built 11-12 Dec 2026 (`country_data/sources/macro.py`, `country_data/macrodb.py`). `scripts/track_c_score.py`
+scores the plan's essential Track C items (docs/DATASET_PLAN.md section 3) for the seven economies of its checklist
+(US, euro area, UK, Japan, Canada, China, India). On one rubric, counting only series that are current: 44% for the
+catalogue as committed before this work (`--baseline`), 90.5% on 12 Dec (118.5 of 131 cells), or 88.4% if the
+three exclusions not yet checked at source count as missing. Cells with no free primary source are left out of the
+share and named in `config/known_issues.toml`.
+
+| Item | Series | Sources | Layer |
+|---|---|---|---|
+| Overnight rates | SOFR (2018), EFFR (2000), euro STR (2019), EONIA (1999-2021), SONIA (1997), TONA (1998), CORRA; OECD call-money rates (monthly), the only ones for China and India | NY Fed, ECB, BoE, BoJ, BoC, OECD | `rates_daily`, `rates` |
+| Government curves | US Treasury 1M-30Y (H.15, 1962) and zero-coupon 1-30Y (Fed GSW, 1961); euro area AAA 1-30Y (2004); UK nominal spot 2-30Y (1979); JGB 1-40Y (1974); Canada 2Y to long | Fed, ECB, BoE, Japan MoF, BoC | `yields_daily` |
+| Real yields, breakevens | US TIPS real and breakeven 5-20Y and 5y5y (1999); UK real and implied inflation 5-20Y (1985); Canada Real Return Bond and breakeven | Fed, BoE, BoC | `yields_daily` |
+| Credit | excess bond premium and GZ spread (1973); Fed SLOOS (1990); ECB bank lending survey; BoC Senior Loan Officer Survey (1999) | Fed, ECB, BoC | `credit`, `credit_quarterly` |
+| Financial conditions | NFCI, ANFCI and subindices (weekly, 1971); CISS (daily) for the euro area, US, UK, China and 10 euro members | Chicago Fed, ECB | `fin_conditions` |
+| Business cycle | OECD leading indicator, business and consumer confidence, retail volumes; European Commission sentiment for the euro area and its four largest members plus the Netherlands (1985) | OECD, European Commission | `cycle_monthly` |
+| Carry | 3-month rate differential over the US, 16 economies | derived | `fx_carry` |
+| Positioning | CFTC legacy (1986), financial futures and disaggregated (2006) reports for every market as tables; 23 net-position series (S&P 500, Treasuries, major currencies, gold, oil, copper) | CFTC | `positioning`; `curated/positioning/` |
+| Balance of payments | current, goods and services, financial, direct, portfolio and other investment accounts, quarterly, about 156 economies; euro area (21 members, from 1999) from Eurostat | IMF, Eurostat | `macro_quarterly` |
+| Bank flows, debt | cross-border bank claims and liabilities (stocks and adjusted flows), international debt securities, 50 markets and the euro area | BIS (stored bulk files) | `bis_flows` |
+| Equity breadth, valuation | share of stocks advancing, with positive 12-1 momentum, and near their 52-week high (48 markets and the euro area, from the company data); US CAPE, P/E, dividend and earnings yield (1871) | derived, Shiller | `equity_breadth`, `equity_valuation` |
+| Data vintages | Philadelphia Fed real-time data (US GDP, deflator, consumption, unemployment, industrial production, every vintage since 1965); OECD revision editions for 21 economies (CPI, production, retail, employment, GDP, CLI and others) | Philadelphia Fed, OECD | `curated/vintages/` |
+
+- **Builds:** `python -m country_data bulk bis_flows cot vintages breadth`, in the supervisor's Sunday block; the
+  catalogue rows refresh with the daily run-all. The BIS extract reruns only when the BIS files change.
+- **Checks (12 Dec):** H.15 vs OECD US 10-year, median 0.2 bp. The plan's 10 bp test names the Fed zero-coupon
+  curve: its 10-year zero yield differs from H.15's par yield by a median 11.6 bp (zero and par yields differ by
+  construction), the same curve's par yield by 9.2 bp. BoE vs OECD UK 10-year 6.5 bp; MoF vs OECD Japan 2.5 bp; EFFR vs SOFR 2 bp; CFTC longs
+  equal open interest in 100% (legacy, disaggregated) and 99.7% (financial futures) of market-weeks. The ECB AAA
+  curve sits a median 58 bp under the OECD euro-area 10-year, which averages all members: a different measure.
+- **Not available or not used:** India's FBIL and RBI rates (captcha), China's Shibor (unreachable) and ChinaBond
+  curve (no terms of use found); financial-conditions indices for Japan, Canada and India (charts only); renminbi
+  and rupee futures (not in CFTC reports); an OECD euro-area CLI (the Commission's sentiment indicator stands in).
+  The Fed's Data Download Program, which serves H.15 and the SLOOS, retires its packages in March 2027.
 
 ## Licences and caveats
 

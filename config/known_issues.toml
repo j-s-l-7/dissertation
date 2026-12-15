@@ -271,3 +271,123 @@ mechanism = "The ASX announcements list is open (asx.api.markitdigital.com retur
 effect = "No ASX announcement documents; Australian fundamentals only for firms that file with the SEC."
 status = "open"
 fix = "Skipped: a terms page is access control, so it is not clicked through by script, and the site's embedded API token is not used."
+
+[[issue]]
+id = "src-baostock-blacklist"
+market = "CHN"
+period = "2007-2025Q4 (financial tables)"
+found = "2026-12-11"
+mechanism = "During the BaoStock financials job (4 sessions, 3.5-7 calls a second, with a fresh login on every retry after the evening's network drops and sleeps), BaoStock began answering 10001011 'blacklisted user, please contact the administrator' at about 21:18 on 2026-12-10, in quarter 2025Q4. The job's stop rule (ten codes in a row failing) ended it; one later restart failed at login with the same message."
+effect = "The profit table is complete for 2026Q1-2026Q3 (5,215-5,238 A-shares a quarter); 2025Q4 is partial; the other quarters and the balance-sheet, cash-flow, operation, growth and DuPont tables are not collected. No BaoStock refresh of China prices is possible while the block lasts."
+status = "open"
+fix = "Not worked around (no other network, address or account). BaoStock is not called again until the user has asked its administrator to lift the block; any resumed run should use one session at a slower pace. A primary alternative is CNINFO (keyless; filings as documents)."
+
+[[issue]]
+id = "src-fbil-recaptcha"
+market = "IND"
+period = "all dates (overnight rate, T-bill and government bond curves)"
+found = "2026-12-11"
+mechanism = "India's benchmark administrator FBIL (fbil.org.in: MIBOR, T-bill and G-sec curves) and RBI's DBIE are single-page JavaScript apps; FBIL's app loads Google reCAPTCHA. No documented keyless file or API was found."
+effect = "Track C has no Indian overnight rate, no 91-day T-bill and no government curve beyond the OECD 10-year yield and 3-month interbank rate (monthly)."
+status = "open"
+fix = "Not worked around (captcha-protected site). OECD IND 3-month and 10-year rows stay as the proxies; retry if RBI or FBIL publish plain files."
+
+[[issue]]
+id = "src-shibor-unreachable"
+market = "CHN"
+period = "all dates (Shibor overnight and term rates)"
+found = "2026-12-11"
+mechanism = "shibor.org (the National Interbank Funding Center's Shibor site) did not answer from this network on 2026-12-11 (connection failures on the home page and the history API)."
+effect = "No Chinese overnight interbank rate; China's short rates are the BIS policy rate and the OECD 3-month interbank rate (monthly)."
+status = "open"
+fix = "Probe again from another network; do not use mirrors or third-party copies."
+
+[[issue]]
+id = "src-chinabond-terms"
+market = "CHN"
+period = "all dates (government bond curve)"
+found = "2026-12-11"
+mechanism = "ChinaBond (CCDC), the official publisher of China's government bond yield curve, answers its curve query keylessly (a POST per day), but no terms of use for its data could be found on yield.chinabond.com.cn or chinabond.com.cn."
+effect = "China's curve in Track C is the OECD 10-year yield (monthly) only; no 2-, 5- or 30-year points."
+status = "open"
+fix = "Ask the user whether ChinaBond's curve may be used; if yes, collect month-end curves (about 250 requests, slowly)."
+
+[[issue]]
+id = "src-fci-coverage"
+market = "JPN, CAN, IND"
+period = "all dates (financial conditions / stress)"
+found = "2026-12-11"
+mechanism = "The ECB publishes daily CISS stress indices for the euro area, its members, the US, the UK and China, and the Chicago Fed the NFCI for the US. Canada was checked: the Bank of Canada's Valet series list has no stress or financial-conditions index (2026-12-11). Japan and India were not checked this session: as far as known, the BoJ and RBI show such indices only as charts in their financial system/stability reports."
+effect = "Track C has no financial-conditions index for Japan, Canada or India. The scorecard counts Canada as no free primary source and Japan and India as unchecked (its cautious share counts them as missing)."
+status = "open"
+fix = "Check the BoJ and RBI sites for data files; a derived index from stored market data could be built later and labelled as such."
+
+[[issue]]
+id = "src-cftc-no-cny-inr"
+market = "CHN, IND"
+period = "all dates (futures positioning)"
+found = "2026-12-11"
+mechanism = "The CFTC Commitments of Traders reports cover no renminbi or rupee futures (checked in the 2025 legacy report: no RENMINBI or RUPEE market)."
+effect = "No positioning series for China or India (scored as no free primary source)."
+status = "open"
+fix = "None."
+
+[[issue]]
+id = "src-fed-ddp-retirement"
+market = "USA"
+period = "from 2027-03-31"
+found = "2026-12-11"
+mechanism = "The Fed's Data Download Program notice (in the SLOOS package, 2026-10): preformatted packages are retired on 2027-03-31 and the DDP pages removed on 2027-07-01. Track C reads the H.15 Treasury constant maturities and the SLOOS from DDP packages."
+effect = "USA.YLD.*_D (H.15) and USA.SLOOS.* stop updating after March 2027 unless the fetchers move to the release pages."
+status = "open"
+fix = "Before March 2027, point fedh15 and fedsloos at the Fed's data release files; the Fed GSW curve and US Treasury par yields remain as second sources."
+
+[[issue]]
+id = "oecd-no-euro-area-cli"
+market = "EMU"
+period = "current"
+found = "2026-12-11"
+mechanism = "The OECD's composite leading indicator dataflow (DF_CLI) covers 22 areas, none of them the euro area; euro-area business and consumer confidence (BCI, CCI) are published."
+effect = "EMU has no CLI row; the business-cycle cell is partial."
+status = "open"
+fix = "Candidate: the European Commission's Economic Sentiment Indicator (business and consumer surveys), keyless zip files."
+
+[[issue]]
+id = "chn-ind-no-linker-curve"
+market = "CHN, IND"
+period = "all dates (real yields and breakevens)"
+found = "2026-12-12"
+mechanism = "China has issued no inflation-linked government bonds, so it has no real yield curve. India issued inflation-indexed bonds only in 1997 and 2013 and publishes no real curve. Background knowledge, not checked against the RBI or FBIL sites this session (FBIL is captcha-protected: src-fbil-recaptcha)."
+effect = "No real yields or breakevens for China (not applicable in the scorecard) or India (unchecked: the cautious share counts it as missing)."
+status = "open"
+fix = "None for China; check RBI publications for India's inflation-indexed bond yields."
+
+[[issue]]
+id = "ind-no-retail-index"
+market = "IND"
+period = "all dates (retail sales)"
+found = "2026-12-12"
+mechanism = "India publishes no official retail sales index (the OECD retail volume dataflow has no IND rows, 2026-12-11); background knowledge for the wider claim, not checked on MOSPI's site this session."
+effect = "India's business-cycle cell in the Track C scorecard has two groups (leading indicator, confidence), not three."
+status = "open"
+fix = "Check MOSPI for a retail or services turnover index."
+
+[[issue]]
+id = "euro-area-21"
+market = "EMU"
+period = "from 2026Q1"
+found = "2026-12-12"
+mechanism = "Bulgaria joined the euro on 2026-01-01. Euro-area series under the 20-member code stop at 2025Q4 (Eurostat EA20; ECB national accounts I9 ended at 2026Q1, ECB BP6 I8 at 2022Q4); the 21-member aggregate (Eurostat EA21) is back-calculated to 1995/1999."
+effect = "EMU.BOP.* and EMU.GDP.REAL_Q now come from Eurostat EA21 (current to 2026Q3); other EMU series from the ECB with a fixed older composition may stop or switch composition; check each before use."
+status = "open"
+fix = "Move remaining fixed-composition euro-area rows to the current composition as they are found."
+
+[[issue]]
+id = "period-end-labels"
+market = "USA, EMU and the 48 breadth markets"
+period = "newest period of monthly and quarterly series"
+found = "2026-12-15"
+mechanism = "Monthly and quarterly series are dated at the end of the period the source gives them, so the newest point can be dated after today. Checked against each source on 2026-12-15: (1) USA.SLOOS.* and EMU.BLS.* are labelled by the quarter in which the survey is run: the October 2026 round, which asks about the past three months, is 2026-12-31 in the Fed's own SDMX file and 2026-Q4 at the ECB. (2) USA.VAL.CAPE takes Shiller's own preliminary row for the current month (2026.12, price to date). (3) *.EQ.BREADTH_* follows the characteristics panel, whose current month is month-to-date and dated at month end."
+effect = "An as-of join (latest value dated on or before t) picks up a survey round after its release, never before. The current month of CAPE and breadth is provisional: each refresh overwrites it on the same date (the store lets the new value win) until the month is complete."
+status = "documented"
+fix = "None needed. To use survey rounds from their release date instead, date the Fed rounds early in the second month of their quarter and the ECB rounds in the first month."

@@ -102,10 +102,10 @@ Local file; commits stay local.
 |---|---|---|---|---|---|
 | 1 | USA and foreign filers | SEC companyfacts / FSDS | XBRL | stored | CORE, done |
 | 2 | IND | Screener lake, FY2015 onward (`yf-*` rows excluded) | yes | stored | CORE, done |
-| 3 | EU, EEA and UK | ESEF. FY2020–25 parsed 10 Dec (3,042 entities). Downloading the 3,291 remaining non-Ukrainian filings (27 countries; POL, GRC, ROU, LUX first; 289 more have no xBRL-JSON: unavailable at source), parsed again when done. Linking: the stored file has 1,135 of 3,042; a dry run with the 17 unclassified markets counted as candidates (code fixed 10 Dec) links 1,753 of 2,997 universe-country entities (58%), written by tonight's re-parse. GLEIF ISIN–LEI map still to do. | xBRL-JSON | ≤11 GB | CORE, running |
-| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3 (keyless; probe 10 Dec: 200, plain zip). Each holds every company's report as inline XBRL (.html): 2,000–2,700 a quarter, 80–110 MB. Reader still to write (bs4, installed). | iXBRL | ~5 GB | CORE, running |
+| 3 | EU, EEA and UK | ESEF: all 17,628 non-Ukrainian filings with xBRL-JSON stored (11 Dec; 604 needed a second pass) and parsed: 92,892 facts, 3,961 entities, 1,757 linked to a symbol (44%; the checklist wants 80%: GLEIF ISIN–LEI map still to do; one GLEIF name batch failed, re-parse to fill). | xBRL-JSON | stored | CORE, downloaded |
+| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB). Each holds every company's report as inline XBRL (.html): 2,000–2,700 a quarter. Reader still to write (bs4, installed). | iXBRL | 4 GB | CORE, downloaded |
 | 5 | KOR | OpenDART | structured | 1–2 GB | CORE, needs a key |
-| 6 | CHN | BaoStock financials: profit, balance, cash flow, operation, growth, DuPont tables, 2007Q1–2026Q3, by quarter newest first, with pubDate (approved 10 Dec). About 260,000 calls a table at ~3/s over 4 sessions: about a day a table. | vendor-compiled | <0.5 GB | CORE, running |
+| 6 | CHN | BaoStock financials (approved 10 Dec): profit table complete for 2026Q1–Q3, 2025Q4 partial. BaoStock blacklisted the connection on 10 Dec at about 21:18 (error 10001011; known issue src-baostock-blacklist), so it is not called again until the user has the block lifted. Primary alternative: CNINFO (documents). | vendor-compiled | <0.5 GB | CORE, blocked |
 | 7 | JPN | EDINET annual reports (CSV variant) | XBRL/CSV | 10–20 GB | CORE, needs a key |
 | 8 | IND FY2012–14 | Annual-report PDFs already on disk (1,235 / 1,668 / 1,643) | PDF → table | 0 (2–3 days of CPU) | EXTEND |
 | 9 | GBR before ESEF | Companies House iXBRL | iXBRL | per probe | EXTEND, needs a key |
@@ -139,6 +139,20 @@ Local file; commits stay local.
 **Already stored for Track C:** policy rates, 10-year yields, BIS FX and EER, 12 commodity futures and the Pink Sheet, 79 equity indices, the VIX family, IMF macro.
 
 **SKIP (no free primary source):** OIS term curves, CDS, EMBI, FX forwards and implied volatility, MOVE, commodity futures curves and LME stocks, MSCI valuations, IG/HY spreads, PMIs, surprise indices, EPFR.
+
+**Track C status, 12 Dec.** `scripts/track_c_score.py` scores every CORE item above, plus the classes already
+stored, for the seven economies of the section 6 checklist, counting only current series: 44% for the catalogue as
+committed before this work, 90.5% on 12 Dec (118.5 of 131 scored cells), 88.4% if the three exclusions not yet
+checked at source (FCI for Japan and India, India's real yields) count as missing. Cells with no free primary
+source are left out and named in known issues. README, "Macro-investing
+database (Track C)", lists the series and sources. Done: overnight rates, curves, US/UK/Canada real yields and
+breakevens, EBP/GZ, SLOOS, ECB and BoC lending surveys, NFCI and CISS, OECD cycle indicators and Commission
+sentiment, carry, CFTC positioning (three reports, longs = shorts checked), IMF/ECB balance of payments, BIS bank
+flows and international debt, equity breadth (48 markets), US valuation (Shiller), vintages (Philadelphia Fed;
+OECD editions for 21 economies). 10-year checks: Fed zero-coupon vs H.15 par 11.6 bp (zero and par differ by construction), Fed par vs H.15 9.2 bp, H.15 vs OECD 0.2 bp.
+Still open: euro-area and Japanese real yields; UK (BoE Credit Conditions Survey) and Japanese (BoJ SLOS) lending
+surveys; valuations outside the US; China's retail sales and curve beyond 10 years (ChinaBond terms, user
+decision); euro-area international debt securities; India's and China's daily overnight rates (blocked).
 
 ## 4. Execution order and timeline
 
@@ -202,7 +216,7 @@ The dates slip by the time lost to:
   - `../venv/bin/python -m country_data bulk esef >> data/logs/bulk-esef.log 2>&1`, then `-m country_data esef` (parse);
   - `-m country_data bulk twse_xbrl >> data/logs/bulk-twse-xbrl.log 2>&1`;
   - `-m country_data bulk hkex >> data/logs/bulk-hkex.log 2>&1` (after Taiwan: one large download at a time);
-  - `-m country_data exchange baostock-fin --workers 4 >> data/logs/baostock-fin.log 2>&1` (resumes within a quarter from its part files).
+  - `-m country_data exchange baostock-fin --workers 1 >> data/logs/baostock-fin.log 2>&1` (resumes within a quarter from its part files). Not while BaoStock's blacklist lasts.
 
 **Sweeps**
 - Worker loops restart only on a non-zero exit, so failed filings are never retried.
