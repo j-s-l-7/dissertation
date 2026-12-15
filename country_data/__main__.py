@@ -304,6 +304,9 @@ def cmd_exchange(args) -> int:
     elif args.source == "twse-margin":
         from . import twse_margin
         twse_margin.build(args.data_dir, log=log)
+    elif args.source == "twse-xbrl":
+        from . import twse_xbrl  # Taiwan XBRL financial reports (bulk twse_xbrl zips) -> facts per quarter
+        twse_xbrl.run(args.data_dir, workers=args.workers, log=log)
     elif args.source == "earnings-docs":
         from . import earnings_docs
         earnings_docs.run(args.data_dir, since=args.since, limit=args.limit, worker=args.worker,
@@ -496,7 +499,8 @@ def main(argv=None) -> int:
     b.add_argument("jobs", nargs="+", help="sec_insider bis_fin cboe_vol finra_short sfc_short benchmarks uncertainty")
     x = sub.add_parser("exchange")
     x.add_argument("source", choices=["b3", "twse", "baostock", "baostock-fin", "sec", "finmind-delisted", "sec-8k", "insider",
-                                         "short", "earnings-docs", "twse-margin", "sec-13f", "sec-foreign", "foreign-docs"])
+                                         "short", "earnings-docs", "twse-margin", "twse-xbrl", "sec-13f", "sec-foreign",
+                                         "foreign-docs"])
     x.add_argument("--since", help="earnings-docs: only filings on or after this date (YYYY-MM-DD)")
     x.add_argument("--limit", type=int, help="earnings-docs: stop after this many new filings")
     x.add_argument("--scope", choices=["universe", "all"], default="universe",
