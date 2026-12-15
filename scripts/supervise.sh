@@ -58,6 +58,10 @@ while true; do
     [[ -f "$REPO/data/curated/equity/exchange/IND/nse_1994_2010.parquet" ]] && "$PY" -m country_data india-history splice >> "$W" 2>&1
     "$PY" -m country_data equity build >> "$W" 2>&1
     "$PY" -m country_data equity characteristics >> "$W" 2>&1
+    # Track C builds (country_data/macrodb.py): breadth from the new characteristics, CFTC positioning, data
+    # vintages (skips files under a week old), BIS flows (only when the BIS files changed); then their catalogue rows
+    for job in breadth cot vintages bis_flows; do "$PY" -m country_data bulk "$job" >> "$W" 2>&1; done
+    "$PY" -m country_data fetch --layer equity_breadth positioning bis_flows >> "$W" 2>&1
     "$PY" -m country_data compounders >> "$W" 2>&1
     "$PY" -m country_data bulk twse_margin >> "$W" 2>&1 && "$PY" -m country_data exchange twse-margin >> "$W" 2>&1
     "$PY" -m country_data dyads download >> "$W" 2>&1 && "$PY" -m country_data dyads build >> "$W" 2>&1

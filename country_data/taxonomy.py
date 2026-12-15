@@ -236,9 +236,15 @@ INSTRUMENT = {  # kind -> instrument facet
     "geo_indicator": "Official statistic", "macro_indicator": "Official statistic",
     "volatility_index": "Index (implied volatility)", "eer_index": "Index (effective exchange rate)",
     "alt_indicator": "Alternative data estimate",
+    "survey_balance": "Survey balance (net per cent)", "fci_index": "Composite indicator",
+    "positioning": "Futures positioning (net contracts)",
+    "breadth_share": "Share of companies (derived)",
+    "valuation_ratio": "Valuation ratio",
 }
 OPEN_LICENCE = {"bis", "bisxru", "bisbulk", "uncertainty", "oecd", "ecb", "worldbank", "wbincome", "imf", "imfsdmx",
-                "mof_jp", "boc", "bcb", "epu", "pinksheet"}
+                "mof_jp", "boc", "bcb", "epu", "pinksheet",
+                "fedgsw", "fedtips", "fedh15", "fedebp", "fedsloos", "oecdsdmx", "bisflows", "cot", "bocq", "ecbcs",
+                "eurostat"}  # Fed Board data are public domain
 
 
 @lru_cache(maxsize=None)
@@ -288,6 +294,79 @@ def _currency_group(ccy: str) -> str:
     return "G10" if ccy in G10 else "Non-G10, floating or managed"
 
 
+def _track_c() -> dict:
+    """Macro-investing rows (docs/DATASET_PLAN.md Track C): overnight rates, curves, real yields, breakevens, credit,
+    lending surveys, financial conditions, business-cycle indicators and carry."""
+    out = {}
+    for c in ("SOFR", "EFFR", "ESTR", "EONIA", "SONIA", "TONA", "CORRA"):
+        out[f"RATE.{c}"] = (D_RATES, "Short-term rates", "Overnight rate (benchmark)", {"tenor": "O/N"})
+    out["RATE.CALL"] = (D_RATES, "Short-term rates", "Call money / interbank overnight rate (OECD)", {"tenor": "O/N"})
+    label = lambda t: {"1M": "1-month", "3M": "3-month", "6M": "6-month", "LONG": "Long-term"}.get(t, t.replace("Y", "-year"))
+    for t in ("1M", "3M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y", "40Y", "LONG"):
+        out[f"YLD.{t}_D"] = (D_RATES, "Government bond yields", label(t), {"tenor": t})
+    for t in ("1Y", "2Y", "5Y", "10Y", "20Y", "30Y"):
+        out[f"YLD.{t}_ZC"] = (D_RATES, "Government bond yields", f"{label(t)} (zero-coupon curve)", {"tenor": t})
+        out[f"YLD.{t}_AAA"] = (D_RATES, "Government bond yields", f"{label(t)} (AAA curve)", {"tenor": t})
+        out[f"REAL.{t}_ZC"] = (D_RATES, "Real yields (inflation-linked)", label(t), {"tenor": t})
+        out[f"BEI.{t}_ZC"] = (D_RATES, "Breakeven inflation", label(t), {"tenor": t})
+    out["REAL.LONG_D"] = (D_RATES, "Real yields (inflation-linked)", "Long-term", {"tenor": "LONG"})
+    out["BEI.LONG_D"] = (D_RATES, "Breakeven inflation", "Long-term", {"tenor": "LONG"})
+    out["BEI.5Y5Y"] = (D_RATES, "Breakeven inflation", "5-year, 5 years forward", {"tenor": "5Y5Y"})
+    out["CRD.EBP"] = (D_RATES, "Corporate credit spreads", "Excess bond premium", {})
+    out["CRD.GZ"] = (D_RATES, "Corporate credit spreads", "GZ corporate bond spread", {})
+    for c in ("CI_STD_LARGE", "CI_STD_SMALL", "CRE_STD", "CARD_STD", "MORT_STD", "CRE_NONRES_STD", "MORT_GSE_STD"):
+        out[f"SLOOS.{c}"] = (D_RATES, "Bank lending surveys", "Credit standards, net % tightening", {})
+    for c in ("CREDIT_STD_NFC", "CREDIT_STD_HH"):
+        out[f"BLS.{c}"] = (D_RATES, "Bank lending surveys", "Credit standards, net % tightening", {})
+    out["BLS.DEMAND_NFC"] = (D_RATES, "Bank lending surveys", "Loan demand, net %", {})
+    out["SLOS.BUS_LEND"] = (D_RATES, "Bank lending surveys", "Business lending conditions, balance of opinion", {})
+    out["SLOS.ML_LEND"] = (D_RATES, "Bank lending surveys", "Mortgage lending conditions, balance of opinion", {})
+    out["GDP.REAL_Q"] = (D_MACRO, "National accounts", "Real GDP, quarterly", {})
+    for c in ("NFCI", "ANFCI", "NFCI_RISK", "NFCI_CREDIT", "NFCI_LEVERAGE"):
+        out[f"FCI.{c}"] = (D_RATES, "Financial conditions and stress", "Financial conditions index (Chicago Fed)", {})
+    out["FCI.CISS"] = (D_RATES, "Financial conditions and stress", "Systemic stress indicator (ECB CISS)", {})
+    out["OECD.CLI"] = (D_MACRO, "Business cycle (OECD)", "Composite leading indicator", {})
+    out["OECD.BCI"] = (D_MACRO, "Business cycle (OECD)", "Business confidence", {})
+    out["OECD.CCI"] = (D_MACRO, "Business cycle (OECD)", "Consumer confidence", {})
+    out["OECD.RETAIL"] = (D_MACRO, "Business cycle (OECD)", "Retail trade volume", {})
+    out["EC.ESI"] = (D_MACRO, "Business cycle (European Commission surveys)", "Economic sentiment indicator", {})
+    out["EC.CONS"] = (D_MACRO, "Business cycle (European Commission surveys)", "Consumer confidence", {})
+    out["EC.INDU"] = (D_MACRO, "Business cycle (European Commission surveys)", "Industry confidence", {})
+    out["EC.SERV"] = (D_MACRO, "Business cycle (European Commission surveys)", "Services confidence", {})
+    out["EC.EEI"] = (D_MACRO, "Business cycle (European Commission surveys)", "Employment expectations", {})
+    out["CARRY.3M_USD"] = (D_FX, "Carry", "3-month rate differential vs USD", {})
+    for c, nm in [("LBS_CLAIMS", "Cross-border bank claims on residents (stock)"),
+                  ("LBS_LIABS", "Cross-border bank liabilities to residents (stock)"),
+                  ("LBS_CLAIMS_FLOW", "Cross-border bank claims (adjusted flow)"),
+                  ("LBS_LIABS_FLOW", "Cross-border bank liabilities (adjusted flow)"),
+                  ("IDS_OUT", "International debt securities outstanding"), ("IDS_NET", "International debt securities, net issues")]:
+        out[f"BIS.{c}"] = (D_RATES, "Cross-border banking and debt (BIS)", nm, {})
+    out["EQ.BREADTH_UP1M"] = (D_EQ, "Market breadth (company data)", "Share advancing over the month", {})
+    out["EQ.BREADTH_UP12M"] = (D_EQ, "Market breadth (company data)", "Share with positive 12-1 month momentum", {})
+    out["EQ.BREADTH_HIGH52"] = (D_EQ, "Market breadth (company data)", "Share near the 52-week high", {})
+    out["VAL.CAPE"] = (D_EQ, "Valuation", "Cyclically adjusted P/E", {})
+    out["VAL.PE"] = (D_EQ, "Valuation", "Price / trailing earnings", {})
+    out["VAL.DY"] = (D_EQ, "Valuation", "Dividend yield", {})
+    out["EQ.EARN_YIELD"] = (D_EQ, "Valuation", "Earnings yield", {})
+    for c, nm in [("CA", "Current account"), ("GS", "Goods and services balance"), ("FA", "Financial account"),
+                  ("FDI", "Direct investment, net"), ("PORT", "Portfolio investment, net"),
+                  ("OTHER", "Other investment, net")]:
+        out[f"IMF.BOP_{c}"] = (D_MACRO, "Balance of payments (IMF)", nm, {})
+    for c, nm in [("CA", "Current account"), ("FA", "Financial account"), ("FDI", "Direct investment, net"),
+                  ("PORT", "Portfolio investment, net")]:
+        out[f"BOP.{c}"] = (D_MACRO, "Balance of payments (Eurostat, euro area)", nm, {})
+    for a, dom in [("SPX", D_EQ), ("NIKKEI", D_EQ), ("UST10Y", D_RATES), ("UST2Y", D_RATES), ("EUR", D_FX), ("JPY", D_FX),
+                   ("GBP", D_FX), ("CAD", D_FX), ("CHF", D_FX), ("AUD", D_FX), ("MXN", D_FX), ("GOLD", D_CMD),
+                   ("WTI", D_CMD), ("COPPER", D_CMD)]:
+        for k, who in [("NET", "Non-commercial (speculative) net long"), ("LEVNET", "Leveraged funds net long"),
+                       ("AMNET", "Asset managers net long"), ("MMNET", "Managed money net long")]:
+            out[f"COT.{a}_{k}"] = (dom, "Positioning (CFTC futures)", who, {})
+    return {k: v for k, v in out.items() if k not in FIXED}
+
+
+FIXED.update(_track_c())
+
+
 def classify_series(s: Series) -> dict:
     suffix = s.code.split(".", 1)[1]
     extra: dict = {}
@@ -327,11 +406,14 @@ def classify_series(s: Series) -> dict:
         "coverage": economy_facts().get(s.country_iso3, {}).get("coverage", "Reference / aggregate"),
         "income": economy_facts().get(s.country_iso3, {}).get("income", "Not classified by the World Bank"),
         "licence_class": "Open data (attribution)" if s.source in OPEN_LICENCE
-        else "Derived" if s.source == "derived"
+        else "Derived" if s.source in ("derived", "breadth")
         else "Publisher terms (Cboe; no redistribution)" if s.source == "cboe"
         else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst"
         else "Publisher terms (IMF PortWatch)" if s.source == "portwatch"
         else "Publisher terms (exchange / central bank; not verified)" if s.source in ("exchidx", "cbn")
+        else "Research data (free with citation)" if s.source == "shiller"
+        else "Publisher terms (central bank; free with attribution)" if s.source in ("nyfed", "boeiadb", "boecurve",
+                                                                                   "boj", "chicagofed")
         else "Personal use only (Yahoo)" if s.source == "yahoo"
         else "Publisher terms (not classified)",
         **extra,

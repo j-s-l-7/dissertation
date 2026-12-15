@@ -106,6 +106,14 @@ IMF_ALL = {
     # autocorrelated. A second source for Yahoo indices, and the only index for Morocco (and Pakistan to 2017).
     "IMF.SHARE_EOP": ("MFS_FMP", ".EQTS.EOP_IX.M", "Share price index, end of month (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
     "IMF.SHARE_AVG": ("MFS_FMP", ".EQTS.PA_IX.M", "Share price index, monthly average of daily values (IMF MFS, national definition)", "index", "indices_monthly", "price_index"),
+    # Balance of payments (BOP dataflow, BPM6, probed 2026-12-11): quarterly, in US dollars (units, not millions).
+    # Net financial flows are net acquisition of assets less net incurrence of liabilities (+ = net lending abroad).
+    "IMF.BOP_CA": ("BOP", ".NETCD_T.CAB.USD.Q", "Current account balance, quarterly (IMF BOP, BPM6)", "USD", "macro_quarterly", "macro_indicator"),
+    "IMF.BOP_GS": ("BOP", ".NETCD_T.GS.USD.Q", "Goods and services balance, quarterly (IMF BOP, BPM6)", "USD", "macro_quarterly", "macro_indicator"),
+    "IMF.BOP_FA": ("BOP", ".NNAFANIL_T.FAB.USD.Q", "Financial account balance, net lending (+) / net borrowing (-), quarterly (IMF BOP)", "USD", "macro_quarterly", "macro_indicator"),
+    "IMF.BOP_FDI": ("BOP", ".NNAFANIL_T.D_F.USD.Q", "Direct investment, net (assets less liabilities), quarterly (IMF BOP)", "USD", "macro_quarterly", "macro_indicator"),
+    "IMF.BOP_PORT": ("BOP", ".NNAFANIL_T.P_F.USD.Q", "Portfolio investment, net (assets less liabilities), quarterly (IMF BOP)", "USD", "macro_quarterly", "macro_indicator"),
+    "IMF.BOP_OTHER": ("BOP", ".NNAFANIL_T.O_F.USD.Q", "Other investment, net (assets less liabilities), quarterly (IMF BOP)", "USD", "macro_quarterly", "macro_indicator"),
 }
 # Exchanges' own main index (country_data/sources/exchidx.py), daily: a second source for Yahoo's TAIEX and the only
 # local index for Iran. iso3 -> (suffix, source code, name, currency, kind)

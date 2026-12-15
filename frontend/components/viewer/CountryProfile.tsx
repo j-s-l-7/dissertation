@@ -8,8 +8,10 @@ import { AccessTag } from "./AccessTag";
 import AskButton from "./AskButton";
 import type { Focus } from "@/lib/focus";
 
-const LAYER_ORDER = ["rates", "rates_daily", "yields", "yields_daily", "credit", "political", "political_monthly",
-  "macro", "geographic", "indices_broad", "indices_monthly", "etf_country", "fx", "fx_official", "indices_sector", "commodities", "commodities_monthly"];
+const LAYER_ORDER = ["rates", "rates_daily", "yields", "yields_daily", "credit", "credit_quarterly", "fin_conditions",
+  "fx_carry", "positioning", "bis_flows", "political", "political_monthly", "macro", "cycle_monthly", "geographic",
+  "indices_broad", "indices_monthly", "equity_breadth", "equity_valuation", "etf_country", "fx", "fx_official",
+  "indices_sector", "commodities", "commodities_monthly"];
 
 export default function CountryProfile({ meta, country, onPlot, onAsk }: {
   meta: Meta; country: string | null; onPlot: (code: string) => void; onAsk?: (f: Focus) => void;

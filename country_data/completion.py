@@ -33,6 +33,7 @@ import pandas as pd
 from .esef import ISO2_TO_3
 
 STALE_DAYS = {"D": 10, "M": 95, "Q": 280, "Y": 800}  # as the fetch flags it (__main__.MAX_STALE_DAYS)
+WEEKLY_SOURCES = {"chicagofed", "cot"}  # weekly data in daily layers, published 3-5 days after the week: 14 days
 # a failure that means "the source has no such series" rather than "try again"
 NO_DATA = re.compile(r"no rows|no data|nodata|not found|\b404\b|no fetcher|inputs not stored|no timezone|"
                      r"possibly delisted|invalid", re.I)
@@ -161,7 +162,8 @@ def series_status(root: Path, jobs: list[dict]) -> tuple[dict[str, dict], list[d
         if r is not None:
             c["stored"] += 1
             last = pd.Timestamp(r.last_date) if isinstance(r.last_date, str) and r.last_date else None
-            if last is not None and (today - last).days > STALE_DAYS.get(r.freq, 800):
+            limit = 14 if s.source in WEEKLY_SOURCES else STALE_DAYS.get(r.freq, 800)
+            if last is not None and (today - last).days > limit:
                 c["behind"] += 1
         elif s.code in eta:
             c["running"] += 1

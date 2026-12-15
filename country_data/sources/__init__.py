@@ -1,6 +1,6 @@
 """Fetchers by source name. Each takes (source_code, kind) and returns a pandas Series indexed by date.
 Series with source "derived" are computed from stored series in derived.py, not fetched."""
-from . import exchidx, national, official, yahoo
+from . import exchidx, macro, national, official, yahoo
 
 FETCHERS = {
     "yahoo": yahoo.fetch,
@@ -24,9 +24,10 @@ FETCHERS = {
     "portwatch": national.fetch_portwatch,
     "exchidx": exchidx.fetch_exchidx,
     "cbn": national.fetch_cbn,
+    **{name: getattr(macro, f"fetch_{name}") for name in macro.LICENCES},
 }
 LICENCES = {"yahoo": yahoo.LICENCE, **official.LICENCES, **national.LICENCES,
             "uncertainty": national.UNCERTAINTY_LICENCE, "cboe": national.CBOE_LICENCE,
             "jst": national.JST_LICENCE, "portwatch": national.PORTWATCH_LICENCE, "exchidx": exchidx.LICENCE,
-            "cbn": national.CBN_LICENCE,
+            "cbn": national.CBN_LICENCE, **macro.LICENCES,
             "derived": "Derived from the input series; inherits their licences"}

@@ -739,3 +739,5 @@ JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gl
              "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
              "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more,
              "imf": imf, "bis_refresh": bis_refresh, "twse_xbrl": twse_xbrl, "hkex": hkex})
+from . import macrodb as _macrodb  # noqa: E402  (Track C builds: bis_flows, ...)
+JOBS.update(_macrodb.JOBS)

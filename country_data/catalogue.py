@@ -14,14 +14,14 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 STAGES: dict[int, tuple[str, list[str]]] = {
     1: ("Broad indices + FX", ["indices_broad", "indices_monthly", "fx", "fx_official", "fx_bis", "fx_bis_monthly", "etf_country",
                                "vol_indices", "fx_eer"]),
-    2: ("Sectoral indices", ["indices_sector"]),
+    2: ("Sectoral indices", ["indices_sector", "equity_breadth", "equity_valuation"]),
     3: ("Commodities (global)", ["commodities", "commodities_monthly"]),
-    4: ("Interest rates", ["rates", "rates_daily"]),
-    5: ("Bond yields and credit spreads", ["yields", "yields_daily", "credit"]),
+    4: ("Interest rates", ["rates", "rates_daily", "fx_carry"]),
+    5: ("Bond yields and credit spreads", ["yields", "yields_daily", "credit", "credit_quarterly", "fin_conditions", "positioning"]),
     6: ("Political environment", ["political", "political_monthly", "uncertainty_q", "uncertainty_m"]),
     7: ("Geography", ["geographic"]),
     8: ("Economy and demographics", ["macro", "macro_monthly", "macro_quarterly", "macro_ext", "fin_cycle", "macro_longrun",
-                                         "trade_ais", "defence"]),
+                                         "trade_ais", "defence", "cycle_monthly", "bis_flows"]),
 }
 LAYERS = [layer for _, layers in STAGES.values() for layer in layers]
 ROW_FIELDS = ("code", "country_iso3", "source", "source_code", "name", "unit", "currency", "kind")
