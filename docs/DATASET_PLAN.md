@@ -53,8 +53,8 @@ choice, 15 Dec); the data is not.
 **Filings**
 - SEC XBRL facts: 17.8M.
 - SEC earnings releases.
-- ESEF: 14,337 downloaded. FY2020–22 parsed; FY2023–25 on disk but not yet parsed.
-- SEC 6-K reports: 88k of 513k, still downloading.
+- ESEF: 14,337 downloaded (9 Dec); all years parsed by 15 Dec (see Track B below).
+- SEC 6-K reports: 88k of 513k on 9 Dec; complete on 14 Dec (512,515; 183 failed twice).
 
 **Done on 9 Dec**
 - Nigeria's All-Share Index from the CBN bulletin, 1985 onward.
@@ -104,7 +104,7 @@ choice, 15 Dec); the data is not.
 | 1 | USA and foreign filers | SEC companyfacts / FSDS | XBRL | stored | CORE, done |
 | 2 | IND | Screener lake, FY2015 onward (`yf-*` rows excluded) | yes | stored | CORE, done |
 | 3 | EU, EEA and UK | ESEF: all 17,628 non-Ukrainian filings with xBRL-JSON stored (11 Dec; 604 needed a second pass) and parsed: 92,892 facts, 3,961 entities, 1,830 linked to a symbol after the 15 Dec re-parse filled the GLEIF name batch that failed on 11 Dec (46%; the checklist wants 80%: GLEIF ISIN–LEI map still to do). | xBRL-JSON | stored | CORE, parsed |
-| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB): XBRL instances to 2018Q4, inline XBRL from 2019Q1, 1,500–2,750 reports a quarter. Read into tables on 15 Dec (`exchange twse-xbrl`, `country_data/filings/twse_xbrl.py`): 115,671 reports, none failed, 54.4 million facts; Assets = Liabilities + Equity in 115,528 of 115,533. Still to do: link company codes to price symbols. | XBRL, iXBRL | 4 GB raw, 0.3 GB tables | CORE, done |
+| 4 | TWN | MOPS bulk zips, one a quarter, 2013Q1–2026Q3: all 55 stored 11 Dec (4 GB): XBRL instances to 2018Q4, inline XBRL from 2019Q1, 1,500–2,750 reports a quarter. Read into tables on 15 Dec (`exchange twse-xbrl`, `country_data/filings/twse_xbrl.py`): 115,671 reports, none failed, 54.4 million facts; Assets = Liabilities + Equity in 115,528 of 115,533. Linked to price symbols on 16 Dec (`exchange/TWN/xbrl_links.parquet`: 2,366 of 3,204 codes). | XBRL, iXBRL | 4 GB raw, 0.3 GB tables | CORE, done |
 | 5 | KOR | OpenDART | structured | 1–2 GB | CORE, needs a key |
 | 6 | CHN | BaoStock financials (approved 10 Dec): profit table complete for 2026Q1–Q3, 2025Q4 partial. BaoStock blacklisted the connection on 10 Dec at about 21:18 (error 10001011; known issue src-baostock-blacklist), so it is not called again until the user has the block lifted. Primary alternative: CNINFO (documents). | vendor-compiled | <0.5 GB | CORE, blocked |
 | 7 | JPN | EDINET annual reports (CSV variant) | XBRL/CSV | 10–20 GB | CORE, needs a key |
@@ -161,6 +161,19 @@ at 22:30; China's curve cell is now full. Stale cells: the US zero-coupon and TI
 UK carry (the OECD UK 3-month rate stops in Feb 2026), China's call rate, and the OECD business confidence of Canada
 and India. Check: ChinaBond's 10-year equals the OECD China 10-year in all 154 overlapping months (median gap
 0.01 bp, largest 0.53 bp).
+
+**Track C status, 16 Dec.** Score 123.5 of 131 = 94.3% (92.9% cautious, 2 unchecked exclusions left) at 04:55. Added: euro-area 10-year real yield
+and breakeven (`DEU.REAL.10Y`, `DEU.BEI.10Y`: Bundesbank yields by ISIN for the inflation-linked Bunds, interpolated
+between the two linkers bracketing 10 years; the 2046 linker's yield computed from its clean price, a method that
+reproduces the Bundesbank's 2033-linker yields to a median 0.000 pp); BoE Credit Conditions Survey (`GBR.CCS.*`,
+2007Q2) and BoJ Senior Loan Officer Survey (`JPN.SLOS.*`, 2000, BoJ API database LA05); UK 3-month OIS
+(`GBR.RATE.3M_OIS`, BoE OIS curve, 2009), which continues the UK carry after the OECD rate stops (gap at most 4 bp a
+month, 2024-26); euro-area international debt securities (sum of the 21 members' BIS rows, 1997Q3); India's aggregate
+earnings yield and P/E, bottom-up and point in time (`country_data/equity/valuation.py`, 2017-04 on, 97-100% of
+market value). The Fed's curve files were current again (published 15 Dec 20:00 GMT). Left (7.5 cells): CHN and IND
+overnight rates and the IND curve (blocked), JPN real yields, valuations for EMU, GBR, JPN, CAN and CHN, CHN and IND
+lending surveys, CHN retail sales (NBS returns 403). Known issues: `src-nbs-waf`, `src-jpx-terms`,
+`valuation-bottom-up-coverage`, `ind-lake-snapshot-stale`.
 
 ## 4. Execution order and timeline
 

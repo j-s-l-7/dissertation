@@ -273,7 +273,14 @@ def breadth(root: Path, log=print) -> int:
     tab["month"] = pd.to_datetime(tab["month"]).dt.to_period("M").dt.to_timestamp(how="end").dt.normalize()
     _write(tab[["iso3", "month", "n", "up1m", "up12m", "high52"]], Path(root) / "curated" / "equity" / "breadth.parquet")
     log(f"breadth: {tab['iso3'].nunique()} markets, {len(tab):,} market-months")
+    valuation(root, log)  # here so the Sunday block, which runs breadth after the company builds, refreshes it too
     return len(tab)
 
 
-JOBS = {"bis_flows": bis_flows, "cot": cot, "vintages": vintages, "breadth": breadth}
+def valuation(root: Path, log=print) -> int:
+    """Bottom-up aggregate earnings yields (country_data.equity.valuation)."""
+    from country_data.equity import valuation as val
+    return val.run(Path(root), log=log)
+
+
+JOBS = {"bis_flows": bis_flows, "cot": cot, "vintages": vintages, "breadth": breadth, "valuation": valuation}

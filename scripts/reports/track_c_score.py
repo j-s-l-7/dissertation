@@ -100,7 +100,7 @@ ITEMS = {
         "CHN": [["CHN.OECD.CLI"], ["CHN.OECD.BCI", "CHN.OECD.CCI"], ["CHN.OECD.RETAIL", "CHN.NBS.RETAIL"]],
         "IND": [["IND.OECD.CLI"], ["IND.OECD.BCI", "IND.OECD.CCI"]]},
     "Financial conditions": {"USA": [["USA.FCI.NFCI"]], **{e: [[f"{e}.FCI.CISS"]] for e in ECON if e != "USA"},
-                             "JPN": skip("src-fci-coverage", False), "CAN": skip("src-fci-coverage", True),
+                             "JPN": skip("src-fci-coverage", True), "CAN": skip("src-fci-coverage", True),
                              "IND": skip("src-fci-coverage", False)},
     "Positioning (CFTC)": {"USA": [["USA.COT.SPX_NET", "USA.COT.UST10Y_NET"]], "EMU": [["EMU.COT.EUR_NET"]],
                            "GBR": [["GBR.COT.GBP_NET"]], "JPN": [["JPN.COT.JPY_NET"]], "CAN": [["CAN.COT.CAD_NET"]],

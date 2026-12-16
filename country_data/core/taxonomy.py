@@ -83,6 +83,7 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "RATE.POLICY": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.SELIC_D": (D_RATES, "Short-term rates", "Central bank policy rate", {}),
     "RATE.3M": (D_RATES, "Short-term rates", "3-month interbank rate", {}),
+    "RATE.3M_OIS": (D_RATES, "Short-term rates", "3-month OIS rate", {}),
     "YLD.10Y": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
     "YLD.10Y_D": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
     "YLD.10Y_AAA": (D_RATES, "Government bond yields", "10-year", {"tenor": "10Y"}),
@@ -313,6 +314,8 @@ def _track_c() -> dict:
         out[f"YLD.{t}_CB"] = (D_RATES, "Government bond yields", f"{label(t)} (ChinaBond curve, month end)",
                               {"tenor": t})
     out["REAL.LONG_D"] = (D_RATES, "Real yields (inflation-linked)", "Long-term", {"tenor": "LONG"})
+    out["REAL.10Y"] = (D_RATES, "Real yields (inflation-linked)", "10-year (interpolated between linkers)", {"tenor": "10Y"})
+    out["BEI.10Y"] = (D_RATES, "Breakeven inflation", "10-year (benchmark less interpolated real)", {"tenor": "10Y"})
     out["BEI.LONG_D"] = (D_RATES, "Breakeven inflation", "Long-term", {"tenor": "LONG"})
     out["BEI.5Y5Y"] = (D_RATES, "Breakeven inflation", "5-year, 5 years forward", {"tenor": "5Y5Y"})
     out["CRD.EBP"] = (D_RATES, "Corporate credit spreads", "Excess bond premium", {})
@@ -324,6 +327,11 @@ def _track_c() -> dict:
     out["BLS.DEMAND_NFC"] = (D_RATES, "Bank lending surveys", "Loan demand, net %", {})
     out["SLOS.BUS_LEND"] = (D_RATES, "Bank lending surveys", "Business lending conditions, balance of opinion", {})
     out["SLOS.ML_LEND"] = (D_RATES, "Bank lending surveys", "Mortgage lending conditions, balance of opinion", {})
+    out["SLOS.DI_LARGE"] = (D_RATES, "Bank lending surveys", "Credit standards DI, large firms", {})
+    out["SLOS.DI_SMALL"] = (D_RATES, "Bank lending surveys", "Credit standards DI, small firms", {})
+    out["SLOS.DEMAND_FIRMS"] = (D_RATES, "Bank lending surveys", "Loan demand DI, firms", {})
+    out["CCS.CREDIT_AVAIL"] = (D_RATES, "Bank lending surveys", "Credit availability to corporates, net balance", {})
+    out["CCS.SECURED_AVAIL"] = (D_RATES, "Bank lending surveys", "Secured credit availability to households, net balance", {})
     out["GDP.REAL_Q"] = (D_MACRO, "National accounts", "Real GDP, quarterly", {})
     for c in ("NFCI", "ANFCI", "NFCI_RISK", "NFCI_CREDIT", "NFCI_LEVERAGE"):
         out[f"FCI.{c}"] = (D_RATES, "Financial conditions and stress", "Financial conditions index (Chicago Fed)", {})
@@ -351,6 +359,7 @@ def _track_c() -> dict:
     out["VAL.PE"] = (D_EQ, "Valuation", "Price / trailing earnings", {})
     out["VAL.DY"] = (D_EQ, "Valuation", "Dividend yield", {})
     out["EQ.EARN_YIELD"] = (D_EQ, "Valuation", "Earnings yield", {})
+    out["EQ.VAL_COVERAGE"] = (D_EQ, "Valuation", "Market value covered by the earnings yield", {})
     for c, nm in [("CA", "Current account"), ("GS", "Goods and services balance"), ("FA", "Financial account"),
                   ("FDI", "Direct investment, net"), ("PORT", "Portfolio investment, net"),
                   ("OTHER", "Other investment, net")]:

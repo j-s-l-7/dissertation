@@ -9,6 +9,10 @@ source_code formats:
   nyfed      "secured/sofr"           NY Fed reference rates: SOFR from 2018-04, EFFR ("unsecured/effr") from 2000-07
   boeiadb    "IUDSOIA"                Bank of England database series (SONIA from 1997), daily
   boecurve   "nominal:10"             BoE fitted spot curves, years to maturity: nominal (1979), real and inflation (1985)
+  boeccs     "Corporate annex|How has the availability of credit ...|Past three months"
+                                      BoE Credit Conditions Survey net balance (sheet|question|horizon), quarterly from 2007Q2
+  eqval      "IND:earn_yield"         bottom-up aggregate earnings yield and P/E from stored filings and prices, monthly
+  bbklinker  "real:10", "bei:10"     German inflation-linked Bunds (Bundesbank yields by ISIN): 10-year real yield and breakeven
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -38,6 +42,7 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -55,7 +60,9 @@ LICENCES = {
     "nyfed": "Federal Reserve Bank of New York reference rates (free use with attribution; see its terms of use)",
     "boeiadb": "Bank of England statistics (Open Government Licence style terms; attribution)",
     "boecurve": "Bank of England yield curves (Open Government Licence style terms; attribution)",
+    "boeccs": "Bank of England Credit Conditions Survey (Open Government Licence style terms; attribution)",
     "boj": "Bank of Japan statistics (free use with source attribution)",
+    "bbklinker": "Deutsche Bundesbank statistics (free use with source attribution)",
     "chicagofed": "Federal Reserve Bank of Chicago NFCI (free use with attribution)",
     "oecdsdmx": "OECD data: CC BY 4.0",
     "bisflows": "BIS statistics: free use with attribution (bis.org terms)",
@@ -65,6 +72,7 @@ LICENCES = {
     "shiller": "Robert J. Shiller online data (free; cite Shiller, Irrational Exuberance; no warranty)",
     "ecbcs": "European Commission (DG ECFIN) business and consumer surveys: reuse with attribution (Commission Decision 2011/833/EU)",
     "eurostat": "Eurostat: reuse with attribution (Commission Decision 2011/833/EU)",
+    "eqval": "Derived from the stored company filings and prices (inherits their licences)",
     "chinabond": "ChinaBond (CCDC) government bond yield curve: no terms of use found on its sites; used with the user's approval of 2026-12-15",
 }
 
@@ -199,10 +207,15 @@ def fetch_boeiadb(source_code: str, kind: str = "") -> pd.Series:
     return _col(df, source_code, "Bank of England")
 
 
-def _boe_sheet(z: zipfile.ZipFile, member: str) -> pd.DataFrame:
-    """The '4. spot curve' sheet: maturities (years) in the row labelled 'years:', then one row per day."""
+def _boe_sheet(z: zipfile.ZipFile, member: str, short: bool = False) -> pd.DataFrame:
+    """The '4. spot curve' sheet (or, short=True, '3. spot, short end': monthly maturities to 5 years): maturities
+    (years) in the row labelled 'years:', then one row per day."""
     x = pd.ExcelFile(io.BytesIO(z.read(member)))
-    sheet = next(s for s in x.sheet_names if "spot curve" in s.lower() and "short" not in s.lower())
+    spots = [s for s in x.sheet_names if "spot" in s.lower()]
+    # the OIS 2009-15 workbook has one spot sheet, with monthly maturities from 1 month: use it for the short end too
+    sheet = next((s for s in spots if ("short" in s.lower()) == short), spots[0] if short and len(spots) == 1 else None)
+    if sheet is None:
+        raise NoData(f"BoE {member}: no {'short-end ' if short else ''}spot curve sheet in {x.sheet_names}")
     raw = pd.read_excel(x, sheet_name=sheet, header=None)
     hdr = next(i for i in range(min(len(raw), 15)) if str(raw.iat[i, 0]).strip().lower().startswith("years"))
     cols = [f"{float(v):g}" if pd.notna(v) else None for v in raw.iloc[hdr, 1:]]
@@ -214,15 +227,15 @@ def _boe_sheet(z: zipfile.ZipFile, member: str) -> pd.DataFrame:
 
 
 @lru_cache(maxsize=None)
-def _boe_curve(which: str) -> pd.DataFrame:
-    """Archive (glc<which>ddata.zip, every file in it, refreshed weekly) plus the current month
-    (latest-yield-curve-data.zip, daily). Parsing the archive takes minutes, so it is kept as parquet."""
-    arch = _cached(f"boe_glc{which}ddata.zip", f"{BOE_CURVES}/glc{which}ddata.zip", max_age_h=24 * 7,
-                   check=lambda b: b[:2] == b"PK")
-    parsed = RAW / f"boe_glc{which}_spot.parquet"
+def _boe_curve(which: str, short: bool = False) -> pd.DataFrame:
+    """Archive (glc<which>ddata.zip, or oisddata.zip for the OIS curve; every file in it, refreshed weekly) plus the
+    current month (latest-yield-curve-data.zip, daily). Parsing the archive takes minutes, so it is kept as parquet."""
+    name = "oisddata.zip" if which == "ois" else f"glc{which}ddata.zip"
+    arch = _cached(f"boe_{name}", f"{BOE_CURVES}/{name}", max_age_h=24 * 7, check=lambda b: b[:2] == b"PK")
+    parsed = RAW / f"boe_glc{which}_spot{'_short' if short else ''}.parquet"
     if not parsed.exists() or parsed.stat().st_mtime < arch.stat().st_mtime:
         with zipfile.ZipFile(arch) as z:
-            parts = [_boe_sheet(z, n) for n in z.namelist() if n.lower().endswith(".xlsx")]
+            parts = [_boe_sheet(z, n, short) for n in z.namelist() if n.lower().endswith(".xlsx")]
         df = pd.concat(parts).sort_index()
         df = df[~df.index.duplicated(keep="last")]
         tmp = parsed.with_name(f"{parsed.name}.{os.getpid()}.part")
@@ -232,16 +245,171 @@ def _boe_curve(which: str) -> pd.DataFrame:
     latest = _cached("boe_latest_yield_curve.zip", f"{BOE_CURVES}/latest-yield-curve-data.zip",
                      check=lambda b: b[:2] == b"PK")
     with zipfile.ZipFile(latest) as z:
-        cur = [n for n in z.namelist() if n.lower().startswith(f"glc {which} daily data current month")]
+        prefix = "ois daily data current month" if which == "ois" else f"glc {which} daily data current month"
+        cur = [n for n in z.namelist() if n.lower().startswith(prefix)]
         if cur:
-            df = pd.concat([df, _boe_sheet(z, cur[0])]).sort_index()
+            df = pd.concat([df, _boe_sheet(z, cur[0], short)]).sort_index()
             df = df[~df.index.duplicated(keep="last")]
     return df
 
 
 def fetch_boecurve(source_code: str, kind: str = "") -> pd.Series:
-    which, years = source_code.split(":")
-    return _col(_boe_curve(which), f"{float(years):g}", f"Bank of England {which} curve")
+    """'<curve>:<years>', e.g. nominal:10. '<curve>_short:<years>' reads the short-end sheet (monthly maturities, e.g.
+    ois_short:0.25 for 3 months). A trailing '@M' gives monthly averages dated at month end, complete months only."""
+    code, monthly = source_code.removesuffix("@M"), source_code.endswith("@M")
+    which, years = code.split(":")
+    short = which.endswith("_short")
+    which = which.removesuffix("_short")
+    s = _col(_boe_curve(which, short), f"{float(years):g}", f"Bank of England {which} curve")
+    if monthly:
+        last = s.index.max()
+        s = s.resample("ME").mean().dropna()
+        if last < last + pd.offsets.BMonthEnd(0):  # the latest month is not complete yet
+            s = s[s.index < last.to_period("M").to_timestamp(how="end").normalize()]
+    return s
+
+
+def _boe_ccs_file() -> Path:
+    """The newest Credit Conditions Survey annex workbook (each holds every quarter from 2007Q2), found from the newest
+    quarter's results page; looked for again after a week."""
+    path = RAW / "boe_ccs_annex.xlsx"
+    if path.exists() and time.time() - path.stat().st_mtime < 24 * 7 * 3600:
+        return path
+    now = pd.Timestamp.today().to_period("Q")
+    for k in range(6):
+        q = now - k
+        try:
+            r = requests.get(f"https://www.bankofengland.co.uk/credit-conditions-survey/{q.year}/{q.year}-q{q.quarter}",
+                             headers=HEADERS, timeout=60)
+        except requests.RequestException:
+            break
+        m = re.search(r'href="([^"]*annex[^"]*\.xlsx)"', r.text, re.I) if r.status_code == 200 else None
+        if m:
+            url = m.group(1) if m.group(1).startswith("http") else "https://www.bankofengland.co.uk" + m.group(1)
+            return _cached(path.name, url, max_age_h=0, check=lambda b: b[:2] == b"PK")
+        time.sleep(1.0)
+    if path.exists():  # no newer page found: keep the stored workbook (completion shows the lag)
+        return path
+    raise NoData("BoE Credit Conditions Survey: no annex workbook found in the last six quarters")
+
+
+@lru_cache(maxsize=None)
+def _boe_ccs_sheet(sheet: str) -> pd.DataFrame:
+    return pd.read_excel(_boe_ccs_file(), sheet_name=sheet, header=None)
+
+
+def fetch_boeccs(source_code: str, kind: str = "") -> pd.Series:
+    """'<sheet>|<question, as its row starts>|<Past three months or Next three months>' -> net percentage balance,
+    dated at the end of the quarter after the survey quarter: a round is run in its quarter and published early in
+    the next (2026 Q3 on 9 Oct 2026), so an as-of join never reads it before release (known issue period-end-labels)."""
+    sheet, question, horizon = source_code.split("|")
+    raw = _boe_ccs_sheet(next(n for n in pd.ExcelFile(_boe_ccs_file()).sheet_names if n.strip() == sheet.strip()))
+    qrow = next(i for i in range(len(raw)) if sum(str(v).strip() in ("Q1", "Q2", "Q3", "Q4") for v in raw.iloc[i]) > 8)
+    years = pd.to_numeric(raw.iloc[qrow - 1], errors="coerce").ffill()
+    starts = [i for i in range(qrow + 1, len(raw)) if str(raw.iat[i, 0]).strip().startswith(question.strip())]
+    if len(starts) != 1:
+        raise NoData(f"BoE CCS {sheet}: question found {len(starts)} times: {question[:60]}")
+    row = next((i for i in range(starts[0], min(starts[0] + 3, len(raw)))
+                if str(raw.iat[i, 1]).strip().lower() == horizon.strip().lower()), None)
+    if row is None:
+        raise NoData(f"BoE CCS {sheet}: no '{horizon}' row for: {question[:60]}")
+    cols = [c for c in raw.columns if str(raw.iat[qrow, c]).strip() in ("Q1", "Q2", "Q3", "Q4") and pd.notna(years[c])]
+    idx = pd.PeriodIndex([f"{int(years[c])}{raw.iat[qrow, c].strip()}" for c in cols], freq="Q")
+    s = pd.Series(pd.to_numeric(raw.loc[row, cols], errors="coerce").to_numpy(),
+                  index=(idx + 1).to_timestamp(how="end").normalize()).dropna()
+    if s.empty:
+        raise NoData(f"BoE CCS {sheet}: no values for: {question[:60]}")
+    return s.sort_index()
+
+
+# ---- Bottom-up valuations (table written by `bulk valuation`) ----
+
+def fetch_eqval(source_code: str, kind: str = "") -> pd.Series:
+    """'<ISO3>:<column>' of data/curated/equity/valuation.parquet (earn_yield, pe, coverage, n), by month end."""
+    iso3, col = source_code.split(":")
+    path = paths.CURATED / "equity" / "valuation.parquet"
+    if not path.exists():
+        raise NoData("valuation table missing: run `python -m country_data bulk valuation`")
+    df = pd.read_parquet(path)
+    df = df[df["iso3"] == iso3]
+    if df.empty or col not in df:
+        raise NoData(f"valuation: no {col} for {iso3}")
+    return pd.Series(df[col].to_numpy(dtype=float), index=pd.to_datetime(df["month"])).dropna().sort_index()
+
+
+# ---- Deutsche Bundesbank: inflation-linked Federal securities ----
+
+BBK_SSY = "https://api.statistiken.bundesbank.de/rest/data/BBSSY"
+# ISIN -> maturity (all pay annual real coupons on 15 April; the Bundesbank's titles show 0,000 for the 0.10% ones)
+BBK_LINKERS = {"DE0001030542": ("2023-04-15", 0.1), "DE0001030567": ("2026-04-15", 0.1),
+               "DE0001030559": ("2030-04-15", 0.5), "DE0001030583": ("2033-04-15", 0.1),
+               "DE0001030575": ("2046-04-15", 0.1)}
+BBK_PRICE_ONLY = {"DE0001030575": "A640"}  # linkers with prices but no published yield: ISIN -> security class
+
+
+def _bbk(key: str) -> pd.Series:
+    """One BBSSY series: a few header lines, then 'YYYY-MM-DD,value[,flag]' rows ('.' for no value)."""
+    path = _cached(f"bbk_{key}.csv", f"{BBK_SSY}/{key}?format=csv&lang=en", check=lambda b: b"BBSSY" in b[:300])
+    rows = re.findall(r"^(\d{4}-\d{2}-\d{2}),([^,\r\n]*)", path.read_text(encoding="utf-8-sig"), re.M)
+    v = pd.to_numeric(pd.Series([r[1] for r in rows]), errors="coerce")
+    return pd.Series(v.to_numpy(), index=pd.to_datetime([r[0] for r in rows])).dropna().sort_index()
+
+
+def _real_ytm(clean: float, trade: pd.Timestamp, mat: pd.Timestamp, coupon: float) -> float:
+    """ISMA yield of an annual-coupon bond from its real clean price, settling T+2 (reproduces the Bundesbank's yields
+    on the 2033 linker to a median 0.000 pp, 99th percentile 0.005 pp, Feb 2021-Dec 2026)."""
+    from scipy.optimize import brentq
+    settle = trade + pd.offsets.BDay(2)
+    nxt = pd.Timestamp(settle.year, mat.month, mat.day)
+    nxt = nxt if nxt > settle else pd.Timestamp(settle.year + 1, mat.month, mat.day)
+    f = (nxt - settle).days / (nxt - pd.Timestamp(nxt.year - 1, mat.month, mat.day)).days
+    t = f + np.arange(mat.year - nxt.year + 1)
+    cf = np.full(len(t), coupon)
+    cf[-1] += 100
+    dirty = clean + coupon * (1 - f)
+    return 100 * brentq(lambda y: (cf / (1 + y) ** t).sum() - dirty, -0.5, 0.5)
+
+
+@lru_cache(maxsize=None)
+def _bbk_real10() -> pd.Series:
+    """10-year real yield, interpolated linearly in residual maturity between the two linkers bracketing 10 years;
+    empty on days without such a pair. A linker's yield is the Bundesbank's (REN) where published, else computed
+    from its clean price (KCP; the 2046 linker has prices but no published yield)."""
+    cols = {}
+    for isin, (mat, cpn) in BBK_LINKERS.items():
+        if isin in BBK_PRICE_ONLY:
+            m = pd.Timestamp(mat)
+            px = _bbk(f"D.KCP.EUR.{BBK_PRICE_ONLY[isin]}.{isin}.A")
+            px = px[px.index < m]
+            cols[isin] = pd.Series([_real_ytm(p, d, m, cpn) for d, p in px.items()], index=px.index)
+        else:
+            cols[isin] = _bbk(f"D.REN.EUR.A630.{isin}.A")
+    y = pd.DataFrame(cols).sort_index()
+    mats = {i: pd.Timestamp(m) for i, (m, _) in BBK_LINKERS.items()}
+    out = {}
+    for d, row in y.iterrows():
+        pts = sorted(((mats[i] - d).days / 365.25, v) for i, v in row.items() if pd.notna(v) and mats[i] > d)
+        lo = [p for p in pts if p[0] <= 10]
+        hi = [p for p in pts if p[0] > 10]
+        if lo and hi:
+            (t0, y0), (t1, y1) = lo[-1], hi[0]
+            out[d] = y0 + (y1 - y0) * (10 - t0) / (t1 - t0)
+    return pd.Series(out, dtype=float).sort_index()
+
+
+def fetch_bbklinker(source_code: str, kind: str = "") -> pd.Series:
+    """'real:10': interpolated 10-year real yield; 'bei:10': the Bundesbank's yield of the current 10-year Bund
+    (BBSSY WT1010) minus that real yield. German linkers are indexed to euro-area HICP excluding tobacco."""
+    real = _bbk_real10()
+    if source_code == "real:10":
+        s = real
+    elif source_code == "bei:10":
+        s = (_bbk("D.REN.EUR.A630.000000WT1010.A") - real).dropna()
+    else:
+        raise NoData(f"bbklinker: unknown series {source_code}")
+    if s.empty:
+        raise NoData(f"bbklinker {source_code}: no observations")
+    return s
 
 
 # ---- Bank of Japan ----
@@ -274,7 +442,14 @@ def fetch_boj(source_code: str, kind: str = "") -> pd.Series:
         tmp.replace(path)
     df = pd.read_csv(path, dtype=str)
     v = pd.to_numeric(df["VALUES"], errors="coerce")
-    idx = pd.to_datetime(df["SURVEY_DATES"], format="%Y%m%d", errors="coerce")
+    freq = str(df["FREQUENCY"].iat[0]).upper() if "FREQUENCY" in df and len(df) else ""
+    d = df["SURVEY_DATES"].astype(str)
+    if freq.startswith("QUARTER"):  # YYYYQQ (202604 = 2026Q4), dated at quarter end like the other lending surveys
+        idx = pd.PeriodIndex([f"{x[:4]}Q{int(x[4:])}" for x in d], freq="Q").to_timestamp(how="end").normalize()
+    elif freq.startswith("MONTH"):  # YYYYMM, dated at month end
+        idx = pd.PeriodIndex(pd.to_datetime(d, format="%Y%m"), freq="M").to_timestamp(how="end").normalize()
+    else:
+        idx = pd.to_datetime(d, format="%Y%m%d", errors="coerce")
     s = pd.Series(v.to_numpy(), index=idx).dropna()
     s = s[s.index.notna()]
     if s.empty:
@@ -324,7 +499,17 @@ def _bis_flows() -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+# The BIS debt securities statistics have no euro-area issuer aggregate: "<measure>.EA21" is the sum of the 21 members'
+# own rows (each issue is counted once, by its issuer's residence), on the quarters where all 21 report (from 1997Q3).
+EURO_AREA_21 = ("AT", "BE", "BG", "HR", "CY", "EE", "FI", "FR", "DE", "GR", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
+                "PT", "SK", "SI", "ES")
+
+
 def fetch_bisflows(source_code: str, kind: str = "") -> pd.Series:
+    if source_code.endswith(".EA21"):
+        stem = source_code[: -len("EA21")]
+        parts = [fetch_bisflows(stem + c) for c in EURO_AREA_21]
+        return pd.concat(parts, axis=1, join="inner").sum(axis=1)
     df = _bis_flows()
     df = df[df["KEY"] == source_code]
     if df.empty:

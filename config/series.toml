@@ -176,6 +176,7 @@ rows = [
   ["IND.RATE.POLICY", "IND", "bis", "IN", "Central bank policy rate", "pct", "", "rate_pct"],
   ["USA.RATE.3M", "USA", "oecd", "USA:IR3TIB", "3-month interbank rate", "pct", "", "rate_pct"],
   ["GBR.RATE.3M", "GBR", "oecd", "GBR:IR3TIB", "3-month interbank rate", "pct", "", "rate_pct"],
+  ["GBR.RATE.3M_OIS", "GBR", "boecurve", "ois_short:0.25@M", "3-month sterling OIS spot rate, monthly average of daily (BoE OIS curve), from 2009", "pct", "GBP", "rate_pct"],
   ["FRA.RATE.3M", "FRA", "oecd", "FRA:IR3TIB", "3-month interbank rate", "pct", "", "rate_pct"],
   ["DEU.RATE.3M", "DEU", "oecd", "DEU:IR3TIB", "3-month interbank rate", "pct", "", "rate_pct"],
   ["CHE.RATE.3M", "CHE", "oecd", "CHE:IR3TIB", "3-month interbank rate", "pct", "", "rate_pct"],
@@ -247,6 +248,8 @@ rows = [
   ["USA.YLD.20Y_ZC", "USA", "fedgsw", "SVENY20", "US Treasury 20-year zero-coupon yield (Fed GSW curve)", "pct", "USD", "yield_pct"],
   ["USA.YLD.30Y_ZC", "USA", "fedgsw", "SVENY30", "US Treasury 30-year zero-coupon yield (Fed GSW curve)", "pct", "USD", "yield_pct"],
   ["USA.REAL.5Y_ZC", "USA", "fedtips", "TIPSY05", "US TIPS 5-year real zero-coupon yield (Fed)", "pct", "USD", "yield_pct"],
+  ["DEU.REAL.10Y", "DEU", "bbklinker", "real:10", "German inflation-linked Bund (euro-area HICP ex tobacco) real yield, 10 years: linear interpolation between the two linkers bracketing 10 years (Bundesbank ISMA yields; the 2046 linker's computed from its clean price), daily from 2014-04", "pct", "EUR", "yield_pct"],
+  ["DEU.BEI.10Y", "DEU", "bbklinker", "bei:10", "German 10-year breakeven inflation: yield of the current 10-year Bund minus DEU.REAL.10Y (Bundesbank), daily from 2014-04", "pct", "EUR", "yield_pct"],
   ["USA.REAL.10Y_ZC", "USA", "fedtips", "TIPSY10", "US TIPS 10-year real zero-coupon yield (Fed)", "pct", "USD", "yield_pct"],
   ["USA.REAL.20Y_ZC", "USA", "fedtips", "TIPSY20", "US TIPS 20-year real zero-coupon yield (Fed)", "pct", "USD", "yield_pct"],
   ["USA.BEI.5Y_ZC", "USA", "fedtips", "BKEVEN05", "US 5-year breakeven inflation, TIPS (Fed)", "pct", "USD", "yield_pct"],
@@ -2518,6 +2521,11 @@ rows = [
 freq = "Q"
 rows = [
   ["CAN.SLOS.BUS_LEND", "CAN", "bocq", "SLOS_BUS_LEND", "Senior Loan Officer Survey: overall business lending conditions, balance of opinion (BoC)", "balance", "", "survey_balance"],
+  ["GBR.CCS.CREDIT_AVAIL", "GBR", "boeccs", "Corporate annex|How has the availability of credit provided to the corporate sector overall changed?|Past three months", "Credit Conditions Survey: availability of credit to the corporate sector, past three months, net balance (BoE; positive = more available), from 2007Q2; dated at the end of the quarter of publication, the quarter after the survey quarter", "balance", "", "survey_balance"],
+  ["GBR.CCS.SECURED_AVAIL", "GBR", "boeccs", "Secured annex|How has the availability of secured credit provided to households changed?|Past three months", "Credit Conditions Survey: availability of secured credit to households, past three months, net balance (BoE; positive = more available), from 2007Q2; dated at the end of the quarter of publication, the quarter after the survey quarter", "balance", "", "survey_balance"],
+  ["JPN.SLOS.DI_LARGE", "JPN", "boj", "LA05:DLLSLPPB", "Senior Loan Officer Opinion Survey: DI for credit standards, large firms (BoJ; positive = easing), from 2000", "DI", "", "survey_balance"],
+  ["JPN.SLOS.DI_SMALL", "JPN", "boj", "LA05:DLLSLPPS", "Senior Loan Officer Opinion Survey: DI for credit standards, small firms (BoJ; positive = easing), from 2000", "DI", "", "survey_balance"],
+  ["JPN.SLOS.DEMAND_FIRMS", "JPN", "boj", "LA05:DLLSDLPB", "Senior Loan Officer Opinion Survey: DI for demand for loans, firms (BoJ; positive = stronger), from 2000", "DI", "", "survey_balance"],
   ["CAN.SLOS.ML_LEND", "CAN", "bocq", "SLOS_ML_LEND", "Senior Loan Officer Survey: mortgage lending conditions, balance of opinion (BoC)", "balance", "", "survey_balance"],
   ["USA.SLOOS.CRE_NONRES_STD", "USA", "fedsloos", "SUBLPDRCSN_N.Q", "Net % of banks tightening standards: CRE loans secured by nonfarm nonresidential property, from 2013 (Fed SLOOS)", "pct", "", "survey_balance"],
   ["USA.SLOOS.MORT_GSE_STD", "USA", "fedsloos", "SUBLPDHMSE_N.Q", "Net % of banks tightening standards: GSE-eligible mortgage loans, from 2015 (Fed SLOOS)", "pct", "", "survey_balance"],
@@ -2597,7 +2605,7 @@ rows = [
 [layers.fx_carry]
 freq = "M"
 rows = [
-  ["GBR.CARRY.3M_USD", "GBR", "derived", "GBR.RATE.3M - USA.RATE.3M", "3-month rate differential over the US (carry of a long position vs USD)", "pp", "", "spread_pp"],
+  ["GBR.CARRY.3M_USD", "GBR", "derived", "GBR.RATE.3M|GBR.RATE.3M_OIS - USA.RATE.3M", "3-month rate differential over the US (carry of a long position vs USD); the UK leg is the OECD 3-month rate to Feb 2026, then the BoE 3-month OIS rate (the two differ by at most 0.04 pp a month in 2024-26)", "pp", "", "spread_pp"],
   ["FRA.CARRY.3M_USD", "FRA", "derived", "FRA.RATE.3M - USA.RATE.3M", "3-month rate differential over the US (carry of a long position vs USD)", "pp", "", "spread_pp"],
   ["DEU.CARRY.3M_USD", "DEU", "derived", "DEU.RATE.3M - USA.RATE.3M", "3-month rate differential over the US (carry of a long position vs USD)", "pp", "", "spread_pp"],
   ["CHE.CARRY.3M_USD", "CHE", "derived", "CHE.RATE.3M - USA.RATE.3M", "3-month rate differential over the US (carry of a long position vs USD)", "pp", "", "spread_pp"],
@@ -2799,6 +2807,9 @@ rows = [
   ["USA.VAL.PE", "USA", "shiller", "PE", "Price / trailing 12-month earnings, S&P composite, monthly (Shiller)", "ratio", "", "valuation_ratio"],
   ["USA.VAL.DY", "USA", "shiller", "DY", "Dividend yield, S&P composite, monthly (Shiller)", "pct", "", "valuation_ratio"],
   ["USA.EQ.EARN_YIELD", "USA", "shiller", "EY", "Earnings yield (trailing earnings / price), S&P composite, monthly (Shiller)", "pct", "", "valuation_ratio"],
+  ["IND.EQ.EARN_YIELD", "IND", "eqval", "IND:earn_yield", "Earnings yield, NSE primary common stocks with a share count in the Scraper lake (about 680 companies in 2017, 2,370 in 2026): sum of the latest available annual profits (losses included; from mid-2024 the last four quarters, as the lake's quarterly history starts in 2023) / sum of market values, point in time, monthly from 2017", "pct", "", "valuation_ratio"],
+  ["IND.VAL.PE", "IND", "eqval", "IND:pe", "Price / trailing 12-month earnings, aggregate of NSE primary common stocks with a share count in the Scraper lake (losses included; before mid-2024 the earnings are the last fiscal year, up to about 15 months old, so the ratio lags: 63 in May 2021 is FY2020 earnings against May 2021 prices), monthly from 2017", "ratio", "", "valuation_ratio"],
+  ["IND.EQ.VAL_COVERAGE", "IND", "eqval", "IND:coverage", "Share of the market value of NSE primary common stocks with a lake share count that has earnings in IND.EQ.EARN_YIELD (not a share of the whole NSE)", "share", "", "valuation_ratio"],
 ]
 
 [layers.bis_flows]
@@ -2874,6 +2885,7 @@ rows = [
   ["EMU.BIS.LBS_LIABS", "EMU", "bisflows", "LBS.S.L.5C", "Cross-border liabilities of all BIS-reporting banks to the country's residents, stock (BIS LBS)", "USD millions", "USD", "macro_indicator"],
   ["EMU.BIS.LBS_CLAIMS_FLOW", "EMU", "bisflows", "LBS.F.C.5C", "Cross-border claims on the country's residents, FX- and break-adjusted change (BIS LBS)", "USD millions", "USD", "macro_indicator"],
   ["EMU.BIS.LBS_LIABS_FLOW", "EMU", "bisflows", "LBS.F.L.5C", "Cross-border liabilities to the country's residents, FX- and break-adjusted change (BIS LBS)", "USD millions", "USD", "macro_indicator"],
+  ["EMU.BIS.IDS_OUT", "EMU", "bisflows", "IDS.I.EA21", "International debt securities outstanding, issuers resident in the euro area (21): sum of the members' BIS rows, from 1997Q3", "USD millions", "USD", "macro_indicator"],
   ["ESP.BIS.LBS_CLAIMS", "ESP", "bisflows", "LBS.S.C.ES", "Cross-border claims of all BIS-reporting banks on the country's residents, stock (BIS LBS)", "USD millions", "USD", "macro_indicator"],
   ["ESP.BIS.LBS_LIABS", "ESP", "bisflows", "LBS.S.L.ES", "Cross-border liabilities of all BIS-reporting banks to the country's residents, stock (BIS LBS)", "USD millions", "USD", "macro_indicator"],
   ["ESP.BIS.LBS_CLAIMS_FLOW", "ESP", "bisflows", "LBS.F.C.ES", "Cross-border claims on the country's residents, FX- and break-adjusted change (BIS LBS)", "USD millions", "USD", "macro_indicator"],

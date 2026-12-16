@@ -28,6 +28,13 @@ period from start and end, never from the quarter label.
 A quarter is parsed again only when its zip is newer than its table, so a stopped run resumes where it was.
 xbrl/_summary.json lists, per quarter: reports read, reports that failed, facts, companies, and the balance check
 (Assets = Liabilities + Equity at the quarter end, within rounding) as reports checked and passed.
+
+Link to prices: exchange/TWN/xbrl_links.parquet, one row per company code in the reports. A Taiwan code has at
+most one price file: <code>.TW (TWSE main board, Yahoo), <code>.TWO (TPEx, Yahoo) or TWN:<code> (delisted, TWSE's
+own files). Columns: code, symbol (empty when there is no price file: emerging-board and unlisted public companies
+also file with MOPS), board, name, first_quarter, last_quarter, quarters (with a report), price_first, price_last,
+quarters_priced (quarter end within the price file's dates), quarters_before_prices (mostly reports from before
+the listing), quarters_after_prices (after the last price: delisted, or a stale price file).
 """
 from __future__ import annotations
 
@@ -200,4 +207,60 @@ def run(root: Path, workers: int = 4, log=print) -> dict:
              for k in ("reports", "failed", "facts", "balance_checked", "balance_passed")}
     log(f"TWSE XBRL: {len(summary)} quarters, {total['reports']:,} reports ({total['failed']} failed), "
         f"{total['facts']:,} facts; balance check {total['balance_passed']:,}/{total['balance_checked']:,}")
+    link(root, log=log)
     return total
+
+
+BOARDS = {".TW": "TWSE", ".TWO": "TPEx", "TWN:": "TWSE (delisted)"}
+
+
+def link(root: Path, log=print) -> pd.DataFrame:
+    """Company code in the reports -> the Taiwan price file symbol, with how many report quarters have prices."""
+    from country_data.equity.exchanges import exchange_dir
+    from country_data.equity.prices import equity_dir
+    out = exchange_dir(root, "TWN")
+    seen = []
+    for f in sorted((out / "xbrl").glob("*Q*.parquet")):
+        codes = pd.read_parquet(f, columns=["code"])["code"].astype(str).unique()
+        seen.append(pd.DataFrame({"code": codes, "quarter": f.stem}))
+    rep = pd.concat(seen, ignore_index=True)
+    rep["q_end"] = pd.PeriodIndex(rep["quarter"], freq="Q").end_time.normalize()
+    eq = equity_dir(root)
+    stats = pd.read_parquet(eq / "company_stats.parquet", columns=["symbol", "iso3", "first_date", "last_date"])
+    stats = stats[stats["iso3"] == "TWN"]
+    names = pd.concat([pd.read_parquet(eq / "company.parquet", columns=["symbol", "name"]),
+                       pd.read_parquet(eq / "exchange_companies.parquet", columns=["symbol", "name"])])
+    names = names.drop_duplicates("symbol").set_index("symbol")["name"]
+    by_code = {}
+    for s in stats["symbol"]:
+        code = s[4:] if s.startswith("TWN:") else s.rsplit(".", 1)[0]
+        by_code.setdefault(code, []).append(s)
+    clash = {c: v for c, v in by_code.items() if len(v) > 1}
+    if clash:  # never seen so far; keep the main-board file and say so
+        log(f"  codes with more than one price file: {clash}")
+    pick = {c: sorted(v, key=lambda s: (not s.endswith(".TW"), s))[0] for c, v in by_code.items()}
+    rep["symbol"] = rep["code"].map(pick)
+    rep = rep.merge(stats[["symbol", "first_date", "last_date"]], on="symbol", how="left")
+    first, last = pd.to_datetime(rep["first_date"]), pd.to_datetime(rep["last_date"])
+    rep["priced"] = (rep["q_end"] >= first) & (rep["q_end"] <= last)
+    rep["before"] = rep["q_end"] < first
+    rep["after"] = rep["q_end"] > last
+    g = rep.groupby("code", sort=True)
+    df = pd.DataFrame({"symbol": g["symbol"].first(), "first_quarter": g["quarter"].min(),
+                       "last_quarter": g["quarter"].max(), "quarters": g.size(),
+                       "price_first": g["first_date"].first(), "price_last": g["last_date"].first(),
+                       "quarters_priced": g["priced"].sum(), "quarters_before_prices": g["before"].sum(),
+                       "quarters_after_prices": g["after"].sum()}).reset_index()
+    df["board"] = df["symbol"].map(lambda s: next((b for k, b in BOARDS.items()
+                                                   if isinstance(s, str) and (s.endswith(k) or s.startswith(k))), None))
+    df["name"] = df["symbol"].map(names)
+    df = df[["code", "symbol", "board", "name", "first_quarter", "last_quarter", "quarters", "price_first",
+             "price_last", "quarters_priced", "quarters_before_prices", "quarters_after_prices"]]
+    df.to_parquet(out / "xbrl_links.parquet", index=False)
+    linked = df["symbol"].notna()
+    unused = sorted(set(pick) - set(df["code"]))
+    log(f"TWSE XBRL links: {linked.sum():,} of {len(df):,} company codes have a price file "
+        f"({df['board'].value_counts().to_dict()}); {int(df['quarters_priced'].sum()):,} of "
+        f"{int(df.loc[linked, 'quarters'].sum()):,} linked company-quarters have prices at the quarter end; "
+        f"{len(unused):,} Taiwan price files have no report")
+    return df

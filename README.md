@@ -124,6 +124,14 @@ China and India. A cell counts only when its series is current.
 | 12 Dec | 90.5% (118.5 of 131 cells) | after the macro-investing build |
 | 15 Dec | **90.5%** (118.5 of 131 cells) | ChinaBond curve added; the US zero-coupon and inflation-linked curves count as stale because the Fed's file ends on 4 Dec (more than 10 days) |
 | 15 Dec, cautious | 88.4% | counting the 3 exclusions not yet checked at source as missing |
+| 16 Dec | **94.3%** (123.5 of 131 cells) | Fed curves current again; euro-area real yields and breakevens (Bundesbank linkers); UK and Japanese lending surveys; UK carry continued with the BoE 3-month OIS rate; euro-area international debt; India valuation (bottom-up) |
+| 16 Dec, cautious | 92.9% | counting the 2 exclusions not yet checked at source as missing (Japan's financial conditions checked: no source) |
+
+**What still stops 100% (7.5 cells, 16 Dec):** China's and India's daily overnight rates and India's curve (sites
+blocked: Shibor unreachable, FBIL captcha; 1.5); Japanese real yields (no free breakeven file found yet; 1); valuations
+for the euro area, UK, Japan, Canada and China (2.5: Japan needs your decision on JPX's terms, the others a
+bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); China's and India's lending surveys
+(press releases only; 2); China's retail sales (NBS blocks scripts; 0.5).
 
 **Not in the score, because no free primary source exists:** credit default swaps, emerging-market bond indices,
 overnight-index-swap curves, FX forwards and options, the MOVE index, commodity futures curves, LME stocks, MSCI
@@ -275,6 +283,16 @@ tail -f data/logs/supervisor.log                                      # watch it
 
 ## 6. Now, next, and waiting on you
 
+**Done on 16 December 2026 (macro-investing database, 90.5% -> 94.3%)**
+- Euro-area 10-year real yield and breakeven from the Bundesbank's inflation-linked Bund yields (2014 on).
+- UK (BoE Credit Conditions Survey, 2007) and Japanese (BoJ Senior Loan Officer Survey, 2000) lending surveys.
+- UK carry current again (BoE 3-month OIS after the OECD rate stopped); Fed curves refetched (they had ended 4 Dec);
+  euro-area international debt securities (sum of the 21 members).
+- India's market earnings yield and P/E, bottom-up and point in time, NSE stocks with a share count in the lake
+  (about 680 companies in 2017, 2,370 now; market value within 6% of the company table's; 2017 on; Sundays).
+- Taiwan's XBRL reports linked to the Taiwan price files.
+- The daily refresh now computes carry after the rates it uses (it lagged a day).
+
 **Done on 15 December 2026**
 - SEC 6-K download complete: 512,515 of 512,698 reports (183 failed twice; likely missing at the SEC).
 - Weekly refresh complete (prices of 43,120 companies). The 1,188 that Yahoo throttled were fetched again at 20:18: all
@@ -296,7 +314,6 @@ tail -f data/logs/supervisor.log                                      # watch it
 | Long downloads | none running: 6-K, ESEF, Taiwan and ChinaBond are complete | `data/logs/` |
 
 **Next (no decision needed)**
-- Link Taiwan's reports to the Taiwan price files (company code to symbol).
 - Better European matching (ISIN and LEI lists), toward the 80% target.
 - Second price sources for Singapore and Korea; markets beyond the 48.
 
@@ -306,6 +323,11 @@ tail -f data/logs/supervisor.log                                      # watch it
 - **Hong Kong:** start the download of results announcements (about 25 GB of PDFs)?
 - **China:** BaoStock blocked us on 10 Dec. Tell me if the block is lifted; CNINFO is the alternative (documents,
   not tables).
+- **Japan valuations (JPX):** JPX publishes monthly market P/E and P/B files, but its terms forbid collecting them for
+  commercial use without permission. Is this database for research (then they can be read) or for a fund?
+- **China retail sales:** the statistics bureau's data portal answers scripts with 403. Use its monthly press
+  releases instead, or a data vendor?
+- **India prices stopped on 5 Nov:** the Scraper project has written no lake snapshot since then.
 - **Re-classify the 17 markets** added on 8 Dec (6,744 companies). It changes the panel the model plan was built
   on, so it is your call.
 
@@ -386,15 +408,15 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/bulk/macro_
 |---|---|---|---|
 | Overnight rates | SOFR (2018), EFFR (2000), euro STR (2019), EONIA (1999-2021), SONIA (1997), TONA (1998), CORRA; OECD call-money rates (monthly), the only ones for China and India | NY Fed, ECB, BoE, BoJ, BoC, OECD | `rates_daily`, `rates` |
 | Government curves | US Treasury 1M-30Y (H.15, 1962) and zero-coupon 1-30Y (Fed GSW, 1961); euro area AAA 1-30Y (2004); UK 2-30Y (1979); Japan 1-40Y (1974); Canada 2Y to long; **China 3M-50Y month ends (ChinaBond, 2006)** | Fed, ECB, BoE, Japan MoF, BoC, ChinaBond | `yields_daily`, `yields` |
-| Real yields, breakevens | US TIPS 5-20Y and 5y5y (1999); UK 5-20Y (1985); Canada Real Return Bond | Fed, BoE, BoC | `yields_daily` |
-| Credit | excess bond premium and GZ spread (1973); Fed SLOOS (1990); ECB bank lending survey; BoC Senior Loan Officer Survey (1999) | Fed, ECB, BoC | `credit`, `credit_quarterly` |
+| Real yields, breakevens | US TIPS 5-20Y and 5y5y (1999); UK 5-20Y (1985); Canada Real Return Bond; **Germany 10Y real and breakeven (2014), interpolated between the inflation-linked Bunds** | Fed, BoE, BoC, Bundesbank | `yields_daily` |
+| Credit | excess bond premium and GZ spread (1973); Fed SLOOS (1990); ECB bank lending survey; BoC Senior Loan Officer Survey (1999); **BoE Credit Conditions Survey (2007); BoJ Senior Loan Officer Survey (2000)** | Fed, ECB, BoC, BoE, BoJ | `credit`, `credit_quarterly` |
 | Financial conditions | NFCI, ANFCI and parts (weekly, 1971); CISS (daily) for the euro area, US, UK, China and 10 euro members | Chicago Fed, ECB | `fin_conditions` |
 | Business cycle | OECD leading indicator, business and consumer confidence, retail volumes; European Commission sentiment (1985) | OECD, European Commission | `cycle_monthly` |
-| Carry | 3-month rate difference with the US, 16 economies | derived | `fx_carry` |
+| Carry | 3-month rate difference with the US, 16 economies (the UK leg continues with the BoE 3-month OIS rate after the OECD rate stops in Feb 2026; they differ by at most 4 bp a month in 2024-26) | derived | `fx_carry` |
 | Positioning | CFTC legacy (1986), financial futures and disaggregated (2006) reports for every market; 23 net-position series | CFTC | `positioning`; `curated/positioning/` |
 | Balance of payments | current, goods and services, financial, direct, portfolio and other investment, quarterly, about 156 economies; euro area of 21 from Eurostat | IMF, Eurostat | `macro_quarterly` |
-| Bank flows, debt | cross-border bank claims and liabilities, international debt securities, 50 markets and the euro area | BIS | `bis_flows` |
-| Equity breadth, valuation | share of stocks rising, with positive 12-1 momentum and near a 52-week high (48 markets and the euro area); US CAPE, P/E, dividend and earnings yield (1871) | company data, Shiller | `equity_breadth`, `equity_valuation` |
+| Bank flows, debt | cross-border bank claims and liabilities, international debt securities, 50 markets and the euro area (its debt securities are the sum of the 21 members, 1997 on) | BIS | `bis_flows` |
+| Equity breadth, valuation | share of stocks rising, with positive 12-1 momentum and near a 52-week high (48 markets and the euro area); US CAPE, P/E, dividend and earnings yield (1871); **India earnings yield and P/E, point in time, NSE stocks with a lake share count (2017; `country_data/equity/valuation.py`)** | company data, Shiller | `equity_breadth`, `equity_valuation` |
 | Data vintages | Philadelphia Fed real-time data (US GDP, deflator, consumption, unemployment, production, every vintage since 1965); OECD revision editions for 21 economies | Philadelphia Fed, OECD | `curated/vintages/` |
 
 - **Checks (12 Dec):** H.15 against the OECD US 10-year: median gap 0.2 bp. Fed zero-coupon 10-year against H.15 par:
@@ -439,7 +461,7 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/bulk/macro_
 | SEC 6-K | foreign companies filing in the US (Canada, UK, China, Brazil, Israel, Japan, ...) | interim reports and press releases, text (512,515) | `exchange foreign-docs` | **complete** (183 failed twice) |
 | SEC 13F | US-listed securities | fund holdings, as known at the time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
 | ESEF | EU, EEA and UK (30 countries; not Ukraine) | annual IFRS reports; headline numbers matched to stocks by LEI and name | `bulk esef`, then `esef` | stored and parsed: 3,961 companies, 1,830 matched |
-| MOPS (TWSE) | Taiwan | every company's quarterly XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl`, then `exchange twse-xbrl` | **read into tables on 15 Dec** (54.4 million numbers) |
+| MOPS (TWSE) | Taiwan | every company's quarterly XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl`, then `exchange twse-xbrl` | **read into tables on 15 Dec** (54.4 million numbers); linked to price files on 16 Dec (2,366 of 3,204 company codes) |
 | The Scraper | India | figures from FY2015 with availability dates; call transcripts, presentations, annual reports | `india` | stored |
 | BaoStock | China | quarterly financial tables from 2007 | `exchange baostock-fin` | **stopped**: BaoStock blacklisted us on 10 Dec |
 | HKEXnews | Hong Kong | results announcements (PDF) | `bulk hkex` | **not started**: waiting on you |
@@ -449,6 +471,9 @@ How the Taiwan tables are built (`country_data/filings/twse_xbrl.py`): one file 
 with the period's start and end dates. Q2 and Q3 reports hold both three-month and year-to-date figures, and Q4
 holds the full year, so always use the start and end columns. Report types: `cr` consolidated, `ir` individual (a
 company without subsidiaries), `er` parent company only. `_summary.json` has the balance check per quarter.
+`exchange/TWN/xbrl_links.parquet` maps each company code to its price file (`.TW`, `.TWO` or delisted `TWN:`), with
+how many report quarters have prices at the quarter end: 2,366 of 3,204 codes are linked (the rest are emerging-board
+and unlisted public companies, which also file with MOPS), and 97,871 of 100,576 linked company-quarters are priced.
 
 - **Need a key from you:** Japan (EDINET), Korea (OpenDART; KRX refuses scripts with 403), the UK before ESEF
   (Companies House).

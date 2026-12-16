@@ -224,7 +224,7 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 
 </details>
 
-<details><summary><code>country_data/sources/macro.py</code>: 19 functions and classes</summary>
+<details><summary><code>country_data/sources/macro.py</code>: 22 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -235,7 +235,10 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 | `fetch_fedsloos` |  |
 | `fetch_nyfed` |  |
 | `fetch_boeiadb` |  |
-| `fetch_boecurve` |  |
+| `fetch_boecurve` | '<curve>:<years>', e.g. nominal:10. '<curve>_short:<years>' reads the short-end sheet (monthly maturities, e.g. ois_short:0.25 for 3 months). |
+| `fetch_boeccs` | '<sheet>|<question, as its row starts>|<Past three months or Next three months>' -> net percentage balance, dated at the end of the quarter after the survey ... |
+| `fetch_eqval` | '<ISO3>:<column>' of data/curated/equity/valuation.parquet (earn_yield, pe, coverage, n), by month end. |
+| `fetch_bbklinker` | 'real:10': interpolated 10-year real yield; 'bei:10': the Bundesbank's yield of the current 10-year Bund (BBSSY WT1010) minus that real yield. |
 | `fetch_boj` | BoJ time-series API (stat-search.boj.or.jp/api/v1): CSV pages with SURVEY_DATES (YYYYMMDD) and VALUES. |
 | `fetch_chicagofed` |  |
 | `fetch_oecdsdmx` |  |
@@ -334,7 +337,7 @@ Whole-file downloads, kept exactly as the publisher sends them, under data/raw/<
 
 </details>
 
-<details><summary><code>country_data/bulk/macro_builds.py</code>: 4 functions and classes</summary>
+<details><summary><code>country_data/bulk/macro_builds.py</code>: 5 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -342,6 +345,7 @@ Whole-file downloads, kept exactly as the publisher sends them, under data/raw/<
 | `cot` |  |
 | `vintages` |  |
 | `breadth` |  |
+| `valuation` | Bottom-up aggregate earnings yields (country_data.equity.valuation). |
 
 </details>
 
@@ -362,6 +366,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | [`country_data/equity/short_selling.py`](../country_data/equity/short_selling.py) | Short-selling data from free regulator files (plan phase 5). |
 | [`country_data/equity/summaries.py`](../country_data/equity/summaries.py) | Server-side summary tables for the company data, so the viewer never loads raw price panels. |
 | [`country_data/equity/twse_margin.py`](../country_data/equity/twse_margin.py) | Taiwan Stock Exchange margin trading (信用交易): daily margin-purchase and short-sale balances, market-wide and per stock, from 2001 (raw files from `bulk twse_margin`, one JSON per trading day, TWSE MI_MARGN). |
+| [`country_data/equity/valuation.py`](../country_data/equity/valuation.py) | Bottom-up market valuation from the companies stored here: each month end, the aggregate earnings yield is the sum of trailing earnings over the sum of market values, losses included, across listed primary common stocks ... |
 
 <details><summary><code>country_data/equity/characteristics.py</code>: 7 functions and classes</summary>
 
@@ -564,6 +569,15 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
+<details><summary><code>country_data/equity/valuation.py</code>: 2 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `india` |  |
+| `run` |  |
+
+</details>
+
 ### `country_data/filings/`
 
 Company reports and documents: what companies file with regulators and exchanges.
@@ -683,13 +697,14 @@ Company reports and documents: what companies file with regulators and exchanges
 
 </details>
 
-<details><summary><code>country_data/filings/twse_xbrl.py</code>: 3 functions and classes</summary>
+<details><summary><code>country_data/filings/twse_xbrl.py</code>: 4 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `parse_report` | Whole-company numeric facts of one report: (concept, name, value, unit, decimals, start, end). |
 | `parse_quarter` |  |
 | `run` |  |
+| `link` | Company code in the reports -> the Taiwan price file symbol, with how many report quarters have prices. |
 
 </details>
 
@@ -1071,7 +1086,7 @@ See also [`config/README.md`](../config/README.md).
 | [`config/ml_prereg.toml`](../config/ml_prereg.toml) | Pre-registration for the stock-level model ladder. Committed before any model was fitted (git timestamp is the record). Changing anything here after results exist must be a new, dated entry under [[amendments]], never an edit. |
 | [`config/regions.toml`](../config/regions.toml) | UN M49 standard country or area codes for statistical use: region and sub-region per country. Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table). TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates. |
 | [`config/series.toml`](../config/series.toml) | Series catalogue, grouped by layer. Every row is: [code, country_iso3, source, source_code, name, unit, currency, kind] freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change. |
-| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-15. Layer frequencies come from config/series.toml. |
+| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-16. Layer frequencies come from config/series.toml. |
 | [`config/slm_handwritten.jsonl`](../config/slm_handwritten.jsonl) |  |
 | [`config/universe.toml`](../config/universe.toml) | Coverage rule (decided 2026-12-07): 1. Equity markets: the 50 largest stock markets by market capitalisation of listed domestic companies (World Bank CM.MKT.LCAP.CD, most recent non-empty value per economy, fetched 2026-12-07), with the 26 markets already in config/countries.toml as a floor. |
 | `config/local.toml` | Private settings on this laptop only (git-ignored): contacts and keys that publishers require. Never committed. |
