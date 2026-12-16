@@ -139,15 +139,15 @@ dimensions, each a pass rate:
 
 | Dimension | Weight | All | Core | From |
 |---|---|---|---|---|
-| Accuracy | 25 | 91.1% | 91.1% | cross-source checks in `verify` (OECD vs IMF, BIS vs ECB and Yahoo FX, IMF vs BIS rates, exchange files, cross-listings) |
+| Accuracy | 25 | 90.7% | 90.7% | cross-source checks in `verify` (OECD vs IMF, BIS vs ECB and Yahoo FX, IMF vs BIS rates, exchange files, cross-listings) |
 | Point in time | 20 | 100% | 100% | data vintages stored for each of the 7 economies |
 | Timeliness | 15 | 75.0% | 98.0% | last value within the staleness limit for its frequency (many World Bank and IMF annual series end years ago) |
-| Price integrity | 15 | 94.3% | 94.3% | company price histories passing `verify` |
+| Price integrity | 15 | 94.7% | 94.7% | company price histories passing `verify` |
 | Continuity | 10 | 90.2% | 98.5% | no gap longer than the viewer's limit for the frequency |
 | Known issues | 10 | 24.1% | 24.1% | data issues in `config/known_issues.toml` (fixed 0, screened 0.5, documented 0.75, open 1); blocked-source issues count under coverage |
 | Validity | 5 | 99.8% | 100% | no zero or negative values in price-like series |
 
-The weights and thresholds are this project's proposals, not a published standard; `verify` last ran on 2 Dec.
+The weights and thresholds are this project's proposals, not a published standard; `verify` last ran on 16 Dec.
 The design is in `../reports/Macro fund database completeness and quality.md` (outside the repository).
 
 **Not in the score, because no free primary source exists:** credit default swaps, emerging-market bond indices,
