@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getMeta } from "@/lib/api";
+import { getMeta, getOps, type Ops } from "@/lib/api";
 import type { Company, Meta, SeriesMeta } from "@/lib/types";
 import { HOME, parseHash, routeHash, type CompanyStart, type Route, type Tab } from "@/lib/nav";
 import { countryNames } from "@/lib/glossary";
@@ -39,9 +39,11 @@ export default function Viewer() {
   const [chatOpen, setChatOpen] = useState(false);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [start, setStart] = useState<CompanyStart>({ n: 0 });
+  const [ops, setOps] = useState<Ops | null>(null);
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
+    getOps().then(setOps).catch(() => undefined);
     const onPop = () => setRoute(parseHash(window.location.hash));
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -145,6 +147,15 @@ export default function Viewer() {
         page={route.series ? "series" : tab}
         countryName={route.country ? countryNames(meta).get(route.country) ?? route.country : null} />
 
+      {ops && (ops.gate?.status === "fail" || (ops.supervisor_heartbeat_age_s ?? 0) > 900) && (
+        <div role="status" className="border-b border-warn/40 bg-[#fff6e5] px-4 py-2 text-[13.5px]">
+          <span className="font-semibold text-warn">⚠ Some data may be out of date. </span>
+          {ops.gate?.status === "fail" && <>The last daily refresh did not store everything
+            {ops.gate.cause === "network" ? " (the internet connection seemed to be down)" : ""}: {ops.gate.layers_failed.length} groups of series were not updated. </>}
+          {(ops.supervisor_heartbeat_age_s ?? 0) > 900 && <>The scheduler that refreshes the data has not run for {Math.round((ops.supervisor_heartbeat_age_s ?? 0) / 60)} minutes. </>}
+          <button onClick={() => go({ tab: "data" })} className="text-brand underline">Data and sources</button>
+        </div>
+      )}
       <main className="mx-auto w-full max-w-[1500px] min-w-0 flex-1 px-4 pb-10 pt-4">
         {route.series ? (
           <SeriesPage key={route.series} meta={meta} code={route.series} onCompare={addToCompare} onAsk={ask}

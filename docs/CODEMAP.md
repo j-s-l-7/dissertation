@@ -871,6 +871,7 @@ Checks on the data, and how complete it is.
 | File | What it does |
 |---|---|
 | [`country_data/quality/completion.py`](../country_data/quality/completion.py) | How complete each country's data is, what is still to come, and how long that will take. |
+| [`country_data/quality/run_gate.py`](../country_data/quality/run_gate.py) | Run gate: did the last refresh actually store data? Read after every daily refresh (scripts/ops/run_gate.py). |
 | [`country_data/quality/score.py`](../country_data/quality/score.py) | Quality %: one number for how trustworthy the stored data is, built only from checks the project already runs. |
 | [`country_data/quality/verify.py`](../country_data/quality/verify.py) | Data verification: checks that run as local parallel processes and never call Yahoo (more Yahoo traffic would only make its throttling worse). One paced external check reads another host (TWSE). |
 
@@ -883,6 +884,16 @@ Checks on the data, and how complete it is.
 | `company_status` |  |
 | `filing_status` |  |
 | `compute` |  |
+
+</details>
+
+<details><summary><code>country_data/quality/run_gate.py</code>: 3 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `layer_runs` | One row per manifest: selection (layer), start time, series stored, series failed, failures that were connection errors. |
+| `gate` | Compare each layer's latest run in [since, until) with its latest run before `since`. |
+| `run` |  |
 
 </details>
 
@@ -937,7 +948,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
 
-<details><summary><code>country_data/app/api.py</code>: 31 functions and classes</summary>
+<details><summary><code>country_data/app/api.py</code>: 32 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -945,7 +956,8 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `companies` |  |
 | `markets` |  |
 | `financials` |  |
-| `health` |  |
+| `health` | Healthy only if the real work succeeds: the catalogue loads and every series classifies (the step /api/meta needs). |
+| `ops` | What the viewer needs to warn about stale data: the last refresh gate (quality/run_gate.py), the supervisor's heartbeat age, and the latest quality and ... |
 | `reload` |  |
 | `meta` |  |
 | `obs` |  |
@@ -1039,6 +1051,7 @@ See also [`scripts/README.md`](../scripts/README.md) (the same list, shown on Gi
 | Script | What it does |
 |---|---|
 | [`scripts/ops/refresh.sh`](../scripts/ops/refresh.sh) | Scheduled refresh of the country data store. refresh.sh daily all scrapers in parallel (markets, rates, macro, WGI, EPU, leaders, geo facts) refresh.sh weekly Wikipedia politics/geography text (serial: Wikipedia ... |
+| [`scripts/ops/run_gate.py`](../scripts/ops/run_gate.py) | Check that the latest refresh stored data (country_data/quality/run_gate.py). Exit 1 when a layer failed. |
 | [`scripts/ops/supervise.sh`](../scripts/ops/supervise.sh) | Keeps the store working while the laptop is on (launchd needs Full Disk Access that is not granted): - restarts the viewer API (port 8000) and the Next.js viewer (port 3000) if either stops answering - once a day after ... |
 | [`scripts/ops/weekly_tail.sh`](../scripts/ops/weekly_tail.sh) | Finishes a weekly company refresh that a shutdown cut short (2026-12-07: stopped at GBR LSE 1600/2590). |
 

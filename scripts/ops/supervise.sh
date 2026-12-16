@@ -2,7 +2,9 @@
 # Keeps the store working while the laptop is on (launchd needs Full Disk Access that is not granted):
 #   - restarts the viewer API (port 8000) and the Next.js viewer (port 3000) if either stops answering
 #   - once a day after 06:00: BIS/IMF bulk files, catalogue rows, country series refresh without Wikipedia/Wikidata
-#     jobs, scorecard, atlas, API reload
+#     jobs, run gate (scripts/ops/run_gate.py: one retry 30 minutes later if a layer stored nothing or half as much as
+#     last time), scorecard, coverage and quality scores, atlas, API reload
+#   - writes data/logs/supervisor.heartbeat every loop (GET /api/ops reports its age; the viewer warns when stale)
 #   - on Sundays after 07:00: company prices (Yahoo, one client), India from the latest Scraper lake snapshot,
 #     company stats, characteristics, US compounders, TWSE margin days, country pairs (IMF trade monthly),
 #     new 13F quarters, atlas
@@ -22,12 +24,14 @@ mark() { echo "$1=$2" >> "$STATE"; }
 
 log "supervisor started (pid $$)"
 while true; do
+  date +%s > "$REPO/data/logs/supervisor.heartbeat"
   # -f: an API that answers 500 (e.g. config files missing after a move) counts as down
   if ! curl -sf -m 10 http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
     log "API not answering: starting it"
     pkill -f "country_data serve" 2>/dev/null
-    nohup "$PY" -m country_data serve >> "$REPO/data/logs/api.log" 2>&1 &
+    nohup "$PY" -u -m country_data serve >> "$REPO/data/logs/api.log" 2>&1 &
     sleep 15
+    pgrep -f "country_data serve" >/dev/null || log "API start failed: no process after 15 s (see data/logs/api.log)"
   fi
   if ! curl -s -m 15 -o /dev/null http://localhost:3000/ 2>/dev/null; then
     log "viewer not answering: starting it"
@@ -35,15 +39,28 @@ while true; do
     sleep 20
   fi
   today=$(date +%F); hour=$(date +%H); dow=$(date +%u)
-  if [[ "$hour" -ge 6 && "$(last daily)" != "$today" ]] && ! pgrep -f "country_data run-all" >/dev/null; then
+  retry_after=$(last retry_after); retry_after=${retry_after:-0}
+  if [[ "$hour" -ge 6 && "$(last daily)" != "$today" && $(date +%s) -ge $retry_after ]] \
+      && ! pgrep -f "country_data run-all" >/dev/null; then
     log "daily refresh"
     mark daily "$today"
+    since=$(date '+%Y-%m-%dT%H:%M')
     # bulk files first (BIS: only those newer at the BIS; IMF: about 40 all-country downloads), then the catalogue rows
     # they imply, so run-all reads current files and new keys
     "$PY" -m country_data bulk bis_refresh imf >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data universe build >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data run-all --parallel 18 --no-wikipedia >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    # did it store anything? (on 16 Dec 2026 a run with no internet stored nothing and only the logs showed it)
+    if ! "$PY" scripts/ops/run_gate.py --since "$since" >> "$REPO/data/logs/scheduled-daily.log" 2>&1; then
+      log "run gate failed: see data/curated/run_gate.json"
+      if [[ "$(last daily_retry)" != "$today" ]]; then
+        mark daily_retry "$today"; mark daily "retry"; mark retry_after $(( $(date +%s) + 1800 ))
+        log "daily refresh will run again in 30 minutes (once)"
+      fi
+    fi
     "$PY" -m country_data scorecard >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    "$PY" scripts/reports/track_c_score.py --json >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    "$PY" scripts/reports/quality_score.py >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     "$PY" -m country_data atlas >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     curl -s -m 10 -X POST http://127.0.0.1:8000/api/reload >/dev/null 2>&1
     log "daily refresh done"

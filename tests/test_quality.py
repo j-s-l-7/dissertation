@@ -109,3 +109,24 @@ class QualityScoreTest(unittest.TestCase):
         self.assertAlmostEqual(combine({"a": 1.0, "b": 0.5, "c": None}, {"a": 3, "b": 1, "c": 6}), 0.875)
         self.assertTrue(is_coverage_issue("src-fbil-recaptcha") and is_coverage_issue("ind-no-retail-index"))
         self.assertFalse(is_coverage_issue("ind-pre2010-splits"))
+
+
+class RunGateTest(unittest.TestCase):
+    def test_empty_or_halved_layers_fail_and_network_cause_is_named(self):
+        from country_data.quality.run_gate import gate
+        t = lambda s: pd.Timestamp(s, tz="UTC")  # noqa: E731
+        runs = pd.DataFrame([
+            {"run_id": "a0", "selection": "macro", "started_at": t("2026-12-15 02:00"), "stored": 4786, "failed": 641, "network_failed": 0},
+            {"run_id": "b0", "selection": "rates", "started_at": t("2026-12-15 02:00"), "stored": 662, "failed": 8, "network_failed": 0},
+            {"run_id": "c0", "selection": "credit", "started_at": t("2026-12-15 02:00"), "stored": 31, "failed": 1, "network_failed": 0},
+            {"run_id": "a1", "selection": "macro", "started_at": t("2026-12-16 02:00"), "stored": 0, "failed": 5427, "network_failed": 5427},
+            {"run_id": "b1", "selection": "rates", "started_at": t("2026-12-16 02:00"), "stored": 300, "failed": 371, "network_failed": 360},
+            {"run_id": "c1", "selection": "credit", "started_at": t("2026-12-16 02:00"), "stored": 31, "failed": 1, "network_failed": 0},
+        ])
+        r = gate(runs, t("2026-12-16 00:30"))
+        self.assertEqual(r["status"], "fail")
+        self.assertEqual(r["cause"], "network")
+        self.assertEqual(sorted(f["layer"] for f in r["layers_failed"]), ["macro", "rates"])
+        ok = gate(runs[runs["selection"] == "credit"], t("2026-12-16 00:30"))
+        self.assertEqual((ok["status"], ok["cause"]), ("ok", None))
+        self.assertEqual(gate(runs, t("2026-12-17 00:00"))["status"], "no runs")

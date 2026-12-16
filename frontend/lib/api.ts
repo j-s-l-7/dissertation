@@ -26,6 +26,15 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const getMeta = () => api<Meta>("/meta");
+/** Data freshness for the warning banner (GET /api/ops). */
+export type Ops = {
+  gate: { status: "ok" | "fail" | "no runs"; cause: "network" | "sources" | null; checked_at: string;
+    layers_failed: { layer: string; reason: string }[] } | null;
+  supervisor_heartbeat_age_s: number | null;
+  quality: { as_of: string; quality: number; quality_core: number } | null;
+  coverage: { as_of: string; share: number; share_cautious: number } | null;
+};
+export const getOps = () => api<Ops>("/ops");
 export const getObs = (codes: string[], inr: boolean) =>
   api<ObsResponse>(`/obs?codes=${encodeURIComponent(codes.join(","))}&inr=${inr}`);
 export const getProfile = (iso3: string) => api<Profile>(`/profile/${iso3}`);

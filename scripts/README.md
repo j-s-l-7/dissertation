@@ -9,6 +9,7 @@ Run each from the repository root, e.g. `../venv/bin/python scripts/reports/inve
 | Script | What it does |
 |---|---|
 | [`scripts/ops/refresh.sh`](ops/refresh.sh) | Scheduled refresh of the country data store. refresh.sh daily all scrapers in parallel (markets, rates, macro, WGI, EPU, leaders, geo facts) refresh.sh weekly Wikipedia politics/geography text (serial: Wikipedia ... |
+| [`scripts/ops/run_gate.py`](ops/run_gate.py) | Check that the latest refresh stored data (country_data/quality/run_gate.py). Exit 1 when a layer failed. |
 | [`scripts/ops/supervise.sh`](ops/supervise.sh) | Keeps the store working while the laptop is on (launchd needs Full Disk Access that is not granted): - restarts the viewer API (port 8000) and the Next.js viewer (port 3000) if either stops answering - once a day after ... |
 | [`scripts/ops/weekly_tail.sh`](ops/weekly_tail.sh) | Finishes a weekly company refresh that a shutdown cut short (2026-12-07: stopped at GBR LSE 1600/2590). |
 

@@ -1,7 +1,8 @@
 """Viewer API (FastAPI, same shape as the Rebirth Assistant backend: routes under /api, CORS for the
 Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
 
-  GET  /api/health
+  GET  /api/health                        ok only if the catalogue loads and classifies; code version
+  GET  /api/ops                           last refresh gate, supervisor heartbeat, quality and coverage scores
   GET  /api/meta                          series metadata, ranked countries, stages
   GET  /api/obs?codes=A,B&inr=true        observations, optionally converted to INR (max 8 series)
   GET  /api/profile/{iso3}                latest value of every series of a country + text layers
@@ -22,7 +23,10 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
 from __future__ import annotations
 
 import io
+import json
 import os
+import subprocess
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -38,6 +42,22 @@ from country_data.core.viewdata import Data, _clean
 from country_data.core import paths
 
 DATA_DIR = Path(os.environ.get("COUNTRY_DATA_DIR", paths.DATA))
+STARTED = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _code_version() -> str:
+    """The commit this process loaded (plus "+changes" when the working tree differs), read once at start."""
+    try:
+        sha = subprocess.run(["git", "-C", str(paths.REPO), "rev-parse", "--short", "HEAD"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(paths.REPO), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, timeout=5).stdout.strip()
+        return f"{sha}{'+changes' if dirty else ''}" or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+CODE_VERSION = _code_version()
 CORS = os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
 
 app = FastAPI(title="Dissertation data viewer API", version="0.1.0")
@@ -98,7 +118,33 @@ def _codes(codes: str) -> list[str]:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "series": len(data().codes)}
+    """Healthy only if the real work succeeds: the catalogue loads and every series classifies (the step /api/meta
+    needs). On 16 Dec 2026 a process running older code answered ok here while /api/meta failed on new series names;
+    now that answers 500, so the supervisor restarts it. Classified once per data load, then cached."""
+    d = data()
+    if "classified" not in _state:
+        taxonomy.table(list(d.catalogue.values()))
+        _state["classified"] = True
+    return {"ok": True, "series": len(d.codes), "code_version": CODE_VERSION, "started": STARTED}
+
+
+@app.get("/api/ops")
+def ops():
+    """What the viewer needs to warn about stale data: the last refresh gate (quality/run_gate.py), the supervisor's
+    heartbeat age, and the latest quality and coverage scores."""
+    def read(name: str):
+        p = DATA_DIR / "curated" / name
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
+    hb = DATA_DIR / "logs" / "supervisor.heartbeat"
+    age = round(time.time() - hb.stat().st_mtime) if hb.exists() else None
+    q, c = read("quality_score.json"), read("track_c_score.json")
+    return {"gate": read("run_gate.json"), "supervisor_heartbeat_age_s": age,
+            "quality": {k: q.get(k) for k in ("as_of", "quality", "quality_core")} if q else None,
+            "coverage": {k: c.get(k) for k in ("as_of", "share", "share_cautious")} if c else None,
+            "code_version": CODE_VERSION}
 
 
 @app.post("/api/reload")
