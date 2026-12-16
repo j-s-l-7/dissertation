@@ -392,3 +392,34 @@ class TestNonSessionRows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IndiaAdjustmentTest(unittest.TestCase):
+    def test_lake_bonus_applied_only_where_the_price_moved(self):
+        from country_data.equity.india_history import confirm_events
+        d = pd.bdate_range("2009-11-20", periods=8)
+        # a 1:1 bonus on the 5th day (close halves), NSE's previous close not adjusted (factor 1 everywhere)
+        h = pd.DataFrame({"date": d, "close": [2100, 2190, 2180, 2195, 1064, 1046, 1063, 1098], "factor": 1.0})
+        ev = pd.DataFrame({"ex_date": [pd.Timestamp("2009-11-26")], "factor": [0.5]})
+        out, n = confirm_events(h, ev)
+        self.assertEqual(n, 1)
+        self.assertEqual(out.loc[out["factor"] != 1, "date"].tolist(), [d[4]])
+        # the same event is not applied twice when NSE already caught it
+        _, n2 = confirm_events(out, ev)
+        self.assertEqual(n2, 0)
+        # a recorded bonus with no matching move (a 10% fall) changes nothing
+        flat = h.assign(close=[2100, 2190, 2180, 2195, 1975, 1980, 1990, 2000])
+        _, n3 = confirm_events(flat, ev)
+        self.assertEqual(n3, 0)
+
+    def test_dividends_and_splits_from_lake_factors(self):
+        from country_data.equity.india_lake import corporate_actions
+        px = pd.DataFrame({"date": pd.to_datetime(["2025-08-12", "2025-08-13", "2025-08-14", "2025-10-28"]),
+                           "close": [1380.0, 1382.5, 1378.0, 700.0]})
+        fac = pd.DataFrame({"ex_date": ["2025-08-14", "2025-10-28"], "factor": [0.996022, 0.5],
+                            "kind": ["dividend", "bonus"]})
+        a = corporate_actions(px, fac)
+        self.assertEqual(a["date"].tolist(), ["2025-08-14", "2025-10-28"])
+        self.assertAlmostEqual(a["dividend"].iat[0], (1 - 0.996022) * 1382.5, places=6)  # close before the ex-date
+        self.assertEqual(a["split"].tolist(), [0.0, 2.0])
+        self.assertTrue(corporate_actions(px, fac.iloc[0:0]).empty)

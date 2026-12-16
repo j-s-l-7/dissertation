@@ -13,6 +13,8 @@ The lake (~/Ideation-data/snapshots/<id>, written by the Scraper project) is poi
   equity/exchange/IND/shares_outstanding.parquet  share counts with dates (point-in-time market cap is possible)
   equity/exchange/IND/shareholding.parquet        promoter/FII/DII/public holdings by quarter
   equity/exchange/IND/earnings_dates.parquet      results dates
+  equity/actions/IND/<symbol>.parquet    dividends per share and splits, rebuilt from the lake's factors (for the
+                                         trailing dividend yield; the factors themselves already sit in adj_close)
 Sectors: the lake's NSE macro-sectors are mapped to the Yahoo sector names used for the other markets (mapping
 below); the NSE labels are kept as the industry detail. Check: daily returns vs the lake's own Yahoo adjusted
 closes (yf_adj_close) on the days both have.
@@ -24,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from country_data.equity.prices import equity_dir, price_path
+from country_data.equity.prices import action_path, equity_dir, price_path
 
 SNAPSHOT_ROOT = Path.home() / "Ideation-data" / "snapshots"
 SECTOR_MAP = {"Consumer Discretionary": "Consumer Cyclical", "Industrials": "Industrials", "Commodities": "Basic Materials",
@@ -62,6 +64,35 @@ def adjust(px: pd.DataFrame, factors: pd.DataFrame) -> np.ndarray:
     i = np.searchsorted(ex, d, side="right")  # first factor with ex_date > date
     mult = np.where(i < len(ex), cum_after[np.minimum(i, len(ex) - 1)], 1.0)
     return px["close"].to_numpy(dtype=float) * mult
+
+
+def corporate_actions(px: pd.DataFrame, factors: pd.DataFrame) -> pd.DataFrame:
+    """The lake's applied factors as per-share actions, in the layout of the Yahoo files (date, dividend, split).
+    A dividend factor is 1 - dividend / the last close before the ex-date, so dividend = (1 - factor) x that close
+    (rupees per share, as paid). A split or bonus factor is the new price / old, so split = 1 / factor (2.0 for a
+    1:1 bonus or a 2-for-1 split)."""
+    cols = {"date": pd.Series(dtype=object), "dividend": pd.Series(dtype=float), "split": pd.Series(dtype=float)}
+    if factors.empty or px.empty:
+        return pd.DataFrame(cols)
+    p = px.sort_values("date")
+    days = pd.to_datetime(p["date"]).to_numpy(dtype="datetime64[ns]")
+    parts = []
+    d = factors[factors["kind"] == "dividend"]
+    if len(d):
+        ex = pd.to_datetime(d["ex_date"])
+        i = np.searchsorted(days, ex.to_numpy(dtype="datetime64[ns]"), side="left") - 1  # last session before
+        prev = np.where(i >= 0, p["close"].to_numpy(dtype=float)[np.maximum(i, 0)], np.nan)
+        parts.append(pd.DataFrame({"date": ex.dt.date.astype(str).to_numpy(),
+                                   "dividend": (1 - d["factor"].to_numpy(dtype=float)) * prev, "split": 0.0}))
+    sp = factors[factors["kind"].isin(["split", "bonus"]) & (factors["factor"] > 0)]
+    if len(sp):
+        parts.append(pd.DataFrame({"date": pd.to_datetime(sp["ex_date"]).dt.date.astype(str).to_numpy(), "dividend": 0.0,
+                                   "split": 1 / sp["factor"].to_numpy(dtype=float)}))
+    if not parts:
+        return pd.DataFrame(cols)
+    out = pd.concat(parts, ignore_index=True)
+    out = out[(out["dividend"] > 0) | (out["split"] > 0)]
+    return out.sort_values("date").reset_index(drop=True)
 
 
 def run(root: Path, snapshot: Path | None = None, log=print) -> dict:
@@ -109,7 +140,11 @@ def run(root: Path, snapshot: Path | None = None, log=print) -> dict:
     by_sid = dict(tuple(px.groupby("security_id")))
     fac_by_sid = dict(tuple(fac.groupby("security_id")))
     empty_f = fac.iloc[0:0]
-    written = 0
+    written = with_div = 0
+    act_dir = action_path(root, "IND", "x").parent
+    act_dir.mkdir(parents=True, exist_ok=True)
+    for old in act_dir.glob("*.parquet"):  # rebuilt in full from this snapshot
+        old.unlink()
     for ours, sids in groups.items():
         parts = [by_sid[s] for s in sids if s in by_sid]
         p = pd.concat(parts).sort_values("date").drop_duplicates("date", keep="last")
@@ -120,6 +155,11 @@ def run(root: Path, snapshot: Path | None = None, log=print) -> dict:
                             "volume": p["ttl_trd_qnty"].astype(float), "available_from": p["date"].dt.date.astype(str)})
         out[PRICE_COLS].to_parquet(price_path(root, "IND", ours), index=False)
         written += 1
+        ca = corporate_actions(p, f)
+        if len(ca):
+            ca.insert(0, "symbol", ours)
+            ca.to_parquet(action_path(root, "IND", ours), index=False)
+            with_div += int((ca["dividend"] > 0).any())
     # today's market cap from the latest share count and close (for size buckets only, never for history)
     sh = pd.read_parquet(S / "shares_outstanding.parquet").sort_values("as_of").groupby("company_id")["shares"].last()
     comp = pd.DataFrame(meta.values())
@@ -156,7 +196,7 @@ def run(root: Path, snapshot: Path | None = None, log=print) -> dict:
             rows.append(float(((r1 - r2).abs() < 0.005).mean()))
     match = float(np.mean(rows)) if rows else float("nan")
     log(f"India: {written:,} price files ({int((comp['status'] == 'Listed').sum()):,} listed, "
-        f"{int((comp['status'] == 'Delisted').sum()):,} delisted); fundamentals {len(ff):,} facts; "
+        f"{int((comp['status'] == 'Delisted').sum()):,} delisted, {with_div:,} with dividends); fundamentals {len(ff):,} facts; "
         f"daily returns within 0.5% of the lake's Yahoo adjusted closes on {match:.1%} of days ({len(rows)} stocks)")
     from country_data.equity import india_history  # the 1994-2010 NSE history goes back under the rewritten lake files
     if (root / "curated" / "equity" / "exchange" / "IND" / india_history.HISTORY).exists():

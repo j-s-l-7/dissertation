@@ -432,3 +432,23 @@ effect = "Indian company prices are six weeks behind; IND.EQ.EARN_YIELD's last m
 status = "open"
 fix = "Have the Scraper project write a new lake snapshot (its own job); the next Sunday block then picks it up."
 
+[[issue]]
+id = "ind-pre2010-splits"
+market = "IND"
+period = "1994-2009"
+found = "2026-12-16"
+mechanism = "Before 2010 Indian prices come from NSE's daily files, adjusted with NSE's previous-close reference. NSE often left the previous close unadjusted on a split or bonus ex-date (Reliance's 1:1 bonuses of 1997 and 2009), so those days showed as falls of about 50%. The Scraper lake records 294 such pre-2010 splits and bonuses but does not apply them (flag outside_trading)."
+effect = "Before the fix: false worst falls near -80% and understated full-history returns (Reliance -79%, now -68%). The splice now applies the 245 lake events that a matching price move confirms within days of the ex-date. Still left: 400 one-day falls of more than 40% before 2010 in 220 listed companies, some real (2001) and some unrecorded splits or bonuses (ITC's 10:1 split and 1:2 bonus of 21 Sep 2005, HCL Tech's split of 29 Nov 2000). For those companies the worst fall and the full-history return are wrong; returns over 1, 3, 5 and 10 years use data from 2016 on and are not affected."
+status = "open"
+fix = "Done: india_history.confirm_events applies the lake's pre-2010 splits and bonuses where the price confirms them (31 do not match, 18 have no prices). Next: NSE's own corporate-action archive for 1994-2009, matched the same way."
+
+[[issue]]
+id = "ind-dividends-missing"
+market = "IND"
+period = "2010 to date"
+found = "2026-12-16"
+mechanism = "The India loader wrote prices adjusted with the lake's dividend factors but no dividend records, so the trailing dividend yield read zero for every Indian company (TCS, Infosys, Reliance)."
+effect = "Every Indian company showed a 0.0% dividend yield, and the dividend screens left India out."
+status = "fixed"
+fix = "india_lake.corporate_actions rebuilds dividends per share from the factors (dividend = (1 - factor) x the last close before the ex-date) and splits (1 / factor) into equity/actions/IND. 1,769 companies now carry dividends; TCS 4.5%, ITC 5.2%, Reliance 0.5%."
+

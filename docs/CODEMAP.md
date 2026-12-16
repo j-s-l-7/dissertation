@@ -476,7 +476,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
-<details><summary><code>country_data/equity/india_history.py</code>: 8 functions and classes</summary>
+<details><summary><code>country_data/equity/india_history.py</code>: 10 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -487,11 +487,13 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | `download` |  |
 | `status` |  |
 | `build` | All daily files -> one table of split/bonus-adjusted prices per symbol (latest NSE symbol as of mid-2010). |
+| `lake_events` | Splits and bonuses before 2010 that the lake records but does not apply: symbol (the security's latest NSE symbol, as the history uses), ex_date, factor (new ... |
+| `confirm_events` | One symbol's history (date, close, factor) with each recorded split or bonus set as the factor of the day the close moved by it (closest match within ... |
 | `splice` | Put the 1994-2010 history under each company's lake prices (anchored on the first common day, checked on the overlap), and add companies that left NSE before ... |
 
 </details>
 
-<details><summary><code>country_data/equity/india_lake.py</code>: 5 functions and classes</summary>
+<details><summary><code>country_data/equity/india_lake.py</code>: 6 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -499,6 +501,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | `companies_path` |  |
 | `load` |  |
 | `adjust` | Backward adjustment: each close times the product of the factors whose ex-date is after it. |
+| `corporate_actions` | The lake's applied factors as per-share actions, in the layout of the Yahoo files (date, dividend, split). |
 | `run` |  |
 
 </details>

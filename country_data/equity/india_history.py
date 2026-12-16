@@ -11,6 +11,9 @@ HTTP 401/403/429 or a bot-check page stops the run: it is never worked around.
 
 Adjustment: on an ex-date NSE sets the previous close to the adjusted base price, so factor = PREVCLOSE / prior
 CLOSE (1 on ordinary days) captures splits, bonuses and rights; ordinary dividends are not adjusted before 2010.
+NSE did not always do so (Reliance's 1:1 bonuses of 1997 and 2009 kept the unadjusted previous close), so the splice
+also applies the splits and bonuses the Scraper lake records before 2010 but leaves unapplied (flag
+outside_trading), each only where the price moved by that factor within days of the recorded ex-date.
 Checked on Dec 2009 - Feb 2010 against the lake: daily returns match on 99.8% of overlap days once 8 Feb 2010 is
 left out (the lake lacks the Saturday 6 Feb 2010 session; known issue ind-weekend-sessions).
 """
@@ -112,6 +115,7 @@ SERIES = ("EQ", "BE", "BZ")  # rolling settlement, trade-for-trade, and Z-group 
 ADJ_TOL = 0.002              # |PREVCLOSE / prior CLOSE - 1| below this is rounding, not a corporate action
 HISTORY = "nse_1994_2010.parquet"
 ADJUSTMENT = ("NSE previous-close reference before 2010 (splits, bonuses, rights; ordinary dividends not adjusted), "
+              "plus the lake's pre-2010 splits and bonuses where the price confirms them, "
               "scaled to the lake's adjusted close on the first common day; lake corporate-action factors from 2010")
 
 
@@ -187,6 +191,44 @@ def build(root: Path, log=print) -> dict:
             "corporate_action_days": n_ca}
 
 
+# ---------------------------------------------------------------- lake splits and bonuses before 2010
+
+LAKE_START = pd.Timestamp("2010-01-04")  # the lake's first NSE session; its factors before it are not applied
+CONFIRM_DAYS = (-5, 21)  # calendar days around the recorded ex-date in which the price must move by the factor
+CONFIRM_TOL = 0.15       # |price ratio / factor - 1| that counts as that move
+
+
+def lake_events(snapshot: Path) -> pd.DataFrame:
+    """Splits and bonuses before 2010 that the lake records but does not apply: symbol (the security's latest NSE
+    symbol, as the history uses), ex_date, factor (new shares' price / old, e.g. 0.5 for a 1:1 bonus)."""
+    f = pd.read_parquet(snapshot / "derived" / "factors.parquet")
+    f["ex_date"] = pd.to_datetime(f["ex_date"])
+    f = f[~f["apply"].astype(bool) & (f["flag"] == "outside_trading") & f["kind"].isin(["split", "bonus"])
+          & (f["ex_date"] < LAKE_START)]
+    px = pd.read_parquet(snapshot / "derived" / "prices.parquet", columns=["symbol", "security_id", "date"])
+    last = px.sort_values("date").groupby("security_id")["symbol"].last()
+    return pd.DataFrame({"symbol": f["security_id"].map(last), "ex_date": f["ex_date"],
+                         "factor": f["factor"].astype(float)}).dropna().reset_index(drop=True)
+
+
+def confirm_events(h: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """One symbol's history (date, close, factor) with each recorded split or bonus set as the factor of the day
+    the close moved by it (closest match within CONFIRM_DAYS of the ex-date). An event already caught from NSE's
+    previous close, or with no matching move, changes nothing. Returns the history and the number applied."""
+    h = h.sort_values("date").reset_index(drop=True)
+    ratio = h["close"] / h["close"].shift()
+    applied = 0
+    for ex, fac in zip(events["ex_date"], events["factor"]):
+        w = h["date"].between(ex + pd.Timedelta(days=CONFIRM_DAYS[0]), ex + pd.Timedelta(days=CONFIRM_DAYS[1]))
+        if not w.any() or ((h.loc[w, "factor"] != 1) & ((h.loc[w, "factor"] / fac - 1).abs() < CONFIRM_TOL)).any():
+            continue
+        err = (ratio[w] / fac - 1).abs().dropna()
+        if len(err) and err.min() < CONFIRM_TOL:
+            h.loc[err.idxmin(), "factor"] = fac
+            applied += 1
+    return h, applied
+
+
 def splice(root: Path, log=print) -> dict:
     """Put the 1994-2010 history under each company's lake prices (anchored on the first common day, checked on
     the overlap), and add companies that left NSE before 2010 as delisted (IND:<symbol>). Idempotent; runs after
@@ -199,10 +241,21 @@ def splice(root: Path, log=print) -> dict:
     comp_path = root / "curated" / "equity" / "india_companies.parquet"
     comp = pd.read_parquet(comp_path)
     start = pd.Timestamp("2010-01-01")
-    stats = {"extended": 0, "new_delisted": 0, "anchor_mismatch": 0, "overlap_days": 0, "overlap_match": 0}
+    stats = {"extended": 0, "new_delisted": 0, "anchor_mismatch": 0, "overlap_days": 0, "overlap_match": 0,
+             "lake_events": 0, "lake_events_applied": 0}
+    try:
+        from country_data.equity.india_lake import latest_snapshot
+        events = lake_events(latest_snapshot())
+    except (FileNotFoundError, OSError):
+        events = pd.DataFrame(columns=["symbol", "ex_date", "factor"])
+    stats["lake_events"] = len(events)
+    ev_by = dict(tuple(events.groupby("symbol")))
     added = []
     for sym, h in hist.groupby("symbol", sort=False):
         h = h.sort_values("date").reset_index(drop=True)
+        if sym in ev_by:
+            h, k = confirm_events(h, ev_by[sym])
+            stats["lake_events_applied"] += k
         cands = [f"{sym}.NS", f"IND:{sym}"]
         lake, path = None, None
         for c in cands:
