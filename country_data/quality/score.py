@@ -8,7 +8,9 @@ each a pass rate between 0 and 1:
   timeliness       macro series whose last value is within the staleness limit for their frequency
                    (STALE_DAYS, the limit the fetch and the coverage score use)
   continuity       macro series without a gap longer than GAP_DAYS for their frequency (the viewer's rule)
-  validity         price-like macro series (PRICE_KINDS) with no zero or negative value
+  validity         macro series whose catalogue row passes the table schema (quality/schemas.py: code format,
+                   frequency, dates in order, counts) and, for price-like series (PRICE_KINDS), no zero or
+                   negative value
   accuracy         cross-source agreement from `verify`: OECD vs IMF share indices, BIS vs Yahoo FX, IMF vs BIS
                    rates, Taiwan and US prices against the exchanges' own files, cross-listing pairs
   price integrity  company price histories passing `verify` (duplicates, OHLC, unit switches, unrecorded splits,
@@ -50,15 +52,17 @@ PASS = {
 EXTERNAL_MATCH = 0.98                                  # exchange files vs stored prices, same-day return match
 
 
-def macro_checks(series: pd.DataFrame, today: date) -> pd.DataFrame:
-    """One row per macro series: pass (True/False) on timeliness, continuity and validity (validity is NA for
-    series that are not price-like, where zero and negative values are legitimate)."""
+def macro_checks(series: pd.DataFrame, today: date, schema_bad: set[str] | None = None) -> pd.DataFrame:
+    """One row per macro series: pass (True/False) on timeliness, continuity and validity. Validity is the schema
+    check (codes in schema_bad fail) and, for price-like series only, no zero or negative value (elsewhere zero and
+    negative values are legitimate)."""
     s = series.copy()
     last = pd.to_datetime(s["last_date"])
     age = (pd.Timestamp(today) - last).dt.days
     s["timeliness"] = age <= s["freq"].map(STALE_DAYS).fillna(800)
     s["continuity"] = s["max_gap_days"].fillna(0) <= s["freq"].map(GAP_DAYS).fillna(800)
-    s["validity"] = (s["non_positive"].fillna(0) == 0).where(s["kind"].isin(PRICE_KINDS))
+    positive = (s["non_positive"].fillna(0) == 0) | ~s["kind"].isin(PRICE_KINDS)
+    s["validity"] = positive & ~s["code"].isin(schema_bad or set())
     return s[["code", "country_iso3", "freq", "timeliness", "continuity", "validity"]]
 
 
@@ -128,7 +132,11 @@ def combine(dims: dict[str, float | None], weights: dict[str, float] = WEIGHTS) 
 def run(root: Path, repo: Path, core_codes: set[str], economies: list[str], today: date | None = None) -> dict:
     today = today or date.today()
     curated = Path(root) / "curated"
-    m = macro_checks(pd.read_parquet(curated / "series.parquet"), today)
+    from country_data.quality.schemas import SERIES, failures
+    table = pd.read_parquet(curated / "series.parquet")
+    bad_rows = failures(SERIES, table)["index"].dropna()
+    schema_bad = set(table.loc[table.index.intersection(bad_rows.astype(int)), "code"]) if len(bad_rows) else set()
+    m = macro_checks(table, today, schema_bad)
     core = m[m["code"].isin(core_codes)]
     verify = curated / "verify"
     acc = accuracy(verify)
@@ -143,7 +151,7 @@ def run(root: Path, repo: Path, core_codes: set[str], economies: list[str], toda
             "known_issues": ki}
     core_dims = {**dims, "timeliness": _rate(core["timeliness"]), "continuity": _rate(core["continuity"]),
                  "validity": _rate(core["validity"])}
-    core_fail = core[~(core["timeliness"] & core["continuity"] & core["validity"].fillna(True).astype(bool))]
+    core_fail = core[~(core["timeliness"] & core["continuity"] & core["validity"])]
     as_of = pd.read_parquet(verify / "summary.parquet")["as_of"].max() if (verify / "summary.parquet").exists() else None
     stale_series = m[~m["timeliness"]]
     return {
@@ -153,7 +161,7 @@ def run(root: Path, repo: Path, core_codes: set[str], economies: list[str], toda
         "core_failing_codes": sorted(core_fail["code"])[:40],
         "dimensions": dims, "dimensions_core": core_dims, "weights": WEIGHTS,
         "accuracy_checks": acc, "price_integrity_by_market": per_market, "point_in_time": pit,
-        "known_issues": ki_counts, "macro_series": int(len(m)),
+        "known_issues": ki_counts, "macro_series": int(len(m)), "schema_failures": sorted(schema_bad)[:40],
         "stale_by_freq": stale_series["freq"].value_counts().to_dict(),
         "verify_as_of": str(as_of) if as_of is not None else None,
         "note": "Thresholds and weights are this project's proposals, not a published standard.",

@@ -18,6 +18,8 @@ dependencies = [
   "fastapi>=0.165",       # the local web API (country_data/app/api.py)
   "pydantic>=2.14",
   "uvicorn>=0.55",
+  "pandera>=0.36",        # table schemas for the stored data (country_data/quality/schemas.py)
+  "duckdb>=2.0",          # SQL over the parquet files (scaling plan, phase 3)
 ]
 
 [project.optional-dependencies]
@@ -28,7 +30,8 @@ research = [              # country_data/research and country_data/models
   "lightgbm>=4.7",
   "scipy>=1.18",
 ]
-chat = ["anthropic>=2.16"]  # "Ask the data" (country_data/app/chat.py); needs a key in config/local.toml
+chat = ["anthropic>=2.16"]  # "Ask a question" (country_data/app/chat.py); needs a key in config/local.toml
+test = ["hypothesis>=6.170"]  # property-based tests (tests/test_properties.py)
 china = ["baostock>=0.9"]   # China A-shares (blocked by the source since 10 Dec 2026; not called)
 # The deep-learning tier (scripts/models/dl) runs in a separate environment, ../dl-env (Python 3.12):
 # torch, transformers, sentence-transformers, gymnasium, stable-baselines3, deepxde.

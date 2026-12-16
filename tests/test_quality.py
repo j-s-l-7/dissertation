@@ -103,7 +103,7 @@ class QualityScoreTest(unittest.TestCase):
         m = macro_checks(s, date(2026, 12, 16)).set_index("code")
         self.assertEqual(m["timeliness"].tolist(), [True, False, True, True])   # B is 199 days old, monthly limit 95
         self.assertEqual(m["continuity"].tolist(), [True, True, True, False])   # D: a 400-day gap in a quarterly series
-        self.assertTrue(pd.isna(m.loc["A.M", "validity"]))                       # negative rates are legitimate
+        self.assertTrue(m.loc["A.M", "validity"])                                # negative rates are legitimate
         self.assertFalse(m.loc["C.D", "validity"])                               # a price index at or below zero is not
         # a dimension that could not be measured drops out of the denominator
         self.assertAlmostEqual(combine({"a": 1.0, "b": 0.5, "c": None}, {"a": 3, "b": 1, "c": 6}), 0.875)
@@ -130,3 +130,17 @@ class RunGateTest(unittest.TestCase):
         ok = gate(runs[runs["selection"] == "credit"], t("2026-12-16 00:30"))
         self.assertEqual((ok["status"], ok["cause"]), ("ok", None))
         self.assertEqual(gate(runs, t("2026-12-17 00:00"))["status"], "no runs")
+
+
+class SchemaTest(unittest.TestCase):
+    def test_series_schema_catches_bad_rows(self):
+        from country_data.quality.schemas import SERIES, failures
+        ok = pd.DataFrame({"code": ["IND.IMF.CPI_YOY"], "country_iso3": ["IND"], "freq": ["M"], "n_obs": [825],
+                           "non_positive": [0], "max_gap_days": [31.0], "first_date": ["1958-01-31"],
+                           "last_date": ["2026-09-30"], "unit": ["pct"], "source": ["imfsdmx"]})
+        self.assertTrue(failures(SERIES, ok).empty)
+        bad = pd.concat([ok, ok.assign(code="usa cpi", country_iso3="USA", freq="X", first_date="2027-01-01")],
+                        ignore_index=True)
+        f = failures(SERIES, bad)
+        self.assertEqual(set(f.loc[f["schema_context"] == "Column", "column"]), {"code", "freq"})
+        self.assertIn("last_date >= first_date", set(f["check"]))

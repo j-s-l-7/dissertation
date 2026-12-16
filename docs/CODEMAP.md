@@ -872,6 +872,7 @@ Checks on the data, and how complete it is.
 |---|---|
 | [`country_data/quality/completion.py`](../country_data/quality/completion.py) | How complete each country's data is, what is still to come, and how long that will take. |
 | [`country_data/quality/run_gate.py`](../country_data/quality/run_gate.py) | Run gate: did the last refresh actually store data? Read after every daily refresh (scripts/ops/run_gate.py). |
+| [`country_data/quality/schemas.py`](../country_data/quality/schemas.py) | Table schemas (pandera) for stored tables, so a malformed row is caught by rule instead of by eye. |
 | [`country_data/quality/score.py`](../country_data/quality/score.py) | Quality %: one number for how trustworthy the stored data is, built only from checks the project already runs. |
 | [`country_data/quality/verify.py`](../country_data/quality/verify.py) | Data verification: checks that run as local parallel processes and never call Yahoo (more Yahoo traffic would only make its throttling worse). One paced external check reads another host (TWSE). |
 
@@ -897,11 +898,19 @@ Checks on the data, and how complete it is.
 
 </details>
 
+<details><summary><code>country_data/quality/schemas.py</code>: 1 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `failures` | Every failing check as a row (column, check, index, value); empty when the table conforms. |
+
+</details>
+
 <details><summary><code>country_data/quality/score.py</code>: 7 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
-| `macro_checks` | One row per macro series: pass (True/False) on timeliness, continuity and validity (validity is NA for series that are not price-like, where zero and negative ... |
+| `macro_checks` | One row per macro series: pass (True/False) on timeliness, continuity and validity. |
 | `accuracy` | Pass rate per cross-source family (each family counts once in the dimension). |
 | `price_integrity` | Share of company price histories passing `verify`, overall and per market. |
 | `is_coverage_issue` | A blocked or absent source: counted by the coverage score, not as wrong data. |
@@ -1177,6 +1186,7 @@ Run all: `../venv/bin/python -m unittest discover -s tests -t .` (about 15 secon
 | [`tests/test_equity.py`](../tests/test_equity.py) | Company prices and tables (country_data/equity): Yahoo universe and prices, throttling, classification, summaries, delisted companies, exchange files, characteristics. |
 | [`tests/test_filings.py`](../tests/test_filings.py) | Company reports (country_data/filings): SEC submissions and XBRL facts. |
 | [`tests/test_models.py`](../tests/test_models.py) | The model panel (country_data/models): rank normalisation and publication lags. |
+| [`tests/test_properties.py`](../tests/test_properties.py) | Property-based tests (hypothesis): rules that must hold for any input, on the code behind past data incidents. |
 | [`tests/test_quality.py`](../tests/test_quality.py) | Checks and completeness (country_data/quality): verification rules and the completion queue. |
 | [`tests/test_research.py`](../tests/test_research.py) | Research outputs (country_data/research): the country scorecard and country-pair codes. |
 | [`tests/test_rules.py`](../tests/test_rules.py) | Rules from the data-extension plan that span folders: ROE flagged never capped (research), ESEF period ends (filings), 8-K item 12 (filings), FINRA symbols (equity). |
