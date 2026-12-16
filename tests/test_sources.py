@@ -51,3 +51,18 @@ class WorldBankFallbackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RbiBlsTest(unittest.TestCase):
+    def test_all_sectors_value_for_the_assessed_quarter(self):
+        from country_data.sources.macro import _rbi_quarter_end, rbi_bls_value
+        page = ("<p>Table 1: Sector-wise Loan Demand - Net Response</p><table><tr><td>Sector</td><td>Q1:2026-27*</td>"
+                "<td>Q2:2026-27</td><td>Q2:2026-27*</td><td>Q3:2026-27</td></tr><tr><td>All Sectors</td><td>32.1</td>"
+                "<td>46.7</td><td>37.5</td><td>43.3</td></tr></table><p>Table 2: Loan Terms - Net Response</p>"
+                "<table><tr><td>Q1:2026-27*</td><td>Q2:2026-27</td></tr><tr><td>All Sectors</td><td>-3.4</td>"
+                "<td>16.7</td></tr></table>")
+        self.assertEqual(rbi_bls_value(page, 1, "Q2:2026-27"), 46.7)   # this round's assessment, not the previous one
+        self.assertEqual(rbi_bls_value(page, 2, "Q2:2026-27"), 16.7)
+        self.assertIsNone(rbi_bls_value(page, 3, "Q2:2026-27"))
+        self.assertEqual(str(_rbi_quarter_end("Q2:2026-27").date()), "2026-09-30")
+        self.assertEqual(str(_rbi_quarter_end("Q4:2025-26").date()), "2026-03-31")   # January-March of the next year

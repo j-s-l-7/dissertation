@@ -13,6 +13,7 @@ source_code formats:
                                       BoE Credit Conditions Survey net balance (sheet|question|horizon), quarterly from 2007Q2
   eqval      "IND:earn_yield"         bottom-up aggregate earnings yield and P/E from stored filings and prices, monthly
   bbklinker  "real:10", "bei:10"     German inflation-linked Bunds (Bundesbank yields by ISIN): 10-year real yield and breakeven
+  rbibls     "demand", "terms"       RBI Bank Lending Survey, All Sectors net response (no catalogue row: issue src-rbi-bls-403)
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -61,6 +62,7 @@ LICENCES = {
     "boeiadb": "Bank of England statistics (Open Government Licence style terms; attribution)",
     "boecurve": "Bank of England yield curves (Open Government Licence style terms; attribution)",
     "boeccs": "Bank of England Credit Conditions Survey (Open Government Licence style terms; attribution)",
+    "rbibls": "Reserve Bank of India, Bank Lending Survey (rbi.org.in: reproduce accurately, acknowledge the RBI)",
     "boj": "Bank of Japan statistics (free use with source attribution)",
     "bbklinker": "Deutsche Bundesbank statistics (free use with source attribution)",
     "chicagofed": "Federal Reserve Bank of Chicago NFCI (free use with attribution)",
@@ -320,6 +322,98 @@ def fetch_boeccs(source_code: str, kind: str = "") -> pd.Series:
     if s.empty:
         raise NoData(f"BoE CCS {sheet}: no values for: {question[:60]}")
     return s.sort_index()
+
+
+# ---- RBI Bank Lending Survey (one HTML release page per quarterly round) ----
+
+RBI_BLS_LIST = "https://www.rbi.org.in/Scripts/QuarterlyPublications.aspx?head=Bank%20Lending%20Survey"
+RBI_BLS_PAGE = "https://www.rbi.org.in/Scripts/PublicationsView.aspx?id={id}"
+RBI_BLS_TABLE = {"demand": 1, "terms": 2}  # Table 1 loan demand, Table 2 loan terms and conditions (net responses)
+
+
+def _rbi_bls_releases() -> dict[str, str]:
+    """Release id -> title ("Bank Lending Survey for Q2:2026-27") for every round in the publication archive. The
+    archive lists one calendar quarter at a time through the page's own year/quarter form, so this posts that form
+    once per quarter (a pause between requests); the list is kept a week in data/raw/macro/rbi_bls/releases.json."""
+    path = RAW / "rbi_bls" / "releases.json"
+    if path.exists() and time.time() - path.stat().st_mtime < 7 * 86400:
+        return json.loads(path.read_text())
+    ses = requests.Session()
+    ses.headers.update(HEADERS)
+    page = ses.get(RBI_BLS_LIST, timeout=60)
+    page.raise_for_status()
+    link = re.compile(r"PublicationsView\.aspx\?id=(\d+)>\s*(Bank Lending Survey[^<]*?)\s*<", re.I)
+    found = dict(link.findall(page.text))
+    form = dict(re.findall(r'<input type="hidden" name="([^"]+)" id="[^"]*" value="([^"]*)"', page.text))
+    for year in sorted({int(y) for y in re.findall(r'id="btn(\d{4})"', page.text)}):
+        for q in range(1, 5):
+            time.sleep(1.0)
+            r = ses.post(RBI_BLS_LIST, timeout=60,
+                         data={**form, "hdnYear": str(year), "hdnperiod": str(q), "UsrFontCntr$btn": ""})
+            r.raise_for_status()
+            found.update(link.findall(r.text))
+    if not found:
+        raise NoData("RBI Bank Lending Survey: no releases listed")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(found, indent=1, sort_keys=True))
+    return found
+
+
+def _rbi_quarter_end(label: str) -> pd.Timestamp:
+    """RBI fiscal quarter 'Q2:2026-27' (April-March year) -> the calendar quarter's last day (2026-09-30)."""
+    q, fy = re.fullmatch(r"Q([1-4]):(\d{4})-\d{2}", label).groups()
+    return pd.Period(f"{int(fy) + (1 if q == '4' else 0)}Q{(int(q) % 4) + 1}", freq="Q").end_time.normalize()
+
+
+def rbi_bls_value(page: str, table: int, quarter: str) -> float | None:
+    """The All Sectors net response for the assessed quarter in Table <table> of one release page, or None. The
+    table's first quarter labels name its columns (previous round's assessment, this round's assessment, ...)."""
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", re.sub(r"(?s)<script.*?</script>|<style.*?</style>", "", page)))
+    start = text.find(f"Table {table}:")
+    if start < 0:
+        return None
+    end = text.find(f"Table {table + 1}:", start)
+    seg = text[start:end if end > 0 else start + 4000]
+    labels = re.findall(r"Q[1-4]:\d{4}-\d{2}\*?", seg)
+    row = re.search(r"All Sectors[\s|]*((?:-?\d+(?:\.\d+)?[\s|]*){2,})", seg, re.I)
+    if not row or quarter not in labels:
+        return None
+    values = re.findall(r"-?\d+(?:\.\d+)?", row.group(1))
+    i = labels.index(quarter)
+    return float(values[i]) if i < len(values) else None
+
+
+def fetch_rbibls(source_code: str, kind: str = "") -> pd.Series:
+    """'demand' or 'terms' -> the All Sectors net response (per cent; positive = more demand, or easier terms) for
+    each assessed quarter, dated at the end of the quarter after it: a round assesses its quarter and is published
+    early in the next (Q2:2026-27, July-September, on 7 Oct 2026), so an as-of join never reads it before release
+    (known issue period-end-labels). Release pages are fetched once and kept (data/raw/macro/rbi_bls/<id>.html)."""
+    table = RBI_BLS_TABLE[source_code]
+    out = {}
+    try:
+        releases = _rbi_bls_releases()
+    except requests.RequestException:  # the archive refuses (known issue src-rbi-bls-403): use the pages stored by hand
+        releases = {}
+        for p in (RAW / "rbi_bls").glob("*.html"):
+            m = re.search(r"Bank Lending Survey for Q[1-4]:\d{4}-\d{2}", p.read_text(errors="ignore"))
+            if m:
+                releases[p.stem] = m.group(0)
+    for rid, title in releases.items():
+        m = re.search(r"Q[1-4]:\d{4}-\d{2}", title)
+        if not m:
+            continue
+        path = RAW / "rbi_bls" / f"{rid}.html"
+        if not path.exists():
+            time.sleep(1.0)
+            r = requests.get(RBI_BLS_PAGE.format(id=rid), headers=HEADERS, timeout=60)
+            r.raise_for_status()
+            path.write_bytes(r.content)
+        v = rbi_bls_value(path.read_text(errors="ignore"), table, m.group(0))
+        if v is not None:
+            out[_rbi_quarter_end(m.group(0)) + pd.offsets.QuarterEnd(1)] = v
+    if not out:
+        raise NoData(f"RBI Bank Lending Survey: no '{source_code}' values parsed")
+    return pd.Series(out).sort_index()
 
 
 # ---- Bottom-up valuations (table written by `bulk valuation`) ----

@@ -400,7 +400,7 @@ found = "2026-12-16"
 mechanism = "The National Bureau of Statistics data portal (data.stats.gov.cn, easyquery API) answers scripts with 403 from its web firewall (reason UrlACL). The OECD retail pull has no China."
 effect = "China's retail sales are missing, so the Track C cell 'Leading, confidence and retail indicators' stays partial for CHN (CLI and confidence are stored)."
 status = "open"
-fix = "Not worked around (rule: a 403 means stop). Options for the user: NBS monthly press releases on www.stats.gov.cn (HTML, one a month), or a vendor with approval."
+fix = "Not worked around (rule: a 403 means stop). Options for the user: NBS monthly press releases on www.stats.gov.cn (HTML, one a month), or a vendor with approval. Re-probed 16 Dec 2026: the English press-release pages (www.stats.gov.cn/english/PressRelease/) did not answer at all (connection timed out), so that route is not open from this machine either."
 
 [[issue]]
 id = "src-jpx-terms"
@@ -431,6 +431,16 @@ mechanism = "The newest Scraper lake snapshot under ~/Ideation-data/snapshots is
 effect = "Indian company prices are six weeks behind; IND.EQ.EARN_YIELD's last month is 2026-10. The scorecard still counts it as current (monthly allowance 95 days) until about February 2027."
 status = "open"
 fix = "Have the Scraper project write a new lake snapshot (its own job); the next Sunday block then picks it up."
+
+[[issue]]
+id = "src-rbi-bls-403"
+market = "IND"
+period = "from 2026-12-16"
+found = "2026-12-16"
+mechanism = "RBI publishes the Bank Lending Survey quarterly as plain HTML tables (Table 1 loan demand, Table 2 loan terms and conditions, net responses; archive from 2021), and its website policy allows accurate reproduction with acknowledgement. The archive page answered HTTP 403 to the project's client (User-Agent country-data-research-pipeline) on 16 Dec, after single probes with another client string had returned 200. The project does not change its client to get past a refusal."
+effect = "India's lending-survey cell stays missing (1 point of the coverage score). macro.fetch_rbibls and rbi_bls_value are written and tested on a stored page but have no catalogue row."
+status = "open"
+fix = "Ask RBI whether automated access by an identified research client is acceptable, or download the release pages by hand into data/raw/macro/rbi_bls/<id>.html (the parser reads that folder first); then add IND.RBI.BLS_CREDIT (terms) and IND.RBI.BLS_DEMAND rows."
 
 [[issue]]
 id = "ind-pre2010-splits"
