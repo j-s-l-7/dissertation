@@ -869,6 +869,7 @@ Checks on the data, and how complete it is.
 | File | What it does |
 |---|---|
 | [`country_data/quality/completion.py`](../country_data/quality/completion.py) | How complete each country's data is, what is still to come, and how long that will take. |
+| [`country_data/quality/score.py`](../country_data/quality/score.py) | Quality %: one number for how trustworthy the stored data is, built only from checks the project already runs. |
 | [`country_data/quality/verify.py`](../country_data/quality/verify.py) | Data verification: checks that run as local parallel processes and never call Yahoo (more Yahoo traffic would only make its throttling worse). One paced external check reads another host (TWSE). |
 
 <details><summary><code>country_data/quality/completion.py</code>: 5 functions and classes</summary>
@@ -880,6 +881,20 @@ Checks on the data, and how complete it is.
 | `company_status` |  |
 | `filing_status` |  |
 | `compute` |  |
+
+</details>
+
+<details><summary><code>country_data/quality/score.py</code>: 7 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `macro_checks` | One row per macro series: pass (True/False) on timeliness, continuity and validity (validity is NA for series that are not price-like, where zero and negative ... |
+| `accuracy` | Pass rate per cross-source family (each family counts once in the dimension). |
+| `price_integrity` | Share of company price histories passing `verify`, overall and per market. |
+| `is_coverage_issue` | A blocked or absent source: counted by the coverage score, not as wrong data. |
+| `known_issues` |  |
+| `combine` | Weighted mean over the dimensions that could be measured (a missing one drops out of the denominator). |
+| `run` |  |
 
 </details>
 
@@ -1031,6 +1046,7 @@ See also [`scripts/README.md`](../scripts/README.md) (the same list, shown on Gi
 |---|---|
 | [`scripts/reports/codemap.py`](../scripts/reports/codemap.py) | Write the repository's maps from the code itself, so they cannot drift from it. |
 | [`scripts/reports/inventory.py`](../scripts/reports/inventory.py) | What is in the database, counted from the files themselves: one command, one answer. |
+| [`scripts/reports/quality_score.py`](../scripts/reports/quality_score.py) | Quality % of the stored data (country_data/quality/score.py): seven dimensions from the checks the project already runs, overall and for the core tier (the series the macro-investing coverage score names). |
 | [`scripts/reports/track_c_score.py`](../scripts/reports/track_c_score.py) | Track C (macro-investing database) scorecard: every CORE item of docs/DATASET_PLAN.md section 3, plus the classes the plan lists as already stored, for the seven economies of the section 6 checklist (USA, euro area, ... |
 
 ### `scripts/maintenance/`: Repairs run by hand when something needs redoing

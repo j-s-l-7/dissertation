@@ -4,7 +4,7 @@
 
 PY := ../venv/bin/python
 
-.PHONY: help test maps maps-check inventory score status verify refresh serve viewer start stop log
+.PHONY: help test maps maps-check inventory score quality status verify refresh serve viewer start stop log
 
 help:            ## list these commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ inventory:       ## count what is in the database
 
 score:           ## the macro-investing scorecard
 	$(PY) scripts/reports/track_c_score.py
+
+quality:         ## the quality % of the stored data (data/curated/quality_score.json)
+	$(PY) scripts/reports/quality_score.py
 
 status:          ## what is stored, by layer
 	$(PY) -m country_data status

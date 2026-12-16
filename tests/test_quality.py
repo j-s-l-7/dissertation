@@ -90,3 +90,22 @@ class CompletionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QualityScoreTest(unittest.TestCase):
+    def test_macro_checks_and_weighted_combination(self):
+        from country_data.quality.score import combine, is_coverage_issue, macro_checks
+        s = pd.DataFrame({
+            "code": ["A.M", "B.M", "C.D", "D.Q"], "country_iso3": "USA", "freq": ["M", "M", "D", "Q"],
+            "kind": ["rate_pct", "price_index", "price_index", "macro_indicator"],
+            "last_date": ["2026-11-30", "2026-05-31", "2026-12-15", "2026-09-30"],
+            "max_gap_days": [31, 31, 4, 400], "non_positive": [3, 0, 2, 0]})
+        m = macro_checks(s, date(2026, 12, 16)).set_index("code")
+        self.assertEqual(m["timeliness"].tolist(), [True, False, True, True])   # B is 199 days old, monthly limit 95
+        self.assertEqual(m["continuity"].tolist(), [True, True, True, False])   # D: a 400-day gap in a quarterly series
+        self.assertTrue(pd.isna(m.loc["A.M", "validity"]))                       # negative rates are legitimate
+        self.assertFalse(m.loc["C.D", "validity"])                               # a price index at or below zero is not
+        # a dimension that could not be measured drops out of the denominator
+        self.assertAlmostEqual(combine({"a": 1.0, "b": 0.5, "c": None}, {"a": 3, "b": 1, "c": 6}), 0.875)
+        self.assertTrue(is_coverage_issue("src-fbil-recaptcha") and is_coverage_issue("ind-no-retail-index"))
+        self.assertFalse(is_coverage_issue("ind-pre2010-splits"))

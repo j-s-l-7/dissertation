@@ -133,6 +133,23 @@ for the euro area, UK, Japan, Canada and China (2.5: Japan needs your decision o
 bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); China's and India's lending surveys
 (press releases only; 2); China's retail sales (NBS blocks scripts; 0.5).
 
+**Quality (`make quality`, 16 Dec): 84.6% overall, 88.9% for the core tier** (the 205 series the coverage score
+names). Coverage says what is stored; quality says how much of it passes the checks already run. It has seven
+dimensions, each a pass rate:
+
+| Dimension | Weight | All | Core | From |
+|---|---|---|---|---|
+| Accuracy | 25 | 91.1% | 91.1% | cross-source checks in `verify` (OECD vs IMF, BIS vs ECB and Yahoo FX, IMF vs BIS rates, exchange files, cross-listings) |
+| Point in time | 20 | 100% | 100% | data vintages stored for each of the 7 economies |
+| Timeliness | 15 | 75.0% | 98.0% | last value within the staleness limit for its frequency (many World Bank and IMF annual series end years ago) |
+| Price integrity | 15 | 94.3% | 94.3% | company price histories passing `verify` |
+| Continuity | 10 | 90.2% | 98.5% | no gap longer than the viewer's limit for the frequency |
+| Known issues | 10 | 24.1% | 24.1% | data issues in `config/known_issues.toml` (fixed 0, screened 0.5, documented 0.75, open 1); blocked-source issues count under coverage |
+| Validity | 5 | 99.8% | 100% | no zero or negative values in price-like series |
+
+The weights and thresholds are this project's proposals, not a published standard; `verify` last ran on 2 Dec.
+The design is in `../reports/Macro fund database completeness and quality.md` (outside the repository).
+
 **Not in the score, because no free primary source exists:** credit default swaps, emerging-market bond indices,
 overnight-index-swap curves, FX forwards and options, the MOVE index, commodity futures curves, LME stocks, MSCI
 valuations, investment-grade and high-yield spreads, purchasing managers' indices, surprise indices, and fund
