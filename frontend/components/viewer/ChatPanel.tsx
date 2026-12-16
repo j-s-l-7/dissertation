@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { getChatStatus, resetChat, streamChat } from "@/lib/api";
 import type { ChatEvent, ChatStatus } from "@/lib/types";
 import { SCOPE_LABEL, SCOPE_QUESTIONS, SCOPES_BY_KIND, type Focus } from "@/lib/focus";
+import { GLOSSARY } from "@/lib/glossary";
 
 /** A tool call Claude made while answering: shown as a chip, so every answer shows where its numbers came from. */
 type Call = { id: string; name: string; summary?: string; ok?: boolean };
@@ -14,13 +15,43 @@ const TOOL_LABEL: Record<string, string> = {
   company_detail: "Company", company_prices: "Company prices", sec_financials: "SEC financials",
   market_returns: "Market returns", market_index: "Market index", data_coverage: "Coverage",
 };
-const SUGGESTIONS = [
-  "How many companies with prices does each market have, and how many delisted ones?",
-  "How big is the survivorship gap for China and Taiwan over the last 10 years?",
-  "Which Korean technology companies had the best 5-year return?",
-  "Show Apple's revenue and net income for the last five fiscal years.",
-  "How has India's policy rate moved since 2015?",
-];
+/** Starting questions for the page being viewed ({c} = the country on screen). */
+const SUGGESTIONS: Record<string, string[]> = {
+  home: [
+    "How has India's central bank rate moved since 2015?",
+    "Which countries have the highest inflation right now?",
+    "Show Apple's revenue and profit for the last five years.",
+  ],
+  profile: [
+    "What changed most in {c}'s economy over the past year?",
+    "Is {c}'s inflation high compared with similar countries?",
+    "How have {c}'s interest rates and currency moved together?",
+  ],
+  series: [
+    "What does this measure, in simple words?",
+    "Where is the latest value compared with its own history?",
+    "Is this high or low compared with similar countries?",
+  ],
+  screen: [
+    "What do volatility and worst fall mean for these companies?",
+    "Which Korean technology companies had the best 5-year return?",
+    "How many companies with prices does each market have?",
+  ],
+  compare: [
+    "Which of these moved together, and which did not?",
+    "What does 'rebased to 100' mean on this chart?",
+    "Which had the biggest fall from its peak, and when?",
+  ],
+  markets: [
+    "Which sectors did best across markets this year?",
+    "How big is the survivorship gap for China and Taiwan over 10 years?",
+    "Why can one year's colours on this map mislead?",
+  ],
+  data: [
+    "Where are the biggest gaps in the data?",
+    "Which sources are free to reuse, and which are not?",
+  ],
+};
 
 // ---------------------------------------------------------------- a small markdown renderer (no HTML injection)
 
@@ -90,10 +121,13 @@ function Markdown({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- panel
 
-export default function ChatPanel({ open, onClose, context, focus, setFocus }: {
+export default function ChatPanel({ open, onClose, context, focus, setFocus, page, countryName }: {
   open: boolean; onClose: () => void; context: Record<string, unknown>;
-  focus: Focus | null; setFocus: (f: Focus | null) => void;
+  focus: Focus | null; setFocus: (f: Focus | null) => void; page: string; countryName: string | null;
 }) {
+  const [term, setTerm] = useState<string | null>(null);
+  const pageQuestions = (SUGGESTIONS[page] ?? SUGGESTIONS.home)
+    .filter((q) => countryName || !q.includes("{c}")).map((q) => q.replaceAll("{c}", countryName ?? ""));
   const [status, setStatus] = useState<ChatStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -162,13 +196,13 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus }: {
 
   if (!open) return null;
   return (
-    <aside aria-label="Ask the data"
+    <aside aria-label="Ask a question"
       className="ra-fade-in fixed inset-y-0 right-0 z-30 flex w-full max-w-[460px] flex-col border-l border-line bg-surface shadow-[-8px_0_24px_rgba(0,0,0,0.06)]">
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h2 className="font-serif text-lg leading-tight">Ask the data</h2>
+          <h2 className="font-serif text-lg leading-tight">Ask a question</h2>
           <p className="truncate text-[11.5px] text-muted">
-            {status ? `Claude (${status.model}) reads the local store through read-only tools` : "Claude over the local store"}
+            {status ? `Claude (${status.model}) looks up the stored data and shows each lookup` : "Claude looks up the stored data and shows each lookup"}
           </p>
         </div>
         <span className="flex-1" />
@@ -218,13 +252,28 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus }: {
         {turns.length === 0 && status?.configured && (
           <div>
             <p className="text-muted">{focus
-              ? "Pick how widely to look (from the item itself up to the whole study), then ask. The chat reads the selected data first."
-              : "Ask about any series, market or company in the store, or press Ask next to any item. Every number in an answer comes from a lookup shown under it."}</p>
+              ? "Choose how widely to look, from this item up to every country, then ask. The answer reads this item first."
+              : "Ask in your own words about any country, number, market or company. Every number in an answer comes from a lookup listed under it."}</p>
             <div className="mt-3 grid gap-1.5">
-              {(focus ? SCOPE_QUESTIONS[(focus.scope && SCOPES_BY_KIND[focus.kind].includes(focus.scope) ? focus.scope : SCOPES_BY_KIND[focus.kind][0])] ?? SUGGESTIONS : SUGGESTIONS).map((s) => (
-                <button key={s} onClick={() => ask(s)} className="rounded-md border border-line px-3 py-2 text-left text-[12.5px] hover:border-brand hover:bg-surface-2">{s}</button>
+              {(focus ? SCOPE_QUESTIONS[(focus.scope && SCOPES_BY_KIND[focus.kind].includes(focus.scope) ? focus.scope : SCOPES_BY_KIND[focus.kind][0])] ?? pageQuestions : pageQuestions).map((s) => (
+                <button key={s} onClick={() => ask(s)} className="min-h-6 rounded-md border border-line px-3 py-2 text-left text-[13px] hover:border-brand hover:bg-surface-2">{s}</button>
               ))}
             </div>
+          </div>
+        )}
+        {turns.length === 0 && (
+          <div className="mt-5 border-t border-line pt-3">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted">Explain a term</h3>
+            <p className="mt-0.5 text-[12px] text-muted">Fixed definitions, the same on every page. No question is sent.</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {Object.entries(GLOSSARY).map(([id, g]) => (
+                <button key={id} onClick={() => setTerm(term === id ? null : id)} aria-pressed={term === id}
+                  className={`min-h-6 rounded-full border px-2 py-0.5 text-[12px] ${term === id ? "border-brand bg-surface-2 font-semibold text-brand" : "border-line text-muted hover:text-ink"}`}>{g.term}</button>
+              ))}
+            </div>
+            {term && GLOSSARY[term] && (
+              <p className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-[13px]"><strong>{GLOSSARY[term].term}.</strong> {GLOSSARY[term].short}</p>
+            )}
           </div>
         )}
         {turns.map((t, k) => t.role === "user" ? (
@@ -251,12 +300,12 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus }: {
       </div>
 
       <form onSubmit={(e) => { e.preventDefault(); ask(input); }} className="border-t border-line p-3">
-        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} disabled={!status?.configured}
+        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} disabled={!status?.configured} autoFocus aria-label="Your question"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
           placeholder={status?.configured ? "Ask a question (Enter to send, Shift+Enter for a new line)" : "Set an API key to ask questions"}
           className="w-full resize-none rounded-md border border-line bg-surface px-2 py-1.5 text-[13px] disabled:opacity-50" />
         <div className="mt-1.5 flex items-center gap-2">
-          <p className="text-[11px] leading-snug text-muted">Your question and the data Claude looks up are sent to Anthropic&apos;s API.</p>
+          <p className="text-[11px] leading-snug text-muted">Answers describe the data and can be wrong; check the lookups. Not investment advice. Your question and the data looked up are sent to Anthropic&apos;s API.</p>
           <span className="flex-1" />
           {busy ? (
             <button type="button" onClick={() => abort.current?.abort()} className="rounded-md border border-line px-3 py-1 text-[12.5px] hover:bg-surface-2">Stop</button>

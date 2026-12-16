@@ -1,4 +1,4 @@
-"""Ask the data: Claude answers questions about the stored data by calling read-only tools.
+"""Ask a question (the viewer's chat): Claude answers questions about the stored data by calling read-only tools.
 
 The loop runs here, on the Messages API, so the data files and the conversation stay on this laptop. What leaves
 it is the question and the tool results Claude reads, sent to Anthropic's API. No tool can read a path, run code

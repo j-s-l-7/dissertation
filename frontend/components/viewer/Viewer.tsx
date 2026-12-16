@@ -3,27 +3,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getMeta } from "@/lib/api";
 import type { Company, Meta, SeriesMeta } from "@/lib/types";
+import { HOME, parseHash, routeHash, type CompanyStart, type Route, type Tab } from "@/lib/nav";
+import { countryNames } from "@/lib/glossary";
 import { Logo } from "@/components/Logo";
 import Companies from "./Companies";
 import { companyAsSeries } from "./CompanyPicker";
-import Coverage from "./Coverage";
-import Completion from "./Completion";
 import Markets from "./Markets";
 import Scorecard from "./Scorecard";
 import Models from "./Models";
 import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
-import QualityTable from "./QualityTable";
-import { AccessTag } from "./AccessTag";
+import DataSources from "./DataSources";
+import Home, { type StartAction } from "./Home";
+import SeriesPage from "./SeriesPage";
 import ChatPanel from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
 
-// Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality.
-type Tab = "compare" | "screen" | "markets" | "scorecard" | "models" | "profile" | "coverage" | "completion" | "quality";
-const TAB_LABEL: Record<Tab, string> = {
-  compare: "Compare", screen: "Screen companies", markets: "Markets", scorecard: "Country scorecard", models: "Models",
-  profile: "Country profile", coverage: "Coverage", completion: "Completion", quality: "Data quality",
-};
+// Five places, named by what people want to do; Data and sources sits in the footer and on every series page.
+// Scorecard (unmaintained) and Models (paused) stay in the code and show only with ?research=1 in the address.
+const MAIN: [Tab, string][] = [["home", "Home"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"]];
+const RESEARCH: [Tab, string][] = [["scorecard", "Country scorecard"], ["models", "Models"]];
 const DEFAULT_PICKS: Pick[] = [
   { code: "USA.IDX.SPX", slot: 0 },
   { code: "IND.IDX.NIFTY", slot: 1 },
@@ -32,17 +31,30 @@ const DEFAULT_PICKS: Pick[] = [
 export default function Viewer() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [country, setCountry] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("compare");
+  // the page lives in the address bar (#/countries/IND ...); read once on load, then on Back and Forward
+  const [route, setRoute] = useState<Route>(() => (typeof window === "undefined" ? HOME : parseHash(window.location.hash)));
+  const [research] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("research") === "1");
   const [picks, setPicks] = useState<Pick[]>(DEFAULT_PICKS);
   const [eqMeta, setEqMeta] = useState<Record<string, SeriesMeta>>({});
   const [chatOpen, setChatOpen] = useState(false);
   const [focus, setFocus] = useState<Focus | null>(null);
-  const ask = useCallback((f: Focus) => { setFocus(f); setChatOpen(true); }, []);
+  const [start, setStart] = useState<CompanyStart>({ n: 0 });
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
+    const onPop = () => setRoute(parseHash(window.location.hash));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  const go = useCallback((r: Partial<Route>) => {
+    const next = { ...HOME, ...r };
+    setRoute(next);
+    const h = routeHash(next);
+    if (window.location.hash !== h) window.history.pushState(null, "", h);
+    window.scrollTo(0, 0);
+  }, []);
+  const ask = useCallback((f: Focus) => { setFocus(f); setChatOpen(true); }, []);
 
   /** Add or remove a series. A series keeps its colour slot while selected (colour follows the entity). */
   const toggle = useCallback((code: string) => {
@@ -54,6 +66,14 @@ export default function Viewer() {
       return [...cur, { code, slot }];
     });
   }, []);
+  const addToCompare = useCallback((code: string) => {
+    setPicks((cur) => {
+      if (cur.some((p) => p.code === code) || cur.length >= 8) return cur;
+      const used = new Set(cur.map((p) => p.slot));
+      return [...cur, { code, slot: [0, 1, 2, 3, 4, 5, 6, 7].find((x) => !used.has(x))! }];
+    });
+    go({ tab: "compare" });
+  }, [go]);
 
   /** Put a company on the Compare chart (kept selected if it already is). */
   const addCompany = useCallback((c: Company) => {
@@ -65,12 +85,23 @@ export default function Viewer() {
       return [...cur, { code: s.code, slot: [0, 1, 2, 3, 4, 5, 6, 7].find((x) => !used.has(x))! }];
     });
   }, []);
-  const openScreen = useCallback((iso3: string) => { setCountry(iso3); setTab("screen"); }, []);
+  const openScreen = useCallback((iso3: string | null, sector: string | null = null, s: Omit<CompanyStart, "n"> = {}) => {
+    setStart((cur) => ({ ...s, n: cur.n + 1 }));
+    go({ tab: "screen", country: iso3, sector });
+  }, [go]);
+
+  const onStart = useCallback((a: StartAction) => {
+    if (a.kind === "series") go({ tab: "profile", series: a.code, country: a.code.split(".")[0] });
+    else if (a.kind === "map") go({ tab: "markets" });
+    else if (a.kind === "screen") openScreen(null, null, { preset: a.preset });
+    else if (a.kind === "compare") { setPicks((cur) => (cur.length ? cur : DEFAULT_PICKS)); go({ tab: "compare" }); }
+    else { setFocus(null); setChatOpen(true); }
+  }, [go, openScreen]);
 
   const summary = useMemo(() => {
     if (!meta) return "";
     const obs = meta.series.reduce((a, s) => a + (s.n_obs || 0), 0);
-    return `${meta.series.length.toLocaleString("en-IN")} series · ${obs.toLocaleString("en-IN")} observations · ${meta.countries.length} ranked countries · stored locally`;
+    return `${meta.series.length.toLocaleString("en-IN")} series · ${obs.toLocaleString("en-IN")} values · ${meta.countries.length} countries · stored on this computer`;
   }, [meta]);
 
   if (error)
@@ -83,86 +114,80 @@ export default function Viewer() {
         </p>
       </div>
     );
-  if (!meta) return <div className="m-auto p-8 text-muted">Loading data catalogue…</div>;
+  if (!meta) return <div className="m-auto p-8 text-muted">Loading the data catalogue…</div>;
 
-  const selected = meta.countries.find((c) => c.iso3 === country) ?? meta.references.find((c) => c.iso3 === country);
+  const tab = route.tab;
+  const tabs = research ? [...MAIN, ...RESEARCH] : MAIN;
+  const chatContext = { tab: route.series ? "series" : tab, country: route.country,
+    codes: tab === "compare" ? picks.map((p) => p.code) : route.series ? [route.series] : undefined };
 
   return (
-    <div className="grid min-h-screen grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[280px_1fr]">
-      <header className="sticky top-0 z-10 col-span-full flex items-center justify-between border-b border-line bg-surface px-5 py-3">
-        <div className="flex items-center gap-3 text-brand">
-          <Logo />
-          <div>
-            <h1 className="font-serif text-xl leading-tight text-ink">Country data viewer</h1>
-            <p className="text-[12.5px] text-muted">{summary}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-4">
-          <p className="hidden max-w-sm text-right text-[12px] text-muted xl:block">
-            Yahoo series are personal-use only. Do not publish raw data.
-          </p>
-          <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen}
-            className="rounded-md bg-brand px-3 py-1.5 text-[13px] font-semibold text-brand-ink hover:opacity-90">
-            Ask the data
-          </button>
-        </div>
-      </header>
-      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus}
-        context={{ tab, country, codes: tab === "compare" ? picks.map((p) => p.code) : undefined }} />
-
-      <aside className="border-line bg-surface px-3 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] lg:overflow-auto lg:border-r">
-        <h2 className="px-1 text-[13px] font-semibold">Priority countries</h2>
-        <p className="px-1 text-[12px] text-muted">Ranked by GIFT City access and data speed. Click to filter.</p>
-        <ul className="mt-2 space-y-0.5">
-          <li>
-            <button onClick={() => setCountry(null)}
-              className={`w-full rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-surface-2 ${country === null ? "bg-surface-2 font-semibold" : ""}`}>
-              All countries
-            </button>
-          </li>
-          {meta.countries.map((c) => (
-            <li key={c.iso3}>
-              <button onClick={() => setCountry(c.iso3)} title={c.routes.join("\n")}
-                className={`grid w-full grid-cols-[20px_1fr_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-surface-2 ${country === c.iso3 ? "bg-surface-2 font-semibold" : ""}`}>
-                <span className="num text-right text-[12px] text-muted">{c.rank}</span>
-                <span className="truncate">{c.name}</span>
-                <AccessTag access={c.access} />
-              </button>
-            </li>
-          ))}
-          {meta.references.map((c) => (
-            <li key={c.iso3}>
-              <button onClick={() => setCountry(c.iso3)}
-                className={`w-full rounded-md px-2 py-1.5 text-left text-[13px] text-muted hover:bg-surface-2 ${country === c.iso3 ? "bg-surface-2 font-semibold text-ink" : ""}`}>
-                {c.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <main className="min-w-0 px-5 pb-10 pt-3">
-        <nav className="mb-4 flex gap-1 border-b border-line" role="tablist">
-          {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={`-mb-px border-b-2 px-3 py-2 text-[13.5px] ${tab === t ? "border-brand font-semibold text-ink" : "border-transparent text-muted hover:text-ink"}`}>
-              {TAB_LABEL[t]}{(t === "screen" || t === "profile") && selected ? ` · ${selected.name}` : ""}
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-surface px-4">
+        <button onClick={() => go({ tab: "home" })} className="flex items-center gap-2 text-brand" aria-label="Home">
+          <Logo size={26} />
+          <span className="hidden font-serif text-lg text-ink sm:inline">Country data</span>
+        </button>
+        <nav aria-label="Main" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
+          {tabs.map(([t, label]) => (
+            <button key={t} onClick={() => go({ tab: t })} aria-current={tab === t && !route.series ? "page" : undefined}
+              className={`min-h-6 whitespace-nowrap rounded-md px-3 py-1.5 text-[14px] ${tab === t ? "bg-surface-2 font-semibold text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"}`}>
+              {label}
             </button>
           ))}
         </nav>
-        {tab === "compare" && <Explore meta={meta} country={country} picks={picks} toggle={toggle} onOpenCompanies={() => setTab("screen")} extra={eqMeta} onAddCompany={addCompany} onAsk={ask} />}
-        {tab === "screen" && <Companies key={country ?? "all"} meta={meta} country={country} onCompare={(c) => { addCompany(c); setTab("compare"); }} onAsk={ask} />}
-        {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
-        {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
-        {tab === "models" && <Models meta={meta} onAsk={ask} />}
-        {tab === "coverage" && <Coverage meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
-        {tab === "completion" && <Completion meta={meta} />}
-        {tab === "profile" && (
-          <CountryProfile key={country ?? "none"} meta={meta} country={country} onAsk={ask}
-            onPlot={(code) => { if (!picks.some((p) => p.code === code)) toggle(code); setTab("compare"); }} />
+        <button onClick={() => { setFocus(null); setChatOpen((o) => !o); }} aria-expanded={chatOpen}
+          className="min-h-6 whitespace-nowrap rounded-md bg-brand px-3 py-1.5 text-[14px] font-semibold text-brand-ink hover:opacity-90">
+          Ask a question
+        </button>
+      </header>
+      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus} context={chatContext}
+        page={route.series ? "series" : tab}
+        countryName={route.country ? countryNames(meta).get(route.country) ?? route.country : null} />
+
+      <main className="mx-auto w-full max-w-[1500px] min-w-0 flex-1 px-4 pb-10 pt-4">
+        {route.series ? (
+          <SeriesPage key={route.series} meta={meta} code={route.series} onCompare={addToCompare} onAsk={ask}
+            onOpenCountry={(iso3) => go({ tab: "profile", country: iso3 })} onOpenData={() => go({ tab: "data" })} />
+        ) : (
+          <>
+            {tab === "home" && (
+              <Home meta={meta} onStart={onStart}
+                onOpenCountry={(iso3) => go({ tab: "profile", country: iso3 || null })}
+                onOpenSeries={(code) => go({ tab: "profile", series: code, country: code.split(".")[0] })}
+                onOpenCompany={(c) => openScreen(null, null, { q: c.symbol, sel: c })}
+                onOpenMarket={(iso3) => openScreen(iso3)} />
+            )}
+            {tab === "profile" && (
+              <CountryProfile key={route.country ?? "none"} meta={meta} country={route.country} onAsk={ask}
+                onSelect={(iso3) => go({ tab: "profile", country: iso3 })}
+                onOpenSeries={(code) => go({ tab: "profile", series: code, country: code.split(".")[0] })}
+                onOpenCompanies={(iso3) => openScreen(iso3)} />
+            )}
+            {tab === "screen" && (
+              <Companies key={`${route.country ?? "all"}|${route.sector ?? ""}|${start.n}`} meta={meta} country={route.country}
+                sector={route.sector} start={start} onAsk={ask} onCompare={(c) => { addCompany(c); go({ tab: "compare" }); }} />
+            )}
+            {tab === "compare" && (
+              <Explore meta={meta} country={null} picks={picks} toggle={toggle} onOpenCompanies={() => openScreen(null)}
+                extra={eqMeta} onAddCompany={addCompany} onAsk={ask} />
+            )}
+            {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
+            {tab === "data" && <DataSources meta={meta} country={route.country} onOpenScreen={(iso3) => openScreen(iso3)} onAsk={ask} />}
+            {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={(iso3) => openScreen(iso3)} onAsk={ask} />}
+            {tab === "models" && <Models meta={meta} onAsk={ask} />}
+          </>
         )}
-        {tab === "quality" && <QualityTable meta={meta} country={country} onAsk={ask} />}
       </main>
+
+      <footer className="border-t border-line bg-surface px-4 py-4 text-[12.5px] text-muted">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1">
+          <button onClick={() => go({ tab: "data" })} className="font-semibold text-brand hover:underline">Data and sources</button>
+          <span>{summary}</span>
+          <span>Pages and answers describe the data. Nothing here is investment advice.</span>
+          <span>Yahoo prices are for personal use only. Do not publish the raw data.</span>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -109,7 +109,7 @@ collection that has not been built yet, or that needs a key or a source that ref
 
 About a quarter of the stored series (4,679) are **behind**: their newest value is older than usual for their
 frequency (more than 10 days for daily data, 95 for monthly, 280 for quarterly, 800 for yearly). Most of these are
-sources that publish late or have stopped; the Completion tab lists them per country.
+sources that publish late or have stopped; Data and sources › Download progress lists them per country.
 
 ### 2.2 As a macro-investing database
 
@@ -171,7 +171,7 @@ dissertation/                     this repository (code and documents; on GitHub
 │   ├── countries.toml            country list, access routes and priority scores
 │   ├── economies.toml            all 217 World Bank economies: region, income group (generated)
 │   ├── regions.toml              UN regions (M49)
-│   ├── known_issues.toml         every known data problem: what, why, effect, fix (the Data quality tab)
+│   ├── known_issues.toml         every known data problem: what, why, effect, fix (viewer: Data and sources)
 │   ├── ml_prereg.toml, dl_prereg.toml   model plans registered before any fit (paused)
 │   └── local.toml                private keys and contacts (never committed; you create it)
 ├── country_data/                 the Python package that does all the work, in ten folders by job
@@ -495,22 +495,29 @@ and unlisted public companies, which also file with MOPS), and 97,871 of 100,576
 
 ## 9. The viewer (the local website)
 
-Open <http://localhost:3000>. The tabs:
+Open <http://localhost:3000>. It is built for people who are new to economic data as well as experts: five
+places named by what you want to do, plain words for units and terms, and a source line on every series. The address
+bar keeps your place (for example `#/countries/IND` or `#/series/IND.IMF.CPI_YOY`), so Back and shared links work.
 
-| Tab | What it does |
+| Place | What it does |
 |---|---|
-| **Compare** | Up to 8 series and companies on one chart (rebased to 100 or levels; local currency or rupees), with growth, volatility, drawdown, correlations, a table and CSV export |
-| **Screen companies** | Filter companies by market, sector, type, size, returns, volatility, dividend yield and more; click one for its chart |
-| **Markets** | A market × sector heatmap of returns over 1-10 years. Built from today's listed companies, so it favours survivors |
-| **Country scorecard** | A country score in a published "10 rules" format, with a backtest (built before the collect-first rule; not maintained) |
-| **Models** | Results of earlier model runs (paused under the collect-first rule) |
-| **Country profile** | One country: latest values, access routes, leaders, macro-investing layers |
-| **Coverage** | Companies and price history per market, delisted companies, cross-checks |
-| **Completion** | For every country: series, companies and filings stored, running, waiting or unavailable, with time estimates |
-| **Data quality** | Every known issue, with its cause, effect and fix |
-| **Ask the data** (header button) | A chat that answers questions by looking things up in the local store. Needs an Anthropic key in `config/local.toml`; the question and the looked-up results are sent to Anthropic's API |
+| **Home** | One search box for countries, indicators and companies (results grouped, in plain names), starting questions that open the right page, inflation and central bank rates for key countries, and the best and worst stock markets over a year |
+| **Countries** | Pick a country, then one page: a summary in sentences, key numbers (latest, a year earlier, the change in words, period), every stored series grouped by topic with a sticky bar to jump between topics, politics, leaders and geography. Each row opens its series page |
+| **Series page** | One series: unit and frequency in words, the latest value and its change from a year earlier, a chart or table, highest and lowest, source, terms of use and an OK or Check mark from the automatic checks |
+| **Find companies** | Ready-made lists in plain words (for example "Large, steady dividend payers"), then market, sector and size, with everything else under More filters; applied filters show as removable chips; click a company for its prices |
+| **Compare** | Up to 8 series and companies on one chart (growth from 100 or actual values; own currency or rupees); growth, swings, worst fall and correlations sit behind Analyse |
+| **World map** | Market × sector returns over 1-10 years, blue for rises and orange for falls, with a "how to read this" note; a cell opens its history and its companies. Built from today's listed companies, so it favours survivors |
+| **Data and sources** (footer) | What is stored per market, known gaps and problems (`config/known_issues.toml`) and download progress, in one place |
+| **Ask a question** (header button, and Ask on rows and pages) | A chat that answers by looking things up in the local store and lists each lookup. It knows which page you are on and offers questions to fit, and has fixed definitions for common terms that work without a key. Needs an Anthropic key in `config/local.toml`; the question and the looked-up results are sent to Anthropic's API. It describes data and does not give investment advice |
 
-Filters on every series list: stage, layer, domain › category › subcategory, sector, region, income group, frequency,
+The Country scorecard (built before the collect-first rule, not maintained) and Models (paused) are hidden; add
+`?research=1` to the address to show them.
+
+The layout follows the design study in `../reports/Simple investing data viewer design.md` (outside the repository).
+Still to do from it: a full company page (key figures with definitions, peers, quarterly and yearly results), an
+explanation mode for charts in the Ask panel, and tests with first-time users.
+
+Filters on the Compare series list: country, stage, layer, domain › category › subcategory, sector, region, income group, frequency,
 source, instrument, licence, history start and quality flags.
 
 ---
@@ -533,7 +540,7 @@ source, instrument, licence, history start and quality flags.
 
 ## 11. Licences, caveats and known problems
 
-The full list of data problems is `config/known_issues.toml` (Data quality tab). The most important ones:
+The full list of data problems is `config/known_issues.toml` (viewer: Data and sources › Known gaps and problems). The most important ones:
 
 - **Yahoo** (indices, ETFs, futures, FX, most company prices): personal research use only; never publish raw
   series. Index levels are price indices except the DAX and Ibovespa. WTI's −37.63 on 2020-04-20 is real.

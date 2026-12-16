@@ -11,15 +11,19 @@ import type { Focus } from "@/lib/focus";
 import LineChart, { type Line } from "./LineChart";
 import Seg from "./Seg";
 import SeriesFilters from "./SeriesFilters";
+import Term from "./Term";
 
 export type Pick = { code: string; slot: number };
 type Mode = "rebased" | "level";
 const RANGES: [string, number | null][] = [["1Y", 1], ["3Y", 3], ["5Y", 5], ["10Y", 10], ["20Y", 20], ["Max", null]];
 
-export default function Explore({ meta, country, picks, toggle, onOpenCompanies, extra, onAddCompany, onAsk }: {
+/** Compare: up to 8 series or companies on one chart, rebased to 100 by default; statistics behind "Analyse". */
+export default function Explore({ meta, country: country0, picks, toggle, onOpenCompanies, extra, onAddCompany, onAsk }: {
   meta: Meta; country: string | null; picks: Pick[]; toggle: (code: string) => void; onOpenCompanies: () => void;
   extra: Record<string, SeriesMeta>; onAddCompany: (c: Company) => void; onAsk?: (f: Focus) => void;
 }) {
+  const [country, setCountry] = useState<string | null>(country0);
+  const [analyse, setAnalyse] = useState(false);
   const [f, setF] = useState<SeriesFilter>(EMPTY_FILTER);
   const [q, setQ] = useState("");
   const [inr, setInr] = useState(true);
@@ -96,6 +100,13 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
       {/* series browser */}
       <section className="rounded-lg border border-line bg-surface p-3">
         <div className="grid gap-2">
+          <label className="grid gap-0.5">
+            <span className="text-[12px] font-medium text-muted">Country</span>
+            <select value={country ?? ""} onChange={(e) => setCountry(e.target.value || null)} className="w-full rounded-md border border-line bg-surface px-2 py-1.5 text-[13px]">
+              <option value="">All countries</option>
+              {[...meta.countries].sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.iso3} value={c.iso3}>{c.name}</option>)}
+            </select>
+          </label>
           <SeriesFilters meta={meta} country={country} f={f} setF={setF} q={q} setQ={setQ} onOpenCompanies={onOpenCompanies} />
           <CompanyPicker onAdd={onAddCompany} disabled={picks.length >= 8} />
           <p className="text-[12px] text-muted">{list.length} series{country ? ` in ${country}` : ""} · {picks.length}/8 selected</p>
@@ -127,12 +138,15 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
       <section className="min-w-0 rounded-lg border border-line bg-surface p-4">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Seg value={range} onChange={setRange} options={RANGES.map(([k]) => [k, k])} />
-          <Seg value={mode} onChange={setMode} options={[["rebased", "Rebased = 100"], ["level", "Level"]]} />
-          <Seg value={inr ? "inr" : "local"} onChange={(v) => setInr(v === "inr")} options={[["inr", "INR"], ["local", "Local currency"]]} />
-          <Seg value={log ? "log" : "lin"} onChange={(v) => setLog(v === "log")} options={[["lin", "Linear"], ["log", "Log"]]} />
+          <Seg value={mode} onChange={setMode} options={[["rebased", "Growth (start = 100)"], ["level", "Actual values"]]} />
+          <Seg value={inr ? "inr" : "local"} onChange={(v) => setInr(v === "inr")} options={[["inr", "In rupees"], ["local", "Own currency"]]} />
+          <Seg value={log ? "log" : "lin"} onChange={(v) => setLog(v === "log")} options={[["lin", "Normal scale"], ["log", "Log scale"]]} />
           <span className="flex-1" />
-          <button onClick={() => setShowTable((v) => !v)} className="rounded-md border border-line px-2.5 py-1 text-[12.5px] hover:bg-surface-2">
-            {showTable ? "Hide table" : "Table view"}
+          <button onClick={() => setAnalyse((v) => !v)} aria-pressed={analyse} className="min-h-6 rounded-md border border-line px-2.5 py-1 text-[12.5px] hover:bg-surface-2">
+            {analyse ? "Hide analysis" : "Analyse"}
+          </button>
+          <button onClick={() => setShowTable((v) => !v)} className="min-h-6 rounded-md border border-line px-2.5 py-1 text-[12.5px] hover:bg-surface-2">
+            {showTable ? "Hide table" : "Table"}
           </button>
           {picks.length > 0 && (
             <a href={exportUrl(picks.map((p) => p.code), inr)} className="rounded-md border border-line px-2.5 py-1 text-[12.5px] text-ink no-underline hover:bg-surface-2">
@@ -142,6 +156,13 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
         </div>
 
         {loadError && <p className="mb-2 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-bad">{loadError}</p>}
+        {mode === "rebased" && view.lines.length > 0 && (
+          <p className="mb-2 text-[13px] text-muted">
+            <Term id="rebased">Each line starts at 100</Term> on its first date in this range
+            {(() => { const t = Math.max(...view.lines.map((l) => l.pts[0]?.t ?? 0)); return t ? ` (the latest start is ${new Date(t).toISOString().slice(0, 10)})` : ""; })()}.
+            150 means up 50%.
+          </p>
+        )}
         {view.excluded.length > 0 && (
           <p className="mb-2 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-muted">
             Rebasing applies to prices only. Not shown: {view.excluded.map((r) => r.s.name).join(", ")}. Switch to Level to plot rates, yields and indicators.
@@ -157,7 +178,7 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
         )}
 
         {picks.length === 0 ? (
-          <div className="grid h-[400px] place-items-center text-muted">Pick up to 8 series on the left.</div>
+          <div className="grid h-[400px] place-items-center text-muted">Tick up to 8 series on the left, or add a company.</div>
         ) : (
           <LineChart lines={view.lines} log={log} unit={mode === "rebased" ? "rebased to 100" : view.units.join(", ")} />
         )}
@@ -180,15 +201,15 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
           })}
         </div>
 
-        {view.shown.length > 0 && (
+        {analyse && view.shown.length > 0 && (
           <div className="mt-4 overflow-auto">
             <table className="w-full text-[12.5px]">
               <thead className="text-left text-muted">
                 <tr className="border-b border-line">
                   <th className="py-1.5 pr-3 font-semibold">Series</th><th className="pr-3 font-semibold">Unit</th>
                   <th className="pr-3 font-semibold">From</th><th className="pr-3 text-right font-semibold">Last</th>
-                  <th className="pr-3 text-right font-semibold">CAGR / change</th><th className="pr-3 text-right font-semibold">Ann. vol</th>
-                  <th className="text-right font-semibold">Max drawdown</th>
+                  <th className="pr-3 text-right font-semibold"><Term id="cagr">Yearly growth</Term> / change</th><th className="pr-3 text-right font-semibold"><Term id="volatility">Swings</Term></th>
+                  <th className="text-right font-semibold"><Term id="drawdown">Worst fall</Term></th>
                 </tr>
               </thead>
               <tbody>
@@ -211,9 +232,9 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
           </div>
         )}
 
-        {corr && (
+        {analyse && corr && (
           <div className="mt-4 overflow-auto">
-            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted">Correlation of monthly returns / changes</h3>
+            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted"><Term id="correlation">Correlation</Term> of monthly returns / changes</h3>
             <table className="text-[12px]">
               <thead>
                 <tr><th />{view.shown.map((r) => <th key={r.p.code} className="px-2 py-1 font-mono text-[11px] font-normal text-muted">{r.p.code}</th>)}</tr>
@@ -224,7 +245,7 @@ export default function Explore({ meta, country, picks, toggle, onOpenCompanies,
                     <th className="pr-2 text-left font-mono text-[11px] font-normal text-muted">{a.p.code}</th>
                     {corr[i].map((c, j) => {
                       const r = c?.r ?? null;
-                      // diverging: red (negative) <-> grey midpoint <-> blue (positive); the number is always printed
+                      // diverging: orange (negative) <-> grey midpoint <-> blue (positive); the number is always printed
                       const bg = r == null || i === j ? "transparent"
                         : `color-mix(in oklab, var(${r >= 0 ? "--div-pos" : "--div-neg"}) ${Math.round(Math.abs(r) * 55)}%, var(--div-mid))`;
                       return (

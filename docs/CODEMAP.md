@@ -908,12 +908,12 @@ Checks on the data, and how complete it is.
 
 ### `country_data/app/`
 
-What the viewer talks to: the local web API and the "Ask the data" chat.
+What the viewer talks to: the local web API and the "Ask a question" chat.
 
 | File | What it does |
 |---|---|
 | [`country_data/app/api.py`](../country_data/app/api.py) | Viewer API (FastAPI, same shape as the Rebirth Assistant backend: routes under /api, CORS for the Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1. |
-| [`country_data/app/chat.py`](../country_data/app/chat.py) | Ask the data: Claude answers questions about the stored data by calling read-only tools. |
+| [`country_data/app/chat.py`](../country_data/app/chat.py) | Ask a question (the viewer's chat): Claude answers questions about the stored data by calling read-only tools. |
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
 
@@ -1103,25 +1103,31 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/viewer/AccessTag.tsx`](../frontend/components/viewer/AccessTag.tsx) | GIFT City access status. Status is always shown as text, never by colour alone. |
 | [`frontend/components/viewer/AskButton.tsx`](../frontend/components/viewer/AskButton.tsx) | A small "Ask" control on any piece of data: opens the chat focused on it. Stops the click from reaching rows. |
 | [`frontend/components/viewer/ChatPanel.tsx`](../frontend/components/viewer/ChatPanel.tsx) | A tool call Claude made while answering: shown as a chip, so every answer shows where its numbers came from. |
-| [`frontend/components/viewer/Companies.tsx`](../frontend/components/viewer/Companies.tsx) | The real investable universe: primary listings of common stock. Both chips can be removed. |
+| [`frontend/components/viewer/Companies.tsx`](../frontend/components/viewer/Companies.tsx) | Ready-made lists in plain words. Each one is only filters and a sort order, shown as chips once applied. |
 | [`frontend/components/viewer/CompanyPicker.tsx`](../frontend/components/viewer/CompanyPicker.tsx) | A company as a chartable series (adjusted close = price plus dividends, so it is compared like an ETF). |
 | [`frontend/components/viewer/Completion.tsx`](../frontend/components/viewer/Completion.tsx) | How much of each country's data is stored, what is still to come and how long the running jobs will take. |
-| [`frontend/components/viewer/CountryProfile.tsx`](../frontend/components/viewer/CountryProfile.tsx) | keyed by country, so a late response for a previous country is never shown |
+| [`frontend/components/viewer/CountryProfile.tsx`](../frontend/components/viewer/CountryProfile.tsx) | Countries: pick a country, then one long page about it. A summary in sentences, key numbers in plain words, |
 | [`frontend/components/viewer/Coverage.tsx`](../frontend/components/viewer/Coverage.tsx) | Verification checks grouped for the filter; the first matching prefix names the group. |
+| [`frontend/components/viewer/DataSources.tsx`](../frontend/components/viewer/DataSources.tsx) | Data and sources: what is stored, known gaps and problems, and download progress, in one place. It gathers the |
 | [`frontend/components/viewer/DeepLearning.tsx`](../frontend/components/viewer/DeepLearning.tsx) | Exploratory deep-learning tier and the tool-call fine-tune, registered in config/dl_prereg.toml. |
-| [`frontend/components/viewer/Explore.tsx`](../frontend/components/viewer/Explore.tsx) | fetch whatever the current selection is missing, in one request |
+| [`frontend/components/viewer/Explore.tsx`](../frontend/components/viewer/Explore.tsx) | Compare: up to 8 series or companies on one chart, rebased to 100 by default; statistics behind "Analyse". |
+| [`frontend/components/viewer/Home.tsx`](../frontend/components/viewer/Home.tsx) | Home: one search box (countries, indicators and companies, grouped, in plain names), starting questions that |
 | [`frontend/components/viewer/KnownIssues.tsx`](../frontend/components/viewer/KnownIssues.tsx) | Known data issues found by checks, with what was done; filtered to the selected country (plus store-wide ones). |
 | [`frontend/components/viewer/LineChart.tsx`](../frontend/components/viewer/LineChart.tsx) | Last point at or before t (binary search). |
-| [`frontend/components/viewer/Markets.tsx`](../frontend/components/viewer/Markets.tsx) | Symmetric diverging scale: red (negative) - grey midpoint - blue (positive), clipped at +/- domain. |
+| [`frontend/components/viewer/Markets.tsx`](../frontend/components/viewer/Markets.tsx) | World map: country x sector returns built bottom-up from company prices, which markets and sectors did well. |
 | [`frontend/components/viewer/Models.tsx`](../frontend/components/viewer/Models.tsx) | Diverging red - grey - blue, same scale as Markets and the Scorecard. |
 | [`frontend/components/viewer/QualityTable.tsx`](../frontend/components/viewer/QualityTable.tsx) | Every stored series with its source, licence and the checks run at fetch time. |
 | [`frontend/components/viewer/Scorecard.tsx`](../frontend/components/viewer/Scorecard.tsx) | +1 favourable (blue), -1 unfavourable (red), 0 grey midpoint; no data is an empty cell, never a neutral one. |
 | [`frontend/components/viewer/Seg.tsx`](../frontend/components/viewer/Seg.tsx) | Segmented control: one choice from a few options. |
 | [`frontend/components/viewer/SeriesFilters.tsx`](../frontend/components/viewer/SeriesFilters.tsx) | One labelled select whose options carry counts under every other active filter. |
-| [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Tabs by what you do: compare anything, screen companies, see markets, read a country, check coverage/quality. |
+| [`frontend/components/viewer/SeriesPage.tsx`](../frontend/components/viewer/SeriesPage.tsx) | One series on its own page (FRED-style): title, unit line, key figures, a chart or table of the same data, |
+| [`frontend/components/viewer/Term.tsx`](../frontend/components/viewer/Term.tsx) | A word with a fixed glossary definition: dotted underline, definition on hover or keyboard focus. |
+| [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Five places, named by what people want to do; Data and sources sits in the footer and on every series page. |
 | [`frontend/lib/api.ts`](../frontend/lib/api.ts) | Same client shape as the Rebirth Assistant frontend. The API runs locally: |
 | [`frontend/lib/facets.ts`](../frontend/lib/facets.ts) | Fetch-time checks shown in Data quality and used by the Quality filter. |
 | [`frontend/lib/focus.ts`](../frontend/lib/focus.ts) | What a question is about, and how wide to look (the "scope ladder"). Mirrors SCOPES_BY_KIND in |
+| [`frontend/lib/glossary.ts`](../frontend/lib/glossary.ts) | Plain-language words for the viewer: a fixed glossary (the same definition everywhere, also offered by the |
+| [`frontend/lib/nav.ts`](../frontend/lib/nav.ts) | Where the viewer is, kept in the address bar after "#" so Back, Forward, reload and shared links work: |
 | [`frontend/lib/stats.ts`](../frontend/lib/stats.ts) | Kinds where ratios make sense (rebasing, CAGR, % returns). Everything else (rates, yields, spreads, |
 | [`frontend/lib/types.ts`](../frontend/lib/types.ts) | taxonomy (country_data/core/taxonomy.py) |
 

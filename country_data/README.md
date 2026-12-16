@@ -17,5 +17,5 @@ Each folder below has one job. The full map, with every file and function, is [d
 | [`research/`](research/__init__.py) | Country-level research outputs built from the store. |
 | [`models/`](models/__init__.py) | Stock-level models, run only under the pre-registration in config/ml_prereg.toml. |
 | [`quality/`](quality/__init__.py) | Checks on the data, and how complete it is. |
-| [`app/`](app/__init__.py) | What the viewer talks to: the local web API and the "Ask the data" chat. |
+| [`app/`](app/__init__.py) | What the viewer talks to: the local web API and the "Ask a question" chat. |
 | [`__main__.py`](__main__.py) | The command line: every `python -m country_data ...` command. |

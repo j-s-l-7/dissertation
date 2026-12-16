@@ -116,7 +116,7 @@ the file loads, which is safe because the helper's file never imports back:
    in every series' metadata. A source with no terms found is used only with the owner's approval, and that is
    written down too (for example ChinaBond, approved 15 Dec 2026).
 8. **Problems are written down, not hidden.** A data problem found by a check gets an entry in
-   `config/known_issues.toml` (what, where, effect, fix, status); the viewer's Data quality tab shows them all.
+   `config/known_issues.toml` (what, where, effect, fix, status); the viewer's Data and sources page shows them all.
 9. **Every file explains itself.** Each code file starts with a note saying what it does, what it reads, what it
    writes and which command runs it. The maps are generated from those notes.
 10. **Private things stay private.** Keys and contacts live only in `config/local.toml`, which git ignores. The
