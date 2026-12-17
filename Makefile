@@ -4,7 +4,7 @@
 
 PY := ../venv/bin/python
 
-.PHONY: help test maps maps-check inventory score quality status verify refresh serve viewer start stop log
+.PHONY: help test maps maps-check inventory score quality licences status verify refresh serve viewer start stop log
 
 help:            ## list these commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -26,6 +26,9 @@ score:           ## the macro-investing scorecard
 
 quality:         ## the quality % of the stored data (data/curated/quality_score.json)
 	$(PY) scripts/reports/quality_score.py
+
+licences:        ## what each source allows, and how much data is usable commercially (docs/LICENCES.md)
+	$(PY) scripts/reports/licences.py
 
 status:          ## what is stored, by layer
 	$(PY) -m country_data status

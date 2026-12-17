@@ -1,0 +1,469 @@
+# Licences register: what each data source allows. Hand-edited; one entry per series source (country_data.sources)
+# and per company-price source. research / commercial / redistribution:
+#   yes          allowed
+#   attribution  allowed with the source credited (and, for some, data unmodified)
+#   permission   needs the publisher's written permission
+#   no           not allowed
+#   unverified   terms not read or not found: treat as not allowed until checked
+#   inherits     computed from other stored data: the most restrictive input applies
+# `terms` is the licence text the fetcher records with every series (country_data.sources.LICENCES).
+# Report: `make licences` (scripts/reports/licences.py). A test checks every fetcher has an entry.
+# Not legal advice: a fund should have counsel confirm each "attribution" and "yes" before relying on it.
+
+[[source]]
+name = "bbklinker"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Deutsche Bundesbank statistics (free use with source attribution)"
+note = ""
+
+[[source]]
+name = "bcb"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Banco Central do Brasil: open data (dadosabertos.bcb.gov.br)"
+note = ""
+
+[[source]]
+name = "bis"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)"
+note = "terms as recorded when the source was added; the BIS legal page later answered 403 to a research fetch, re-read in a browser"
+
+[[source]]
+name = "bisbulk"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)"
+note = "terms as recorded when the source was added; the BIS legal page later answered 403 to a research fetch, re-read in a browser"
+
+[[source]]
+name = "bisflows"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "BIS statistics: free use with attribution (bis.org terms)"
+note = "terms as recorded when the source was added; the BIS legal page later answered 403 to a research fetch, re-read in a browser"
+
+[[source]]
+name = "bisxru"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "BIS statistics: free use with the BIS cited as source (data.bis.org/help/legal)"
+note = "terms as recorded when the source was added; the BIS legal page later answered 403 to a research fetch, re-read in a browser"
+
+[[source]]
+name = "boc"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of Canada: free use with attribution (bankofcanada.ca/terms)"
+note = ""
+
+[[source]]
+name = "bocq"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of Canada: free use with attribution (bankofcanada.ca/terms)"
+note = ""
+
+[[source]]
+name = "boeccs"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of England Credit Conditions Survey (Open Government Licence style terms; attribution)"
+note = ""
+
+[[source]]
+name = "boecurve"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of England yield curves (Open Government Licence style terms; attribution)"
+note = ""
+
+[[source]]
+name = "boeiadb"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of England statistics (Open Government Licence style terms; attribution)"
+note = ""
+
+[[source]]
+name = "boj"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Bank of Japan statistics (free use with source attribution)"
+note = ""
+
+[[source]]
+name = "breadth"
+research = "yes"
+commercial = "inherits"
+redistribution = "inherits"
+terms = "Derived from the stored company prices (inherits their licences)"
+note = "computed from stored data; takes the most restrictive input licence"
+
+[[source]]
+name = "cbn"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "Central Bank of Nigeria Statistical Bulletin (cbn.gov.ng): public statistics republished from the Nigerian Exchange; attribution, check terms before redistributing"
+note = "republished exchange statistics; terms not read"
+
+[[source]]
+name = "cboe"
+research = "yes"
+commercial = "no"
+redistribution = "no"
+terms = "Cboe index history files (cdn-api.cboe.com): furnished for convenience without accuracy guarantee; personal research use, do not redistribute"
+note = "personal research use; do not redistribute"
+
+[[source]]
+name = "chicagofed"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Federal Reserve Bank of Chicago NFCI (free use with attribution)"
+note = ""
+
+[[source]]
+name = "chinabond"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "ChinaBond (CCDC) government bond yield curve: no terms of use found on its sites; used with the user's approval of 2026-12-15"
+note = "no terms of use found; used with the user's approval of 2026-12-15"
+
+[[source]]
+name = "cot"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "CFTC Commitments of Traders (US government data, public domain)"
+note = "US government work, public domain"
+
+[[source]]
+name = "derived"
+research = "yes"
+commercial = "inherits"
+redistribution = "inherits"
+terms = "Derived from the input series; inherits their licences"
+note = "computed from stored data; takes the most restrictive input licence"
+
+[[source]]
+name = "ecb"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "ECB statistics: reuse allowed crediting the ECB, statistics unmodified (ECB usage policy)"
+note = ""
+
+[[source]]
+name = "ecbcs"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "European Commission (DG ECFIN) business and consumer surveys: reuse with attribution (Commission Decision 2011/833/EU)"
+note = ""
+
+[[source]]
+name = "epu"
+research = "yes"
+commercial = "unverified"
+redistribution = "attribution"
+terms = "Economic Policy Uncertainty (Baker, Bloom and Davis): free with citation (policyuncertainty.com)"
+note = "academic dataset, free with citation; commercial use not stated"
+
+[[source]]
+name = "eqval"
+research = "yes"
+commercial = "inherits"
+redistribution = "inherits"
+terms = "Derived from the stored company filings and prices (inherits their licences)"
+note = "computed from stored data; takes the most restrictive input licence"
+
+[[source]]
+name = "eurostat"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Eurostat: reuse with attribution (Commission Decision 2011/833/EU)"
+note = ""
+
+[[source]]
+name = "exchidx"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "Exchange index data (TWSE, TSETMC): published free on the exchanges' websites; redistribution terms not verified, check before publishing"
+note = "exchange websites; redistribution terms not verified"
+
+[[source]]
+name = "fedebp"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board FEDS Notes data (public domain; cite Gilchrist and Zakrajsek 2012)"
+note = "US government work, public domain"
+
+[[source]]
+name = "fedgsw"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2007)"
+note = "US government work, public domain"
+
+[[source]]
+name = "fedh15"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board H.15 (public domain)"
+note = "US government work, public domain"
+
+[[source]]
+name = "fedsloos"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board SLOOS (public domain)"
+note = "US government work, public domain"
+
+[[source]]
+name = "fedtips"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2010)"
+note = "US government work, public domain"
+
+[[source]]
+name = "imf"
+research = "yes"
+commercial = "permission"
+redistribution = "permission"
+terms = "IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission (imf.org/en/About/copyright-and-terms, read 2026-12-02)"
+note = "IMF: commercial reuse needs the IMF's permission"
+
+[[source]]
+name = "imfsdmx"
+research = "yes"
+commercial = "permission"
+redistribution = "permission"
+terms = "IMF data: free reuse with accurate attribution to the IMF; commercial reuse needs IMF permission (imf.org/en/About/copyright-and-terms, read 2026-12-02)"
+note = "IMF: commercial reuse needs the IMF's permission"
+
+[[source]]
+name = "jst"
+research = "yes"
+commercial = "no"
+redistribution = "attribution"
+terms = "Jorda-Schularick-Taylor Macrohistory Database R6 (macrohistory.net): CC BY-NC-SA 4.0, non-commercial use with attribution"
+note = "CC BY-NC-SA 4.0: non-commercial only"
+
+[[source]]
+name = "mof_jp"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "Japan Ministry of Finance: government open data, attribution (verify terms before publishing)"
+note = "government open data; terms not read"
+
+[[source]]
+name = "nyfed"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Federal Reserve Bank of New York reference rates (free use with attribution; see its terms of use)"
+note = ""
+
+[[source]]
+name = "oecd"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "OECD data: use subject to OECD terms (licence page returned 403; confirm before publishing)"
+note = "licence page answered 403; OECD's SDMX data (oecdsdmx) is CC BY 4.0, likely the same"
+
+[[source]]
+name = "oecdsdmx"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "OECD data: CC BY 4.0"
+note = "CC BY 4.0"
+
+[[source]]
+name = "pinksheet"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "World Bank Commodity Price Data (Pink Sheet): CC BY 4.0"
+note = "CC BY 4.0"
+
+[[source]]
+name = "portwatch"
+research = "yes"
+commercial = "permission"
+redistribution = "permission"
+terms = "IMF PortWatch (IMF and University of Oxford, AIS-based estimates): IMF terms of use; research use with attribution, check IMF terms before redistributing"
+note = "IMF: commercial reuse needs the IMF's permission"
+
+[[source]]
+name = "rbibls"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Reserve Bank of India, Bank Lending Survey (rbi.org.in: reproduce accurately, acknowledge the RBI)"
+note = ""
+
+[[source]]
+name = "shiller"
+research = "yes"
+commercial = "unverified"
+redistribution = "attribution"
+terms = "Robert J. Shiller online data (free; cite Shiller, Irrational Exuberance; no warranty)"
+note = "academic dataset, free with citation; commercial use not stated"
+
+[[source]]
+name = "uncertainty"
+research = "yes"
+commercial = "unverified"
+redistribution = "attribution"
+terms = "Free with citation: Ahir, Bloom and Furceri, World Uncertainty Index (worlduncertaintyindex.com); Caldara and Iacoviello, Geopolitical Risk and Trade Policy Uncertainty (matteoiacoviello.com)"
+note = "academic datasets, free with citation; commercial use not stated"
+
+[[source]]
+name = "wbincome"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "World Bank: CC BY 4.0 unless the dataset states otherwise"
+note = "CC BY 4.0"
+
+[[source]]
+name = "worldbank"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "World Bank: CC BY 4.0 unless the dataset states otherwise"
+note = "CC BY 4.0"
+
+[[source]]
+name = "yahoo"
+research = "yes"
+commercial = "no"
+redistribution = "no"
+terms = "Yahoo Finance via yfinance: personal research use only; not for redistribution (check Yahoo terms before publishing data)"
+note = "personal use only (yfinance README; Yahoo terms)"
+
+[[company_source]]
+name = "Yahoo"
+research = "yes"
+commercial = "no"
+redistribution = "no"
+note = "personal use only"
+
+[[company_source]]
+name = "NSE bhavcopy (Scraper lake)"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "NSE daily files via the Scraper project; NSE website terms not read"
+
+[[company_source]]
+name = "NSE bhavcopy 1994-2010"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "NSE daily files; NSE website terms not read"
+
+[[company_source]]
+name = "MOEX ISS"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Moscow Exchange ISS; terms not read"
+
+[[company_source]]
+name = "TSETMC"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Tehran exchange website; terms not read"
+
+[[company_source]]
+name = "B3"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "B3 historical quote files; terms not read"
+
+[[company_source]]
+name = "NGX daily price lists"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Nigerian Exchange price lists; terms not read"
+
+[[company_source]]
+name = "BaoStock"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "no official terms found (third-party service)"
+
+[[company_source]]
+name = "PSE Edge"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Philippine Stock Exchange; terms not read"
+
+[[company_source]]
+name = "BVL data on demand"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Lima exchange; terms not read"
+
+[[company_source]]
+name = "TWSE"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "Taiwan Stock Exchange website; terms not read"
+
+[[company_source]]
+name = "FinMind"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+note = "third-party API; terms not read"
+
+[[company_source]]
+name = "JPX"
+research = "yes"
+commercial = "no"
+redistribution = "no"
+note = "JPX site terms forbid commercial collection without permission"
+
+[[company_source]]
+name = "SEC EDGAR"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+note = "US government filings, public domain"

@@ -150,6 +150,13 @@ dimensions, each a pass rate:
 The weights and thresholds are this project's proposals, not a published standard; `verify` last ran on 16 Dec.
 The design is in `../reports/Macro fund database completeness and quality.md` (outside the repository).
 
+**Licences (`make licences`, 18 Dec; register `config/licences.toml`, report `docs/LICENCES.md`):** 54.6% of macro
+series are usable commercially as recorded (public domain or attribution); 40% are IMF data, whose commercial reuse
+needs the IMF's permission; 2.1% are non-commercial or personal-use (JST, Cboe, Yahoo indices) and 2.2% unverified.
+No company price history is cleared for commercial use: 83.6% come from Yahoo (personal use only) and the rest from
+exchange sites whose terms have not been read. For research use every source is fine; for a fund, this, not
+coverage, is the binding limit.
+
 **Not in the score, because no free primary source exists:** credit default swaps, emerging-market bond indices,
 overnight-index-swap curves, FX forwards and options, the MOVE index, commodity futures curves, LME stocks, MSCI
 valuations, investment-grade and high-yield spreads, purchasing managers' indices, surprise indices, and fund

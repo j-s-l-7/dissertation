@@ -101,3 +101,15 @@ class TaxonomyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LicencesRegisterTest(unittest.TestCase):
+    def test_every_fetcher_has_a_register_entry_with_known_statuses(self):
+        from country_data.core.licences import load
+        from country_data.sources import FETCHERS
+        src, comp = load()
+        self.assertEqual(sorted(set(FETCHERS) - set(src["name"])), [])
+        allowed = {"yes", "attribution", "permission", "no", "unverified", "inherits"}
+        for df in (src, comp):
+            self.assertTrue(set(df["commercial"]) <= allowed and set(df["redistribution"]) <= allowed)
+        self.assertEqual(src.set_index("name").loc["yahoo", "commercial"], "no")
