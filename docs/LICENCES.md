@@ -43,25 +43,26 @@ fund-usable when the register says `yes` or `attribution`; `inherits` follows th
 | chinabond | 10 | unverified | unverified | no terms of use found; used with the user's approval of 2026-12-15 |
 | ecbcs | 10 | attribution | attribution |  |
 | boc | 8 | attribution | attribution |  |
+| cboe | 7 | no | no | personal research use; do not redistribute |
 | fedsloos | 7 | yes | yes | US government work, public domain |
 | mof_jp | 7 | unverified | unverified | government open data; terms not read |
-| cboe | 7 | no | no | personal research use; do not redistribute |
-| fedtips | 6 | yes | yes | US government work, public domain |
 | fedgsw | 6 | yes | yes | US government work, public domain |
+| fedtips | 6 | yes | yes | US government work, public domain |
 | eurostat | 5 | attribution | attribution |  |
 | chicagofed | 5 | attribution | attribution |  |
-| shiller | 4 | unverified | attribution | academic dataset, free with citation; commercial use not stated |
 | boj | 4 | attribution | attribution |  |
+| shiller | 4 | unverified | attribution | academic dataset, free with citation; commercial use not stated |
 | eqval | 3 | inherits | inherits | computed from stored data; takes the most restrictive input licence |
-| bbklinker | 2 | attribution | attribution |  |
 | boeccs | 2 | attribution | attribution |  |
-| nyfed | 2 | attribution | attribution |  |
-| fedebp | 2 | yes | yes | US government work, public domain |
+| bbklinker | 2 | attribution | attribution |  |
 | bocq | 2 | attribution | attribution |  |
 | exchidx | 2 | unverified | unverified | exchange websites; redistribution terms not verified |
-| boeiadb | 1 | attribution | attribution |  |
+| nyfed | 2 | attribution | attribution |  |
+| fedebp | 2 | yes | yes | US government work, public domain |
 | bcb | 1 | attribution | attribution |  |
 | cbn | 1 | unverified | unverified | republished exchange statistics; terms not read |
+| boeiadb | 1 | attribution | attribution |  |
+| gdpnow | 0 | unverified | attribution | Atlanta Fed website terms not read in full |
 | rbibls | 0 | attribution | attribution |  |
 
 ## Company price sources

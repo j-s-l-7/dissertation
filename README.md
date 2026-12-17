@@ -133,6 +133,11 @@ for the euro area, UK, Japan, Canada and China (2.5: Japan needs your decision o
 bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); China's and India's lending surveys
 (press releases only; 2); China's retail sales (NBS blocks scripts; 0.5).
 
+**Extended score (18 Dec): 26.2% (11 of 42 cells)**, printed by `make score` under the main table and scored
+separately so the 94.3% stays comparable. It counts what macro funds also use: central bank balance sheets (all 7),
+official nowcasts (US GDPNow only), survey inflation and growth expectations (euro area, ECB SPF), 10-year term
+premia (none yet) and OIS curves (UK short end only).
+
 **Quality (`make quality`, 16 Dec): 84.6% overall, 88.9% for the core tier** (the 205 series the coverage score
 names). Coverage says what is stored; quality says how much of it passes the checks already run. It has seven
 dimensions, each a pass rate:

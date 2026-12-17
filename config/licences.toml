@@ -251,6 +251,14 @@ terms = "Federal Reserve Board staff research data (public domain; cite Gurkayna
 note = "US government work, public domain"
 
 [[source]]
+name = "gdpnow"
+research = "yes"
+commercial = "unverified"
+redistribution = "attribution"
+terms = "Federal Reserve Bank of Atlanta GDPNow (atlantafed.org): free with attribution; commercial use not stated"
+note = "Atlanta Fed website terms not read in full"
+
+[[source]]
 name = "imf"
 research = "yes"
 commercial = "permission"

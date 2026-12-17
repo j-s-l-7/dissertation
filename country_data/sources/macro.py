@@ -14,6 +14,7 @@ source_code formats:
   eqval      "IND:earn_yield"         bottom-up aggregate earnings yield and P/E from stored filings and prices, monthly
   bbklinker  "real:10", "bei:10"     German inflation-linked Bunds (Bundesbank yields by ISIN): 10-year real yield and breakeven
   rbibls     "demand", "terms"       RBI Bank Lending Survey, All Sectors net response (no catalogue row: issue src-rbi-bls-403)
+  gdpnow     "gdp"                    Atlanta Fed GDPNow nowcast of the quarter being forecast, by forecast date
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -63,6 +64,7 @@ LICENCES = {
     "boecurve": "Bank of England yield curves (Open Government Licence style terms; attribution)",
     "boeccs": "Bank of England Credit Conditions Survey (Open Government Licence style terms; attribution)",
     "rbibls": "Reserve Bank of India, Bank Lending Survey (rbi.org.in: reproduce accurately, acknowledge the RBI)",
+    "gdpnow": "Federal Reserve Bank of Atlanta GDPNow (atlantafed.org): free with attribution; commercial use not stated",
     "boj": "Bank of Japan statistics (free use with source attribution)",
     "bbklinker": "Deutsche Bundesbank statistics (free use with source attribution)",
     "chicagofed": "Federal Reserve Bank of Chicago NFCI (free use with attribution)",
@@ -414,6 +416,39 @@ def fetch_rbibls(source_code: str, kind: str = "") -> pd.Series:
     if not out:
         raise NoData(f"RBI Bank Lending Survey: no '{source_code}' values parsed")
     return pd.Series(out).sort_index()
+
+
+# ---- Atlanta Fed GDPNow (one workbook: past quarters' tracking archive and the current quarter's evolution) ----
+
+GDPNOW_URL = ("https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/gdpnow/"
+              "GDPTrackingModelDataAndForecasts.xlsx")
+
+
+def gdpnow_series(path: Path) -> pd.Series:
+    """Real GDP growth nowcast (% a year, annualised) of the quarter being forecast, one value per forecast date: the
+    TrackingArchives sheet for past quarters plus the TrackingHistory sheet (dates across, a 'GDP Nowcast' row) for the
+    current one. Dated by the day the nowcast was made, so it is point in time by construction."""
+    x = pd.ExcelFile(path)
+    a = x.parse("TrackingArchives")[["Forecast Date", "GDP Nowcast"]].dropna()
+    s = pd.Series(pd.to_numeric(a["GDP Nowcast"], errors="coerce").to_numpy(), index=pd.to_datetime(a["Forecast Date"]))
+    h = x.parse("TrackingHistory", header=None)
+    row = next((i for i in range(len(h)) if str(h.iat[i, 1]).strip() == "GDP Nowcast"), None)
+    if row is not None:
+        cur = pd.Series(pd.to_numeric(h.iloc[row, 2:], errors="coerce").to_numpy(),
+                        index=pd.to_datetime(h.iloc[0, 2:], errors="coerce"))
+        s = pd.concat([s, cur[cur.index.notna()]])
+    s = s.dropna()
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
+def fetch_gdpnow(source_code: str, kind: str = "") -> pd.Series:
+    """'gdp' -> GDPNow's nowcast by forecast date (see gdpnow_series); the workbook is kept 20 hours."""
+    if source_code != "gdp":
+        raise NoData(f"GDPNow: unknown series {source_code}")
+    s = gdpnow_series(_cached("gdpnow.xlsx", GDPNOW_URL, check=lambda b: b[:2] == b"PK"))
+    if s.empty:
+        raise NoData("GDPNow: no nowcasts in the workbook")
+    return s
 
 
 # ---- Bottom-up valuations (table written by `bulk valuation`) ----

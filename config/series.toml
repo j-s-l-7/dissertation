@@ -3115,3 +3115,18 @@ rows = [
   ["ZAF.BIS.IDS_OUT", "ZAF", "bisflows", "IDS.I.ZA", "International debt securities outstanding, issuers resident in the country (BIS)", "USD millions", "USD", "macro_indicator"],
   ["ZAF.BIS.IDS_NET", "ZAF", "bisflows", "IDS.G.ZA", "International debt securities, net issues by residents (BIS)", "USD millions", "USD", "macro_indicator"],
 ]
+
+# Nowcasts and survey expectations (scaling plan: categories a macro fund uses beyond the 20-item checklist)
+[layers.nowcasts]
+freq = "D"
+rows = [
+  ["USA.NOW.GDPNOW", "USA", "gdpnow", "gdp", "Real GDP growth nowcast of the quarter being forecast, by forecast date (Atlanta Fed GDPNow)", "pct", "", "macro_indicator"],
+]
+
+[layers.expectations]
+freq = "Q"
+rows = [
+  ["EMU.SPF.HICP_LT", "EMU", "ecb", "SPF/Q.U2.HICP.POINT.LT.Q.AVG", "Long-term HICP inflation expectation, survey average (ECB Survey of Professional Forecasters)", "pct", "", "macro_indicator"],
+  ["EMU.SPF.RGDP_LT", "EMU", "ecb", "SPF/Q.U2.RGDP.POINT.LT.Q.AVG", "Long-term real GDP growth expectation, survey average (ECB Survey of Professional Forecasters)", "pct", "", "macro_indicator"],
+]
+

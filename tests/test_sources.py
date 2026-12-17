@@ -66,3 +66,25 @@ class RbiBlsTest(unittest.TestCase):
         self.assertIsNone(rbi_bls_value(page, 3, "Q2:2026-27"))
         self.assertEqual(str(_rbi_quarter_end("Q2:2026-27").date()), "2026-09-30")
         self.assertEqual(str(_rbi_quarter_end("Q4:2025-26").date()), "2026-03-31")   # January-March of the next year
+
+
+class GdpNowTest(unittest.TestCase):
+    def test_archive_and_current_quarter_join_by_forecast_date(self):
+        import openpyxl
+        from country_data.sources.macro import gdpnow_series
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "g.xlsx"
+            wb = openpyxl.Workbook()
+            a = wb.active
+            a.title = "TrackingArchives"
+            a.append(["Forecast Date", "Quarter being forecasted", "GDP Nowcast"])
+            a.append([pd.Timestamp("2026-10-27"), pd.Timestamp("2026-09-30"), 3.78])
+            a.append([pd.Timestamp("2026-10-28"), pd.Timestamp("2026-09-30"), 3.78])
+            h = wb.create_sheet("TrackingHistory")
+            h.append([None, None, pd.Timestamp("2026-10-29"), pd.Timestamp("2026-12-17")])
+            h.append(["Evolution of GDP nowcast", None, None, None])
+            h.append(["GDP", "GDP Nowcast", 3.22, 1.47])
+            wb.save(p)
+            s = gdpnow_series(p)
+        self.assertEqual([str(d.date()) for d in s.index], ["2026-10-27", "2026-10-28", "2026-10-29", "2026-12-17"])
+        self.assertEqual(float(s.iloc[-1]), 1.47)

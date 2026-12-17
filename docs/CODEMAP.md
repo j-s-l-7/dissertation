@@ -234,7 +234,7 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 
 </details>
 
-<details><summary><code>country_data/sources/macro.py</code>: 24 functions and classes</summary>
+<details><summary><code>country_data/sources/macro.py</code>: 26 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -249,6 +249,8 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 | `fetch_boeccs` | '<sheet>|<question, as its row starts>|<Past three months or Next three months>' -> net percentage balance, dated at the end of the quarter after the survey ... |
 | `rbi_bls_value` | The All Sectors net response for the assessed quarter in Table <table> of one release page, or None. |
 | `fetch_rbibls` | 'demand' or 'terms' -> the All Sectors net response (per cent; positive = more demand, or easier terms) for each assessed quarter, dated at the end of the ... |
+| `gdpnow_series` | Real GDP growth nowcast (% a year, annualised) of the quarter being forecast, one value per forecast date: the TrackingArchives sheet for past quarters plus ... |
+| `fetch_gdpnow` | 'gdp' -> GDPNow's nowcast by forecast date (see gdpnow_series); the workbook is kept 20 hours. |
 | `fetch_eqval` | '<ISO3>:<column>' of data/curated/equity/valuation.parquet (earn_yield, pe, coverage, n), by month end. |
 | `fetch_bbklinker` | 'real:10': interpolated 10-year real yield; 'bei:10': the Bundesbank's yield of the current 10-year Bund (BBSSY WT1010) minus that real yield. |
 | `fetch_boj` | BoJ time-series API (stat-search.boj.or.jp/api/v1): CSV pages with SURVEY_DATES (YYYYMMDD) and VALUES. |

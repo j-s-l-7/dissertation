@@ -171,9 +171,9 @@ class Scorer:
         some = [any(s != "absent" for s in g) for g in groups]
         return "stored" if all(fresh) else "partial" if any(some) else "missing"
 
-    def score(self) -> dict:
+    def score(self, items: dict | None = None) -> dict:
         rows, pts, den, unchecked = [], 0.0, 0, 0
-        for item, cells in ITEMS.items():
+        for item, cells in (items or ITEMS).items():
             states = {e: self.cell(cells[e]) for e in ECON}
             rows.append({"item": item, **states})
             for s in states.values():
@@ -188,8 +188,23 @@ class Scorer:
                 "stale": sorted(self.stale), "rows": rows}
 
 
+# Extended items (reports/Macro fund database scaling plan.md): what macro funds use beyond the checklist. Scored
+# separately, so the 20-item share above stays comparable over time. A code that is not stored counts as missing.
+EXTENDED = {
+    "Central bank balance sheet": per(lambda e: [[f"{e}.CB.ASSETS"]]),
+    "Nowcast (official)": {**per(lambda e: [[f"{e}.NOW.GDPNOW"]])},
+    "Inflation expectations (survey)": per(lambda e: [[f"{e}.SPF.HICP_LT"]]),
+    "Growth expectations (survey)": per(lambda e: [[f"{e}.SPF.RGDP_LT"]]),
+    "Term premium (10 years)": per(lambda e: [[f"{e}.TP.10Y"]]),
+    "OIS curve": {**per(lambda e: [[f"{e}.OIS.CURVE"]]), "GBR": [["GBR.RATE.3M_OIS"]]},
+}
+
+
 if __name__ == "__main__":
-    out = Scorer(baseline="--baseline" in sys.argv).score()
+    scorer = Scorer(baseline="--baseline" in sys.argv)
+    out = scorer.score()
+    ext = scorer.score(EXTENDED)
+    out["extended"] = {k: ext[k] for k in ("share", "points", "scored_cells", "rows")}
     mark = {"stored": "#", "partial": "~", "missing": ".", "skip": "s", "skip?": "s?", "n/a": "-"}
     print(f"{'item':46s} " + " ".join(f"{e:>3s}" for e in ECON))
     for r in out["rows"]:
@@ -200,6 +215,10 @@ if __name__ == "__main__":
           f"unchecked skips as missing: {100 * out['share_cautious']:.1f}%")
     if out["stale"]:
         print("stale:", "; ".join(out["stale"]))
+    print(f"\nExtended items (scored separately; what macro funds use beyond the checklist):")
+    for r in ext["rows"]:
+        print(f"{r['item'][:46]:46s} " + " ".join(f"{mark[r[e]]:>3s}" for e in ECON))
+    print(f"Extended: {ext['points']:.1f} of {ext['scored_cells']} cells = {100 * ext['share']:.1f}%")
     if "--json" in sys.argv:
         p = ROOT / ("track_c_score_baseline.json" if out["baseline"] else "track_c_score.json")
         p.write_text(json.dumps(out, indent=1, default=str))
