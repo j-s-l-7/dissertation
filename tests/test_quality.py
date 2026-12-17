@@ -144,3 +144,21 @@ class SchemaTest(unittest.TestCase):
         f = failures(SERIES, bad)
         self.assertEqual(set(f.loc[f["schema_context"] == "Column", "column"]), {"code", "freq"})
         self.assertIn("last_date >= first_date", set(f["check"]))
+
+
+class RunGateBaselineTest(unittest.TestCase):
+    def test_a_weak_retry_fails_against_runs_before_the_failure_and_missing_layers_fail(self):
+        from country_data.quality.run_gate import gate
+        t = lambda s: pd.Timestamp(s, tz="UTC")  # noqa: E731
+        row = lambda rid, sel, when, stored, failed=0: {"run_id": rid, "selection": sel, "started_at": t(when),  # noqa: E731
+                                                         "stored": stored, "failed": failed, "network_failed": failed}
+        runs = pd.DataFrame([row("a", "macro", "2026-12-15 02:00", 4786), row("b", "macro", "2026-12-16 02:00", 218, 5209),
+                             row("c", "macro", "2026-12-16 02:40", 300, 5100), row("d", "rates", "2026-12-16 02:00", 660),
+                             row("e", "rates", "2026-12-14 02:00", 662), row("f", "one_off", "2026-12-16 01:00", 5)])
+        # the retry at 02:40 is compared with the best recent run (4,786), not the failed one (218)
+        r = gate(runs, t("2026-12-16 02:30"))
+        self.assertEqual(r["status"], "fail")
+        self.assertIn("macro", [f["layer"] for f in r["layers_failed"]])
+        # rates ran at 02:00 but not after 02:30: expected, so it fails as "did not run"
+        self.assertIn(("rates", "did not run"), [(f["layer"], f["reason"]) for f in r["layers_failed"]])
+        self.assertNotIn("one_off", [f["layer"] for f in r["layers_failed"]])  # ran once: not expected again
