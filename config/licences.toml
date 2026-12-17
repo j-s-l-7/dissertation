@@ -235,6 +235,14 @@ terms = "Federal Reserve Board H.15 (public domain)"
 note = "US government work, public domain"
 
 [[source]]
+name = "fedkw"
+research = "yes"
+commercial = "yes"
+redistribution = "yes"
+terms = "Federal Reserve Board staff research data (public domain; cite Kim and Wright 2005)"
+note = "US government work, public domain"
+
+[[source]]
 name = "fedsloos"
 research = "yes"
 commercial = "yes"

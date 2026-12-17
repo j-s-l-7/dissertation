@@ -15,6 +15,7 @@ source_code formats:
   bbklinker  "real:10", "bei:10"     German inflation-linked Bunds (Bundesbank yields by ISIN): 10-year real yield and breakeven
   rbibls     "demand", "terms"       RBI Bank Lending Survey, All Sectors net response (no catalogue row: issue src-rbi-bls-403)
   gdpnow     "gdp"                    Atlanta Fed GDPNow nowcast of the quarter being forecast, by forecast date
+  fedkw      "THREEFYTP1000.B"        Fed Kim-Wright model: term premium on the 10-year zero-coupon yield, daily
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -56,6 +57,7 @@ RAW = paths.RAW / "macro"
 LICENCES = {
     "fedgsw": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2007)",
     "fedtips": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2010)",
+    "fedkw": "Federal Reserve Board staff research data (public domain; cite Kim and Wright 2005)",
     "fedh15": "Federal Reserve Board H.15 (public domain)",
     "fedebp": "Federal Reserve Board FEDS Notes data (public domain; cite Gilchrist and Zakrajsek 2012)",
     "fedsloos": "Federal Reserve Board SLOOS (public domain)",
@@ -126,8 +128,9 @@ def _col(df: pd.DataFrame, code: str, what: str) -> pd.Series:
 
 @lru_cache(maxsize=None)
 def _fed_curve(name: str) -> pd.DataFrame:
-    """feds200628.csv (nominal) or feds200805.csv (TIPS): notes, then a 'Date,...' header line."""
-    file = {"gsw": "feds200628.csv", "tips": "feds200805.csv"}[name]
+    """feds200628.csv (nominal), feds200805.csv (TIPS) or feds200533.csv (Kim-Wright three-factor model: fitted
+    yields and term premia): notes, then a 'Date,...' header line."""
+    file = {"gsw": "feds200628.csv", "tips": "feds200805.csv", "kw": "feds200533.csv"}[name]
     text = _cached(file, f"{FED}/data/yield-curve-tables/{file}", check=lambda b: b"\nDate," in b[:20000]
                    ).read_text(errors="replace")
     df = pd.read_csv(io.StringIO(text[text.index("\nDate,") + 1:]), na_values=["NA", ""])
@@ -141,6 +144,11 @@ def fetch_fedgsw(source_code: str, kind: str = "") -> pd.Series:
 
 def fetch_fedtips(source_code: str, kind: str = "") -> pd.Series:
     return _col(_fed_curve("tips"), source_code, "Fed TIPS curve")
+
+
+def fetch_fedkw(source_code: str, kind: str = "") -> pd.Series:
+    """Kim-Wright three-factor model, e.g. THREEFYTP1000.B = term premium on the 10-year zero-coupon yield (pp)."""
+    return _col(_fed_curve("kw"), source_code, "Fed Kim-Wright model")
 
 
 @lru_cache(maxsize=None)

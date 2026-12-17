@@ -40,28 +40,29 @@ fund-usable when the register says `yes` or `attribution`; `inherits` follows th
 | epu | 16 | unverified | attribution | academic dataset, free with citation; commercial use not stated |
 | boecurve | 11 | attribution | attribution |  |
 | fedh15 | 11 | yes | yes | US government work, public domain |
-| chinabond | 10 | unverified | unverified | no terms of use found; used with the user's approval of 2026-12-15 |
 | ecbcs | 10 | attribution | attribution |  |
+| chinabond | 10 | unverified | unverified | no terms of use found; used with the user's approval of 2026-12-15 |
 | boc | 8 | attribution | attribution |  |
-| cboe | 7 | no | no | personal research use; do not redistribute |
 | fedsloos | 7 | yes | yes | US government work, public domain |
 | mof_jp | 7 | unverified | unverified | government open data; terms not read |
-| fedgsw | 6 | yes | yes | US government work, public domain |
+| cboe | 7 | no | no | personal research use; do not redistribute |
 | fedtips | 6 | yes | yes | US government work, public domain |
-| eurostat | 5 | attribution | attribution |  |
+| fedgsw | 6 | yes | yes | US government work, public domain |
 | chicagofed | 5 | attribution | attribution |  |
-| boj | 4 | attribution | attribution |  |
+| eurostat | 5 | attribution | attribution |  |
 | shiller | 4 | unverified | attribution | academic dataset, free with citation; commercial use not stated |
+| boj | 4 | attribution | attribution |  |
 | eqval | 3 | inherits | inherits | computed from stored data; takes the most restrictive input licence |
-| boeccs | 2 | attribution | attribution |  |
 | bbklinker | 2 | attribution | attribution |  |
 | bocq | 2 | attribution | attribution |  |
 | exchidx | 2 | unverified | unverified | exchange websites; redistribution terms not verified |
+| boeccs | 2 | attribution | attribution |  |
 | nyfed | 2 | attribution | attribution |  |
 | fedebp | 2 | yes | yes | US government work, public domain |
 | bcb | 1 | attribution | attribution |  |
-| cbn | 1 | unverified | unverified | republished exchange statistics; terms not read |
 | boeiadb | 1 | attribution | attribution |  |
+| cbn | 1 | unverified | unverified | republished exchange statistics; terms not read |
+| fedkw | 0 | yes | yes | US government work, public domain |
 | gdpnow | 0 | unverified | attribution | Atlanta Fed website terms not read in full |
 | rbibls | 0 | attribution | attribution |  |
 

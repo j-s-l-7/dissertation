@@ -360,6 +360,7 @@ def _track_c() -> dict:
     out["VAL.DY"] = (D_EQ, "Valuation", "Dividend yield", {})
     out["EQ.EARN_YIELD"] = (D_EQ, "Valuation", "Earnings yield", {})
     out["EQ.VAL_COVERAGE"] = (D_EQ, "Valuation", "Market value covered by the earnings yield", {})
+    out["TP.10Y"] = (D_RATES, "Term premia", "10-year term premium (Kim-Wright model)", {"tenor": "10Y"})
     out["NOW.GDPNOW"] = (D_MACRO, "Nowcasts and expectations", "Real GDP growth nowcast (Atlanta Fed GDPNow)", {})
     out["SPF.HICP_LT"] = (D_MACRO, "Nowcasts and expectations", "Long-term inflation expectation (ECB SPF)", {})
     out["SPF.RGDP_LT"] = (D_MACRO, "Nowcasts and expectations", "Long-term real GDP growth expectation (ECB SPF)", {})

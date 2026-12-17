@@ -3123,6 +3123,12 @@ rows = [
   ["USA.NOW.GDPNOW", "USA", "gdpnow", "gdp", "Real GDP growth nowcast of the quarter being forecast, by forecast date (Atlanta Fed GDPNow)", "pct", "", "macro_indicator"],
 ]
 
+[layers.term_premia]
+freq = "D"
+rows = [
+  ["USA.TP.10Y", "USA", "fedkw", "THREEFYTP1000.B", "10-year term premium, Kim-Wright three-factor model (Federal Reserve Board staff)", "pp", "", "yield_pct"],
+]
+
 [layers.expectations]
 freq = "Q"
 rows = [
