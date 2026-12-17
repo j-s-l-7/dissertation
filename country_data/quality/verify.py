@@ -115,7 +115,11 @@ def price_checks(p: pd.DataFrame, actions: pd.DataFrame | None, week: dict[int, 
     bad_ohlc = ((lo > np.fmin(o, c) * (1 + tol)) | (h < np.fmax(o, c) * (1 - tol))).fillna(False)
     gaps = d.sort_values().diff().dt.days.dropna()
     off = sum(1 for x in d if x.weekday() not in week.get(x.year, {x.weekday()}))
-    units, splits = jump_kinds(c.to_numpy(dtype=float))
+    # splits and unit switches are looked for in the adjusted close, the series returns are computed from: Yahoo's
+    # close is already split-adjusted, but exchange files (India's bhavcopies) keep the raw close and carry the
+    # adjustment in adj_close, so a split there is expected in close and wrong only if adj_close still has it
+    adj = pd.to_numeric(p["adj_close"], errors="coerce") if "adj_close" in p else c
+    units, splits = jump_kinds(adj.fillna(c).to_numpy(dtype=float))
     out = {
         "rows": int(len(p)), "duplicate_dates": int(d.duplicated().sum()), "ohlc_inconsistent": int(bad_ohlc.sum()),
         "non_positive": int((c <= 0).sum()), "negative_volume": int((pd.to_numeric(p["volume"], errors="coerce") < 0).sum()),
@@ -558,12 +562,19 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
     root = Path(root)
     verify_dir(root).mkdir(parents=True, exist_ok=True)
     u = pd.read_parquet(equity_dir(root) / "company.parquet")
+    # every company table with stored prices, not only the Yahoo universe: India (Scraper lake and NSE 1994-2010),
+    # exchange-file delisted companies and exchanges' own end-of-day files
+    extra = [pd.read_parquet(p, columns=["symbol", "iso3"]) for p in
+             (equity_dir(root) / f for f in ("india_companies.parquet", "exchange_companies.parquet", "eod_companies.parquet"))
+             if p.exists()]
+    if extra:
+        u = pd.concat([u[["symbol", "iso3", "currency"]], *extra], ignore_index=True).drop_duplicates(["iso3", "symbol"])
     cls = pd.read_parquet(equity_dir(root) / "classification.parquet")
     summary = []
     with ProcessPoolExecutor(max_workers=workers) as ex:
         jobs = {iso3: ex.submit(_market_prices, (str(root), iso3, g["symbol"].tolist()))
                 for iso3, g in u.groupby("iso3")}
-        c = cls.merge(u[["symbol", "currency"]], on="symbol")
+        c = cls.merge(u[["symbol", "currency"]].dropna(subset=["currency"]).drop_duplicates("symbol"), on="symbol")
         sec = c[(c["listing_type"] == "secondary") & c["primary_symbol"].notna()]
         prim = c.set_index("symbol")[["iso3", "currency"]].rename(columns={"iso3": "p_iso3", "currency": "p_currency"})
         sec = sec.join(prim, on="primary_symbol").dropna(subset=["p_iso3"])

@@ -229,6 +229,24 @@ def confirm_events(h: pd.DataFrame, events: pd.DataFrame) -> tuple[pd.DataFrame,
     return h, applied
 
 
+def _record_actions(root: Path, name: str, days: pd.Series, factors: pd.Series) -> None:
+    """Add the pre-2010 adjustments the splice applied (factor != 1 on a day) to the company's corporate-action file
+    as split rows (split = 1 / factor), so every step in adj_close / close has a recorded action behind it."""
+    from country_data.equity.prices import action_path
+    keep = factors.to_numpy() != 1
+    if not keep.any():
+        return
+    new = pd.DataFrame({"symbol": name, "date": pd.to_datetime(days[keep]).dt.strftime("%Y-%m-%d").to_numpy(),
+                        "dividend": 0.0, "split": 1 / factors[keep].to_numpy(dtype=float)})
+    p = action_path(root, "IND", name)
+    old = pd.read_parquet(p) if p.exists() else None
+    if old is not None:
+        old = old[pd.to_datetime(old["date"]) >= pd.Timestamp("2010-01-01")]  # idempotent: pre-2010 rows are rewritten
+        new = pd.concat([new, old], ignore_index=True)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    new.sort_values("date").reset_index(drop=True).to_parquet(p, index=False)
+
+
 def splice(root: Path, log=print) -> dict:
     """Put the 1994-2010 history under each company's lake prices (anchored on the first common day, checked on
     the overlap), and add companies that left NSE before 2010 as delisted (IND:<symbol>). Idempotent; runs after
@@ -293,6 +311,7 @@ def splice(root: Path, log=print) -> dict:
             new = pd.DataFrame({"symbol": name, "date": day, "open": pre["open"], "high": pre["high"],
                                 "low": pre["low"], "close": pre["close"], "adj_close": adj,
                                 "volume": pre["volume"].astype(float), "available_from": day})
+            _record_actions(root, name, hh["date"], hh["factor"])
             full = pd.read_parquet(path)
             full = full[pd.to_datetime(full["date"]) >= start]
             pd.concat([new.astype(full.dtypes.to_dict()), full], ignore_index=True).to_parquet(path, index=False)
@@ -308,6 +327,7 @@ def splice(root: Path, log=print) -> dict:
             pd.DataFrame({"symbol": name, "date": day, "open": h["open"], "high": h["high"], "low": h["low"],
                           "close": h["close"], "adj_close": h["close"] * cum, "volume": h["volume"].astype(float),
                           "available_from": day}).to_parquet(p, index=False)
+            _record_actions(root, name, h["date"], h["factor"])
             added.append({"symbol": name, "iso3": "IND", "exchange": "NSI", "exchange_name": "NSE (daily files 1994-2010)",
                           "name": sym, "currency": "INR", "exit_date": f"{h['date'].max():%Y-%m-%d}",
                           "source": "NSE bhavcopy 1994-2010",
