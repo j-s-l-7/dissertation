@@ -299,6 +299,14 @@ terms = "Japan Ministry of Finance: government open data, attribution (verify te
 note = "government open data; terms not read"
 
 [[source]]
+name = "norgesbank"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "Norges Bank open data (data.norges-bank.no SDMX API): licence text not found on its open-data page"
+note = "open-data page read 2026-12-18; no licence text found"
+
+[[source]]
 name = "nyfed"
 research = "yes"
 commercial = "attribution"
@@ -345,6 +353,14 @@ commercial = "attribution"
 redistribution = "attribution"
 terms = "Reserve Bank of India, Bank Lending Survey (rbi.org.in: reproduce accurately, acknowledge the RBI)"
 note = ""
+
+[[source]]
+name = "riksbank"
+research = "yes"
+commercial = "attribution"
+redistribution = "attribution"
+terms = "Sveriges Riksbank open data (SWEA API): free reuse, state 'Sveriges riksbank' and the date as source"
+note = "conditions page read 2026-12-18: freely available, no consent needed; processed statistics must not name the Riksbank as source"
 
 [[source]]
 name = "shiller"

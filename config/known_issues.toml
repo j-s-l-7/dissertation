@@ -462,3 +462,13 @@ effect = "Every Indian company showed a 0.0% dividend yield, and the dividend sc
 status = "fixed"
 fix = "india_lake.corporate_actions rebuilds dividends per share from the factors (dividend = (1 - factor) x the last close before the ex-date) and splits (1 / factor) into equity/actions/IND. 1,769 companies now carry dividends; TCS 4.5%, ITC 5.2%, Reliance 0.5%."
 
+[[issue]]
+id = "src-rba-403"
+market = "AUS"
+period = "from 2026-12-18"
+found = "2026-12-18"
+mechanism = "The Reserve Bank of Australia's statistical tables (www.rba.gov.au/statistics/tables/csv/f2-data.csv, government bond yields) answered 'Access Denied' (HTTP 403, Akamai) to the project's client on its first request. The Swiss National Bank's monthly yield cube (data.snb.ch rendoblim) answers but ends in July 2025."
+effect = "No Australian or Swiss daily curve; the scaling plan's key-free curve adapters reach Sweden (from 1987) and Norway (from 2019) only."
+status = "open"
+fix = "Not worked around (a 403 means stop). Ask the RBA about automated access or download the F2 table by hand; look for a current SNB daily cube."
+

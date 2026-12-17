@@ -230,6 +230,12 @@ rows = [
 
 [layers.yields_daily]
 rows = [
+  ["SWE.YLD.2Y_D", "SWE", "riksbank", "SEGVB2YC", "Sweden 2-year government bond yield, daily (Riksbank)", "pct", "SEK", "yield_pct"],
+  ["SWE.YLD.5Y_D", "SWE", "riksbank", "SEGVB5YC", "Sweden 5-year government bond yield, daily (Riksbank)", "pct", "SEK", "yield_pct"],
+  ["SWE.YLD.10Y_D", "SWE", "riksbank", "SEGVB10YC", "Sweden 10-year government bond yield, daily (Riksbank)", "pct", "SEK", "yield_pct"],
+  ["NOR.YLD.3Y_D", "NOR", "norgesbank", "B.3Y.GBON", "Norway 3-year generic government bond yield, daily (Norges Bank)", "pct", "NOK", "yield_pct"],
+  ["NOR.YLD.5Y_D", "NOR", "norgesbank", "B.5Y.GBON", "Norway 5-year generic government bond yield, daily (Norges Bank)", "pct", "NOK", "yield_pct"],
+  ["NOR.YLD.10Y_D", "NOR", "norgesbank", "B.10Y.GBON", "Norway 10-year generic government bond yield, daily (Norges Bank)", "pct", "NOK", "yield_pct"],
   ["USA.YLD.1M_D", "USA", "fedh15", "RIFLGFCM01_N.B", "US Treasury 1M constant maturity yield (Fed H.15)", "pct", "USD", "yield_pct"],
   ["USA.YLD.3M_D", "USA", "fedh15", "RIFLGFCM03_N.B", "US Treasury 3M constant maturity yield (Fed H.15)", "pct", "USD", "yield_pct"],
   ["USA.YLD.6M_D", "USA", "fedh15", "RIFLGFCM06_N.B", "US Treasury 6M constant maturity yield (Fed H.15)", "pct", "USD", "yield_pct"],

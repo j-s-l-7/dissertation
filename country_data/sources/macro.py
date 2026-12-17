@@ -16,6 +16,8 @@ source_code formats:
   rbibls     "demand", "terms"       RBI Bank Lending Survey, All Sectors net response (no catalogue row: issue src-rbi-bls-403)
   gdpnow     "gdp"                    Atlanta Fed GDPNow nowcast of the quarter being forecast, by forecast date
   fedkw      "THREEFYTP1000.B"        Fed Kim-Wright model: term premium on the 10-year zero-coupon yield, daily
+  riksbank   "SEGVB10YC"              Riksbank SWEA API: Swedish government bond yields, daily
+  norgesbank "B.10Y.GBON"              Norges Bank SDMX API: Norwegian government bond yields, daily
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -58,6 +60,8 @@ LICENCES = {
     "fedgsw": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2007)",
     "fedtips": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2010)",
     "fedkw": "Federal Reserve Board staff research data (public domain; cite Kim and Wright 2005)",
+    "riksbank": "Sveriges Riksbank open data (SWEA API): free reuse, state 'Sveriges riksbank' and the date as source",
+    "norgesbank": "Norges Bank open data (data.norges-bank.no SDMX API): licence text not found on its open-data page",
     "fedh15": "Federal Reserve Board H.15 (public domain)",
     "fedebp": "Federal Reserve Board FEDS Notes data (public domain; cite Gilchrist and Zakrajsek 2012)",
     "fedsloos": "Federal Reserve Board SLOOS (public domain)",
@@ -424,6 +428,33 @@ def fetch_rbibls(source_code: str, kind: str = "") -> pd.Series:
     if not out:
         raise NoData(f"RBI Bank Lending Survey: no '{source_code}' values parsed")
     return pd.Series(out).sort_index()
+
+
+# ---- Nordic central banks: government bond yields (daily) ----
+
+def fetch_riksbank(source_code: str, kind: str = "") -> pd.Series:
+    """SWEA series id (SEGVB2YC, SEGVB5YC, SEGVB10YC: government bonds 2, 5, 10 years) -> daily per cent, from 1987.
+    One request per series, kept 20 hours."""
+    p = _cached(f"riksbank_{source_code}.json", f"https://api.riksbank.se/swea/v1/Observations/{source_code}/1987-01-01",
+                check=lambda b: b[:1] == b"[")
+    rows = json.loads(p.read_text())
+    s = pd.Series({pd.Timestamp(r["date"]): r["value"] for r in rows if r.get("value") is not None}, dtype=float)
+    if s.empty:
+        raise NoData(f"Riksbank {source_code}: no observations")
+    return s.sort_index()
+
+
+def fetch_norgesbank(source_code: str, kind: str = "") -> pd.Series:
+    """GOVT_GENERIC_RATES key (B.3Y.GBON, B.5Y.GBON, B.10Y.GBON: generic government bond yields) -> daily per cent."""
+    p = _cached(f"norgesbank_{source_code}.csv",
+                f"https://data.norges-bank.no/api/data/GOVT_GENERIC_RATES/{source_code}?format=csv&startPeriod=1980-01-01",
+                check=lambda b: b"TIME_PERIOD" in b[:2000])
+    df = pd.read_csv(p, sep=";")
+    s = pd.Series(pd.to_numeric(df["OBS_VALUE"], errors="coerce").to_numpy(), index=pd.to_datetime(df["TIME_PERIOD"]))
+    s = s.dropna()
+    if s.empty:
+        raise NoData(f"Norges Bank {source_code}: no observations")
+    return s.sort_index()
 
 
 # ---- Atlanta Fed GDPNow (one workbook: past quarters' tracking archive and the current quarter's evolution) ----
