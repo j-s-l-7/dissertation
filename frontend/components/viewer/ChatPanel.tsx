@@ -209,7 +209,8 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
         <div className="min-w-0">
           <h2 className={`font-serif leading-tight ${mode === "page" ? "text-2xl" : "text-lg"}`}>{ASSISTANT}</h2>
           <p className="truncate text-[11.5px] text-muted">
-            {status ? `Claude (${status.model}) looks up the stored data and shows each lookup` : "Claude looks up the stored data and shows each lookup"}
+            {status?.mode === "local" ? `Local mode (${status.model}): runs on this computer; every figure comes from the stored data`
+              : status ? `Claude (${status.model}) looks up the stored data and shows each lookup` : "Looks up the stored data and shows each lookup"}
           </p>
         </div>
         <span className="flex-1" />
@@ -251,9 +252,11 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
         {statusError && <p className="rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-bad">Can&apos;t reach the API: {statusError}</p>}
         {status && !status.configured && (
           <div className="rounded-lg border border-line bg-surface-2 p-3 text-[12.5px]">
-            <p className="font-semibold">No Anthropic API key yet</p>
-            <p className="mt-1 text-muted">Add this line to <span className="font-mono">dissertation/config/local.toml</span> (git-ignored), then reopen this panel:</p>
-            <p className="mt-2 rounded-md bg-surface px-2 py-1.5 font-mono text-[12px]">anthropic_api_key = &quot;sk-ant-…&quot;</p>
+            <p className="font-semibold">{ASSISTANT} is not running</p>
+            <p className="mt-1 text-muted">Either start the local model (no key, runs on this computer):</p>
+            <p className="mt-1 rounded-md bg-surface px-2 py-1.5 font-mono text-[12px]">cd dissertation &amp;&amp; make local-ai</p>
+            <p className="mt-2 text-muted">or add an Anthropic key to <span className="font-mono">dissertation/config/local.toml</span> (git-ignored):</p>
+            <p className="mt-1 rounded-md bg-surface px-2 py-1.5 font-mono text-[12px]">anthropic_api_key = &quot;sk-ant-…&quot;</p>
           </div>
         )}
         {turns.length === 0 && status?.configured && (
@@ -309,10 +312,11 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
       <form onSubmit={(e) => { e.preventDefault(); ask(input); }} className="border-t border-line p-3">
         <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} disabled={!status?.configured} autoFocus aria-label="Your question"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
-          placeholder={status?.configured ? "Ask a question (Enter to send, Shift+Enter for a new line)" : "Set an API key to ask questions"}
+          placeholder={status?.configured ? "Ask a question (Enter to send, Shift+Enter for a new line)" : `Start ${ASSISTANT} to ask questions`}
           className="w-full resize-none rounded-md border border-line bg-surface px-2 py-1.5 text-[13px] disabled:opacity-50" />
         <div className="mt-1.5 flex items-center gap-2">
-          <p className="text-[11px] leading-snug text-muted">Answers describe the data and can be wrong; check the lookups. Not investment advice. Your question and the data looked up are sent to Anthropic&apos;s API.</p>
+          <p className="text-[11px] leading-snug text-muted">Answers describe the data and can be wrong; check the lookups. Not investment advice.{" "}
+            {status?.mode === "local" ? "Local mode: nothing leaves this computer." : "Your question and the data looked up are sent to Anthropic\u2019s API."}</p>
           <span className="flex-1" />
           {busy ? (
             <button type="button" onClick={() => abort.current?.abort()} className="rounded-md border border-line px-3 py-1 text-[12.5px] hover:bg-surface-2">Stop</button>

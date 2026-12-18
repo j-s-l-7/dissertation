@@ -74,3 +74,23 @@ class ChatTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalChatTest(unittest.TestCase):
+    def test_answers_copy_figures_from_the_tool_result(self):
+        from country_data.app.local_chat import compose
+        r = {"code": "IND.IMF.CPI_YOY", "name": "Consumer price inflation", "unit": "pct", "frequency": "M",
+             "first": ["2010-01-31", 12.0], "last": ["2026-09-30", 5.54], "min": 0.3, "max": 12.0,
+             "values": [["2025-08-31", 2.1], ["2025-09-30", 1.62], ["2026-09-30", 5.54]], "source": "imfsdmx"}
+        text = compose("get_series", {"code": "IND.IMF.CPI_YOY"}, r)
+        self.assertIn("5.54%", text)
+        self.assertIn("2026-09-30", text)
+        self.assertIn("1.62%", text)                     # the value a year earlier, from the result
+        self.assertIn("up by 3.92%", text)
+        self.assertIn("imfsdmx", text)
+
+    def test_question_words_and_generic_results(self):
+        from country_data.app.local_chat import _words, generic
+        self.assertEqual(_words("What is the inflation rate in India?"), "inflation india")
+        out = generic("data_coverage", {"coverage": [{"iso3": "IND", "listed": 2796}], "note": "x"})
+        self.assertIn("| IND | 2796 |", out)

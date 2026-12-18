@@ -16,7 +16,7 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
   GET  /api/markets/index?iso3=&sector=    monthly bottom-up index for one market x sector
   GET  /api/verify                         verification summary (python -m country_data verify)
   GET  /api/company/{symbol}/financials    SEC annual figures (US-listed companies, as first filed)
-  GET  /api/chat/status                    whether an Anthropic key is set, and the model
+  GET  /api/chat/status                    which mode answers: Claude (API key set), local model, or none
   POST /api/chat                           {session_id?, message, context?} -> server-sent events (see chat.py)
   POST /api/chat/reset                     {session_id} forget a conversation
 """
@@ -326,8 +326,15 @@ class ChatReset(BaseModel):
 
 @app.get("/api/chat/status")
 def chat_status():
+    """Claude when an API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py)."""
     from country_data.app.chat import MODEL, api_key
-    return {"configured": bool(api_key()), "model": MODEL}
+    if api_key():
+        return {"configured": True, "model": MODEL, "mode": "claude"}
+    from country_data.app.local_chat import local_status
+    st = local_status()
+    if st:
+        return {"configured": True, "model": f"{st.get('model')} (local)", "mode": "local"}
+    return {"configured": False, "model": MODEL, "mode": "none"}
 
 
 @app.post("/api/chat")

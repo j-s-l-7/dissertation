@@ -845,13 +845,18 @@ def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
 def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, context: dict | None = None,
          client=None, focus: dict | None = None) -> Iterator[dict]:
     """Events for one question: session, status, tool_start, tool_result, text, done or error."""
-    import anthropic
     key = api_key()
     if client is None and not key:
+        # no key: Resurrection AI's local mode (a small model on this computer chooses the lookup; local_chat.py)
+        from country_data.app.local_chat import local_chat, local_status
+        if local_status():
+            yield from local_chat(tools, sessions, sid, question)
+            return
         yield {"type": "error", "code": "no_key",
-               "message": "No Anthropic API key: add anthropic_api_key = \"...\" to config/local.toml "
-                          "(git-ignored). It is read on each question, so no restart is needed."}
+               "message": "Neither mode is available: start the local model (make local-ai), or add "
+                          "anthropic_api_key = \"...\" to config/local.toml (git-ignored; read on each question)."}
         return
+    import anthropic
     sid, messages = sessions.get(sid)
     yield {"type": "session", "id": sid}
     client = client or anthropic.Anthropic(api_key=key)

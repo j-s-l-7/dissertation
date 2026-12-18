@@ -58,6 +58,7 @@ Run each from the repository root, e.g. `../venv/bin/python scripts/reports/inve
 | [`scripts/models/dl/seq_vol.py`](models/dl/seq_vol.py) | A. Sequence networks against classical volatility models (config/dl_prereg.toml [sequence]). |
 | [`scripts/models/dl/slm_common.py`](models/dl/slm_common.py) | Shared pieces of the tool-call fine-tune (config/dl_prereg.toml [language_model]): tool specs, the compact tool list, a JSON-schema validator for the tool schemas' subset of JSON Schema, and the registered scoring ... |
 | [`scripts/models/dl/slm_data.py`](models/dl/slm_data.py) | Synthetic question -> tool-call data for the tool-call adapter (config/dl_prereg.toml [language_model]). |
+| [`scripts/models/dl/slm_serve.py`](models/dl/slm_serve.py) | Resurrection AI's local model server: Qwen3 with the tool-call LoRA adapter, on this computer only (no API key). |
 | [`scripts/models/dl/slm_train.py`](models/dl/slm_train.py) | LoRA tool-call adapter on Qwen3 (CPU, fp32) and its evaluation (config/dl_prereg.toml [language_model]). |
 | [`scripts/models/embed_earnings.py`](models/embed_earnings.py) | Sentence embeddings of US earnings releases (8-K Item 2.02/12 exhibits), for models that read numbers and text. |
 | [`scripts/models/ml_amend7.sh`](models/ml_amend7.sh) | After amendment 7 (2026-12-04): canaries -> smoke run (USA+ISR, 2009-2010) -> gate -> full corrected run (resumable). |

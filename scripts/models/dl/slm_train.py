@@ -28,7 +28,7 @@ from slm_common import (DATA, ROOT, SLM_DIR, SYSTEM_COMPACT, compact_tools, pars
 TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 RANK, ALPHA, DROPOUT, LR, EPOCHS, BATCH = 16, 32, 0.05, 2e-4, 2, 8
 EVAL_CAP = 200  # synthetic evaluation sets are capped at 200 questions each (fixed seed), fixed before any result
-torch.set_num_threads(4)
+torch.set_num_threads(int(__import__("os").environ.get("SLM_THREADS", "4")))  # SLM_THREADS=8: every core
 
 
 class LoRA(nn.Module):

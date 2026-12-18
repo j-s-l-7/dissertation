@@ -973,6 +973,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | [`country_data/app/chat.py`](../country_data/app/chat.py) | Ask a question (the viewer's chat): Claude answers questions about the stored data by calling read-only tools. |
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
+| [`country_data/app/local_chat.py`](../country_data/app/local_chat.py) | Resurrection AI without an API key: a local model chooses the lookup, this code runs it and writes the answer. |
 
 <details><summary><code>country_data/app/api.py</code>: 32 functions and classes</summary>
 
@@ -1000,7 +1001,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `company_financials` |  |
 | `class ChatRequest` |  |
 | `class ChatReset` |  |
-| `chat_status` |  |
+| `chat_status` | Claude when an API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py). |
 | `chat_stream` |  |
 | `chat_reset` |  |
 | `scorecard` |  |
@@ -1061,6 +1062,22 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `level_region` |  |
 | `level_world` |  |
 | `scoped_brief` | The item, plus the comparison set for the chosen rung of the ladder. |
+
+</details>
+
+<details><summary><code>country_data/app/local_chat.py</code>: 9 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `local_status` | The local model server's /health, or None when it is not running. |
+| `model_call` |  |
+| `num` |  |
+| `frac` | A fraction (0.12) as a signed percentage (+12.0%). |
+| `table` |  |
+| `year_ago` | The point about one year before the last (values are [date, value] pairs). |
+| `compose` | Markdown answer from one tool result: figures copied from the result, nothing estimated. |
+| `generic` | Any other tool: its first table of rows, and its plain fields, as stored. |
+| `local_chat` | Events for one question in key-free mode. |
 
 </details>
 
@@ -1126,6 +1143,7 @@ See also [`scripts/README.md`](../scripts/README.md) (the same list, shown on Gi
 | [`scripts/models/dl/seq_vol.py`](../scripts/models/dl/seq_vol.py) | A. Sequence networks against classical volatility models (config/dl_prereg.toml [sequence]). |
 | [`scripts/models/dl/slm_common.py`](../scripts/models/dl/slm_common.py) | Shared pieces of the tool-call fine-tune (config/dl_prereg.toml [language_model]): tool specs, the compact tool list, a JSON-schema validator for the tool schemas' subset of JSON Schema, and the registered scoring ... |
 | [`scripts/models/dl/slm_data.py`](../scripts/models/dl/slm_data.py) | Synthetic question -> tool-call data for the tool-call adapter (config/dl_prereg.toml [language_model]). |
+| [`scripts/models/dl/slm_serve.py`](../scripts/models/dl/slm_serve.py) | Resurrection AI's local model server: Qwen3 with the tool-call LoRA adapter, on this computer only (no API key). |
 | [`scripts/models/dl/slm_train.py`](../scripts/models/dl/slm_train.py) | LoRA tool-call adapter on Qwen3 (CPU, fp32) and its evaluation (config/dl_prereg.toml [language_model]). |
 | [`scripts/models/embed_earnings.py`](../scripts/models/embed_earnings.py) | Sentence embeddings of US earnings releases (8-K Item 2.02/12 exhibits), for models that read numbers and text. |
 | [`scripts/models/ml_amend7.sh`](../scripts/models/ml_amend7.sh) | After amendment 7 (2026-12-04): canaries -> smoke run (USA+ISR, 2009-2010) -> gate -> full corrected run (resumable). |

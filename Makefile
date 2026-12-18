@@ -4,7 +4,7 @@
 
 PY := ../venv/bin/python
 
-.PHONY: help test maps maps-check inventory score quality licences status verify refresh serve viewer start stop log
+.PHONY: help test maps maps-check inventory score quality licences local-ai status verify refresh serve viewer start stop log
 
 help:            ## list these commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -29,6 +29,9 @@ quality:         ## the quality % of the stored data (data/curated/quality_score
 
 licences:        ## what each source allows, and how much data is usable commercially (docs/LICENCES.md)
 	$(PY) scripts/reports/licences.py
+
+local-ai:        ## Resurrection AI without an API key: the local model server (Qwen3 + tool-call adapter, 127.0.0.1:8765)
+	../dl-env/bin/python scripts/models/dl/slm_serve.py
 
 status:          ## what is stored, by layer
 	$(PY) -m country_data status
