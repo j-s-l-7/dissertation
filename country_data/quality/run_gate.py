@@ -26,8 +26,8 @@ NETWORK = re.compile(r"NameResolutionError|ConnectionError|Max retries exceeded|
 
 
 def layer_runs(manifest_dir: Path) -> pd.DataFrame:
-    """One row per manifest: selection (layer), start time, series stored, series failed, failures that were
-    connection errors."""
+    """One row per manifest of a run over all countries: selection (layer), start time, series stored, series
+    failed, failures that were connection errors. Runs limited to some countries are left out."""
     rows = []
     for p in Path(manifest_dir).glob("*.json"):
         try:
@@ -38,6 +38,8 @@ def layer_runs(manifest_dir: Path) -> pd.DataFrame:
         if isinstance(fails, dict):
             fails = list(fails.values())
         net = sum(bool(NETWORK.search(str(f.get("error", f) if isinstance(f, dict) else f))) for f in fails)
+        if str(m.get("countries", "all")) != "all":  # a run for a few countries (a manual fix) is not a refresh
+            continue
         rows.append({"run_id": m.get("run_id", p.stem), "selection": str(m.get("selection")),
                      "started_at": pd.to_datetime(m.get("started_at"), utc=True, errors="coerce"),
                      "stored": len(m.get("series") or []), "failed": len(fails), "network_failed": net})

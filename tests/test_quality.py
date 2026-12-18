@@ -162,3 +162,15 @@ class RunGateBaselineTest(unittest.TestCase):
         # rates ran at 02:00 but not after 02:30: expected, so it fails as "did not run"
         self.assertIn(("rates", "did not run"), [(f["layer"], f["reason"]) for f in r["layers_failed"]])
         self.assertNotIn("one_off", [f["layer"] for f in r["layers_failed"]])  # ran once: not expected again
+
+
+class RunGateManifestTest(unittest.TestCase):
+    def test_runs_for_some_countries_are_not_judged(self):
+        import json
+        from country_data.quality.run_gate import layer_runs
+        with tempfile.TemporaryDirectory() as d:
+            for rid, countries, n in (("a", "all", 16), ("b", ["CHN"], 3)):
+                Path(d, f"{rid}.json").write_text(json.dumps({"run_id": rid, "selection": "credit_quarterly",
+                    "countries": countries, "started_at": "2026-12-18T10:00:00+00:00", "series": [{}] * n, "failures": []}))
+            r = layer_runs(Path(d))
+        self.assertEqual(r["stored"].tolist(), [16])
