@@ -66,7 +66,10 @@ def load(model_name: str):
     from transformers import AutoModelForCausalLM, AutoTokenizer
     path = DATA / "models" / model_name
     tok = AutoTokenizer.from_pretrained(path)
-    model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float32)
+    # eager attention, not PyTorch's default CPU sdpa kernel: with a cached prefix and a query longer than about 64
+    # tokens that kernel returned a wrong forward value (loss 1.258 where eager and the math kernel give 0.165) and
+    # NaN gradients, so every training step went to NaN (found 18 Dec 2026, torch 2.15, transformers 5.24)
+    model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float32, attn_implementation="eager")
     model.eval()
     return tok, model
 
