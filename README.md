@@ -128,7 +128,7 @@ China and India. A cell counts only when its series is current.
 | 16 Dec, cautious | 92.9% | counting the 2 exclusions not yet checked at source as missing (Japan's financial conditions checked: no source) |
 | 18 Dec | **95.0%** (124.5 of 131 cells) | China's lending survey: the PBoC bankers' survey from its PDF reports, 2009 Q1 to 2025 Q4 (no 2026 round published yet) |
 
-**What still stops 100% (7.5 cells, 16 Dec):** China's and India's daily overnight rates and India's curve (sites
+**What still stops 100% (6.5 cells, 18 Dec):** China's and India's daily overnight rates and India's curve (sites
 blocked: Shibor unreachable, FBIL captcha; 1.5); Japanese real yields (no free breakeven file found yet; 1); valuations
 for the euro area, UK, Japan, Canada and China (2.5: Japan needs your decision on JPX's terms, the others a
 bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); India's lending survey (RBI's archive answers 403; 1); China's retail sales (NBS blocks scripts; 0.5).
