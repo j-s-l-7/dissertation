@@ -12,7 +12,7 @@ is in the research report "Nishkarsh weekly newsletter automation" (outside this
 | Friday 20:17 | Saturday 01:47 | **Preview run.** Fetches the ~40 series the issue prints from their publishers, builds the issue, runs every check, and sends a preview to the owner only. |
 | Saturday 02:47 | Saturday 08:17 | **Send run.** Does all of that again, reads any hold or note, then publishes the web edition at `jayeshluthra.com/nishkarsh/<date>/`, waits until the page answers, and sends the email through Kit. |
 
-- **Fails closed.** A failed check, a missing web page or a send error stops the issue. The owner then gets an alert with a link to the run, and the built issue is attached to that run as a download.
+- **Fails closed.** A failed check, a missing web page or a send error stops the issue. The owner then gets an alert with a link to the run. The run keeps only the check results (`status.json`, `fetch.json`): runs of a public repository can be opened by anyone with a GitHub account, so the issue itself is not attached.
 - **Dry runs until launch.** Until `go_live` in `config/newsletter.toml` (now 6 February 2027), the send run publishes nothing and sends only the owner's preview.
 - **No double sends.** Before sending, the run checks Kit for a broadcast with the same subject, so a re-run never sends an issue twice.
 - **Published issues never change.** An issue already on the site is never overwritten.
@@ -24,7 +24,9 @@ In this repository, open an issue:
 - **`HOLD 2027-02-13`** stops that Saturday's issue.
 - **`NOTE 2027-02-13`** adds an opening note to that issue. Write the note as the issue's text, up to 60 words. The note gets the same compliance check as the rest of the issue, and a note that fails the check is dropped with an alert.
 
-Only issues opened by the repository's owner count. Anyone can open issues in a public repository, but a stranger's issue is ignored. A hold or note can only stop an issue or add the owner's words; neither can make an issue go out. On the Mac, the same note can sit in `data/newsletter/<date>/notes.toml` as `opening = "..."`.
+Only open issues opened by the repository's owner count: closing a HOLD issue releases the hold. Anyone can open issues in a public repository, but a stranger's issue is ignored. A hold or note can only stop an issue or add the owner's words; neither can make an issue go out. On the Mac, the same note can sit in `data/newsletter/<date>/notes.toml` as `opening = "..."`.
+
+Both are public, like the repository: a NOTE can be read before Saturday, and so can the run logs, which print the week's lead sentence.
 
 ## Set up once
 
@@ -32,7 +34,7 @@ Every step can wait: the weekly job skips whatever is not set up yet.
 
 1. **Test the fetch on GitHub.** Go to Actions → "Nishkarsh weekly" → Run workflow with mode `probe`, and do it on two different days. Each series prints `ok` or the reason it failed. A 403 is recorded and the series is held back; it is never worked around.
 2. **Set up the site.**
-   - Create a public repository named `nishkarsh` and turn on Pages for it: deploy from the branch `main`, root folder. GitHub then serves it at `jayeshluthra.com/nishkarsh/`, because the domain is already set on the user site.
+   - Create a public repository named `nishkarsh`, ticking "Add a README" so it has a `main` branch, and turn on Pages for it: deploy from the branch `main`, root folder. GitHub then serves it at `jayeshluthra.com/nishkarsh/`, because the domain is already set on the user site.
    - Make a deploy key on the Mac with `ssh-keygen -t ed25519 -f nishkarsh_deploy -N ""`.
    - Add `nishkarsh_deploy.pub` to the `nishkarsh` repository as a deploy key with write access.
    - Add the private key, `nishkarsh_deploy`, to this repository as the secret `NISHKARSH_DEPLOY_KEY`. Then delete both files from the Mac.
@@ -40,7 +42,8 @@ Every step can wait: the weekly job skips whatever is not set up yet.
    - Create a free account. Make an API key and add it as the secret `KIT_API_KEY`.
    - Run the workflow with mode `draft`. A draft appears in Kit and nothing is sent; this is the test that the free plan's API works.
    - Optional: create an email template whose HTML is only `{{ message_content }}` and add its id as `KIT_TEMPLATE_ID`. With it, the issue is sent in its own design rather than inside Kit's default one.
-   - Optional: tag yourself and add a `subscriber_filter` that picks only that tag, as JSON, in `KIT_PREVIEW_FILTER`. Previews and dry runs need it.
+   - Optional: tag yourself and add a `subscriber_filter` that picks only that tag, as JSON, in `KIT_PREVIEW_FILTER`. Previews and dry runs need it. Then run mode `draft` again and check in Kit that the draft's recipients are you alone: a filter of the wrong shape would send the Friday preview to every reader.
+   - Send that draft to yourself from Kit once, to see how the issue looks inside Kit's default template when `KIT_TEMPLATE_ID` is not set.
 4. **Authenticate the sender.**
    - Verify a sending domain in Kit, for example `mail.jayeshluthra.com`, by adding the SPF and DKIM records Kit shows at GoDaddy.
    - Add a DMARC TXT record at `_dmarc.jayeshluthra.com`: `v=DMARC1; p=none; rua=mailto:<a mailbox you read>`.

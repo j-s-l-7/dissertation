@@ -213,6 +213,15 @@ class ChecksTest(_Built):
                                      web=self.web.replace("Not advice.", self.ed.cfg["disclaimer"])), [])
 
 
+class AdviceWordsTest(unittest.TestCase):
+    def test_macro_words_pass_and_advice_does_not(self):
+        from country_data.newsletter.checks import ADVICE
+        for fine in ("a bond sell-off", "buy-side demand", "the selloff", "a buyback", "sellers outnumbered"):
+            self.assertIsNone(ADVICE.search(fine), fine)
+        for advice in ("buy gold now", "Sell.", "time to accumulate", "a price target of 25,000"):
+            self.assertIsNotNone(ADVICE.search(advice), advice)
+
+
 class SecurityPolicyTest(_Built):
     def test_web_edition_allows_only_its_own_script_and_style(self):
         import base64
@@ -278,6 +287,13 @@ class KitTest(unittest.TestCase):
         self.assertIsNone(body["send_at"])
         self.assertEqual((body["email_template_id"], len(body["preview_text"])), (7, 140))
         self.assertEqual(body["subscriber_filter"], {"all": []})
+
+    def test_an_issue_counts_as_sent_whatever_its_figure(self):
+        from country_data.newsletter.kit import already_sent
+        kit_has = {"Nishkarsh No. 3: US 10-year Treasury yield +18 bp", "[Preview] Nishkarsh No. 4: Rupee +0.4%"}
+        self.assertTrue(already_sent(kit_has, "Nishkarsh No. 3:"))
+        self.assertFalse(already_sent(kit_has, "Nishkarsh No. 4:"))
+        self.assertFalse(already_sent(kit_has, "Nishkarsh No. 30:"))     # No. 3 is not No. 30
 
 
 class FetchTest(unittest.TestCase):

@@ -69,13 +69,53 @@ def _controls(a, day: date, folder: Path) -> dict:
 
 def cmd_build(a, cfg) -> int:
     from country_data.core.viewdata import Data
-    from country_data.newsletter import charts
     day = _day(a)
     folder = a.out / day.isoformat()
     (folder / "charts").mkdir(parents=True, exist_ok=True)
     ctl = _controls(a, day, folder)
     notes = {k: ctl[k] for k in ("opening", "lead") if ctl.get(k)}
-    ed = edition.build(Data(REPO / "data"), day, cfg, notes=notes)
+    data = Data(REPO / "data")
+    ed, plain, email, sent, web, drawn, minutes, found = _make(a, cfg, data, day, folder, notes)
+    from_note = [c for c in found if c["level"] == "error" and "owner's note" in c["message"]]
+    if from_note and len(from_note) == sum(c["level"] == "error" for c in found):
+        # the plan: a note that fails the compliance scan is dropped and the issue still goes out, with a warning
+        notes = {k: v for k, v in notes.items() if k != "opening"}
+        ed, plain, email, sent, web, drawn, minutes, found = _make(a, cfg, data, day, folder, notes)
+        found.append({"level": "warning", "check": "note", "message": "owner's note dropped: " +
+                      "; ".join(c["message"] for c in from_note)})
+    (folder / "edition.json").write_text(json.dumps(_record(ed), indent=1, default=str, ensure_ascii=False),
+                                         encoding="utf-8")
+    if ctl.get("dropped"):
+        found.append({"level": "warning", "check": "note", "message": f"owner's note dropped: {ctl['dropped']}"})
+    links = render.Links(ed, None if a.preview else cfg["web_base"])
+    hero = ed.lead.delta if ed.lead and ed.lead.delta not in (None, "unchanged") else ""
+    subject = f"{cfg['name']} No. {ed.number}: {ed.lead.label} {hero}".strip() if ed.lead else \
+        f"{cfg['name']} No. {ed.number}: the week to {ed.week_end:%d %B}"
+    status = {"date": day.isoformat(), "number": ed.number, "subject": render.plain(subject),
+              "prefix": f"{cfg['name']} No. {ed.number}:",
+              "summary": render.plain(ed.lead_text), "url": links.page() if links.root else None,
+              "held": ctl["hold"], "note": bool(notes.get("opening")), "drawn": sorted(drawn),
+              "errors": sum(c["level"] == "error" for c in found), "checks": found}
+    (folder / "status.json").write_text(json.dumps(status, indent=1, ensure_ascii=False), encoding="utf-8")
+
+    words = render.word_count(plain)
+    print(f"Nishkarsh No. {ed.number}, dated {day:%a %d %b %Y}: {words} words in the email ({minutes}-minute read), "
+          f"{len(ed.rows)} figures shown, {len(ed.held)} held back{', HELD by the owner' if ctl['hold'] else ''}")
+    print(f"  lead: {render.plain(ed.lead_text)}")
+    for label, why in ed.held:
+        print(f"  held back: {label}: {why}")
+    for c in found:
+        print(f"  {c['level'].upper()} {c['check']}: {c['message']}")
+    if len(drawn) < len(render.email_charts(ed)):
+        print("  some chart images were not made (no Chrome, or it timed out): the email leaves them out")
+    print(f"  {folder}/email.html  ·  index.html  ·  email.txt")
+    return 2 if status["errors"] else 0
+
+
+def _make(a, cfg, data, day, folder, notes):
+    """Build, draw, render and check one issue with the given owner's notes; writes the four files."""
+    from country_data.newsletter import charts
+    ed = edition.build(data, day, cfg, notes=notes)
     links = render.Links(ed, None if a.preview else cfg["web_base"])
     svgs = {name: charts.line_svg(c["lines"], render.CHART_W, render.CHART_H, hover=True)
             for name, c in render.all_charts(ed)}
@@ -95,31 +135,7 @@ def cmd_build(a, cfg) -> int:
         (folder / name).write_text(text, encoding="utf-8")
     earlier = sorted(p for p in a.out.glob("????-??-??/edition.json") if p.parent.name < day.isoformat())
     found = checks.run(ed, plain, sent, web, folder, cfg.get("min_rows", 0), earlier[-1] if earlier else None)
-    if ctl.get("dropped"):
-        found.append({"level": "warning", "check": "note", "message": f"owner's note dropped: {ctl['dropped']}"})
-    (folder / "edition.json").write_text(json.dumps(_record(ed), indent=1, default=str, ensure_ascii=False),
-                                         encoding="utf-8")
-    hero = ed.lead.delta if ed.lead and ed.lead.delta not in (None, "unchanged") else ""
-    subject = f"{cfg['name']} No. {ed.number}: {ed.lead.label} {hero}".strip() if ed.lead else \
-        f"{cfg['name']} No. {ed.number}: the week to {ed.week_end:%d %B}"
-    status = {"date": day.isoformat(), "number": ed.number, "subject": render.plain(subject),
-              "summary": render.plain(ed.lead_text), "url": links.page() if links.root else None,
-              "held": ctl["hold"], "note": bool(notes.get("opening")), "drawn": sorted(drawn),
-              "errors": sum(c["level"] == "error" for c in found), "checks": found}
-    (folder / "status.json").write_text(json.dumps(status, indent=1, ensure_ascii=False), encoding="utf-8")
-
-    words = render.word_count(plain)
-    print(f"Nishkarsh No. {ed.number}, dated {day:%a %d %b %Y}: {words} words in the email ({minutes}-minute read), "
-          f"{len(ed.rows)} figures shown, {len(ed.held)} held back{', HELD by the owner' if ctl['hold'] else ''}")
-    print(f"  lead: {render.plain(ed.lead_text)}")
-    for label, why in ed.held:
-        print(f"  held back: {label}: {why}")
-    for c in found:
-        print(f"  {c['level'].upper()} {c['check']}: {c['message']}")
-    if len(drawn) < len(render.email_charts(ed)):
-        print("  some chart images were not made (no Chrome, or it timed out): the email leaves them out")
-    print(f"  {folder}/email.html  ·  index.html  ·  email.txt")
-    return 2 if status["errors"] else 0
+    return ed, plain, email, sent, web, drawn, minutes, found
 
 
 def _record(ed: edition.Edition) -> dict:
@@ -178,7 +194,9 @@ def cmd_send(a, cfg) -> int:
     html = (a.out / day.isoformat() / "kit.html").read_text(encoding="utf-8")
     now = datetime.now(timezone.utc)
     if a.mode == "draft":
-        body = kit.payload(f"[Draft test] {st['subject']}", html, st["summary"], None, os.environ.get("KIT_TEMPLATE_ID"))
+        # with KIT_PREVIEW_FILTER set, Kit shows the draft's recipients: check it is only the owner before any preview
+        body = kit.payload(f"[Draft test] {st['subject']}", html, st["summary"], None, os.environ.get("KIT_TEMPLATE_ID"),
+                           os.environ.get("KIT_PREVIEW_FILTER"))
     elif not live:
         flt = os.environ.get("KIT_PREVIEW_FILTER")
         if not flt:
@@ -191,8 +209,8 @@ def cmd_send(a, cfg) -> int:
         if not st["url"] or not site.wait_live(st["url"], timeout=60):
             print("not sent: the web edition is not live, and the email's images and links point at it")
             return 1
-        if st["subject"] in kit.subjects(key):
-            print(f"already in Kit, not sent again: {st['subject']}")
+        if kit.already_sent(kit.subjects(key), st["prefix"]):
+            print(f"already in Kit, not sent again: {st['prefix']}")
             return 0
         body = kit.payload(st["subject"], html, st["summary"], (now + timedelta(minutes=15)).isoformat(timespec="seconds"),
                            os.environ.get("KIT_TEMPLATE_ID"))

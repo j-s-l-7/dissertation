@@ -1050,12 +1050,13 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 
 </details>
 
-<details><summary><code>country_data/newsletter/kit.py</code>: 4 functions and classes</summary>
+<details><summary><code>country_data/newsletter/kit.py</code>: 5 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `class KitError` |  |
 | `subjects` | Subjects of the broadcasts already in the account (first 500). |
+| `already_sent` | True if a broadcast for this issue exists (previews and drafts are prefixed "[...]" and do not count). |
 | `payload` | The create-broadcast body. send_at None makes a draft (nothing is sent): the owner's first test call. |
 | `create` |  |
 

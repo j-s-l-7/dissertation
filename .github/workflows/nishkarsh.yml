@@ -64,12 +64,16 @@ jobs:
         if: env.MODE != 'probe'
         run: python scripts/reports/newsletter.py build --controls github $DATE_ARG
 
-      - name: Keep the built issue with the run
+      # only the check results: run artifacts of a public repository can be downloaded by any GitHub user, and a
+      # held or dry-run issue must not be readable before it is sent
+      - name: Keep the check results with the run
         if: always() && env.MODE != 'probe'
         uses: actions/upload-artifact@v4
         with:
-          name: nishkarsh-issue
-          path: data/newsletter/
+          name: nishkarsh-checks
+          path: |
+            data/newsletter/*/status.json
+            data/newsletter/*/fetch.json
           retention-days: 30
 
       - name: Check out the site repository

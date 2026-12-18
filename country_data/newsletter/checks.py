@@ -23,7 +23,7 @@ RANGES = {"rate": (-5.0, 30.0), "fx": (1e-6, 1e6), "index": (1e-6, 1e5), "gauge"
           "usd": (1e-6, 1e6), "contracts": (-1e7, 1e7)}
 ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
 TICKER = re.compile(r"\b(?:NSE|BSE)\s*[:\-]\s*[A-Z][A-Z0-9&\-]{1,15}\b")
-ADVICE = re.compile(r"\b(?:buy|sell|accumulate|book(?:ing)? (?:your )?profits?|stop[- ]?loss|price target|"
+ADVICE = re.compile(r"\b(?:(?:buy|sell)(?![-\w])|accumulate|book(?:ing)? (?:your )?profits?|stop[- ]?loss|price target|"
                     r"target price|multibagger|multi-bagger|guaranteed (?:returns?|profits?|gains?)|sure[- ]shot|"
                     r"must[- ]own|go long|go short)\b", re.I)
 MONTHS = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"

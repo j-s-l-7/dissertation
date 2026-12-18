@@ -381,7 +381,7 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 ../venv/bin/python scripts/reports/track_c_score.py          # macro-investing scorecard
 ../venv/bin/python -m country_data status            # what is stored, by layer
 ../venv/bin/python -m country_data verify            # cross-checks between sources
-../venv/bin/python -m unittest discover -s tests -t .  # offline tests (91; or: make test)
+../venv/bin/python -m unittest discover -s tests -t .  # offline tests (93; or: make test)
 
 # country series
 ../venv/bin/python -m country_data run-all --parallel 18 --no-wikipedia   # everything (what the daily block runs)

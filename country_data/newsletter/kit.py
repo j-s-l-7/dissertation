@@ -6,7 +6,8 @@ the secret KIT_API_KEY, a verified sending domain, and optionally
     as it is rather than inside Kit's default design;
   - KIT_PREVIEW_FILTER: Kit's subscriber_filter (JSON) selecting only the owner, for previews and dry runs.
 Kit requires {{ unsubscribe_url }} and {{ address }} in the body; render.email_html(kit=True) puts both in the footer.
-Before creating a broadcast, the subjects already in Kit are checked, so a re-run never sends an issue twice.
+Before sending, Kit's broadcasts are checked for one whose subject starts with the issue's "<name> No. <n>:", so a
+re-run never sends an issue twice, even when the data moved in between and the subject's figure changed.
 """
 from __future__ import annotations
 
@@ -45,6 +46,11 @@ def subjects(key: str) -> set[str]:
             break
         after = info.get("end_cursor")
     return out
+
+
+def already_sent(subjects_in_kit: set[str], prefix: str) -> bool:
+    """True if a broadcast for this issue exists (previews and drafts are prefixed "[...]" and do not count)."""
+    return any(sub.startswith(prefix) for sub in subjects_in_kit)
 
 
 def payload(subject: str, html: str, preview_text: str, send_at: str | None, template_id: str | None = None,
