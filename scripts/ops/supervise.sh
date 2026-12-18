@@ -47,9 +47,14 @@ while true; do
     since=$(date '+%Y-%m-%dT%H:%M')
     # bulk files first (BIS: only those newer at the BIS; IMF: about 40 all-country downloads), then the catalogue rows
     # they imply, so run-all reads current files and new keys
-    "$PY" -m country_data bulk bis_refresh imf >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    # at most 2 hours: on 17 Dec 2026 a dead connection kept the IMF step retrying for 18 hours (perl's alarm, since
+    # macOS has no `timeout`; the step is killed and the refresh goes on with the files already stored)
+    perl -e 'alarm shift; exec @ARGV' 7200 "$PY" -m country_data bulk bis_refresh imf >> "$REPO/data/logs/scheduled-daily.log" 2>&1 \
+      || log "bulk BIS/IMF step stopped or failed (2-hour limit); refresh continues with stored files"
     "$PY" -m country_data universe build >> "$REPO/data/logs/scheduled-daily.log" 2>&1
-    "$PY" -m country_data run-all --parallel 18 --no-wikipedia >> "$REPO/data/logs/scheduled-daily.log" 2>&1
+    # 6 at once, not 18: on a phone hotspot 18 parallel jobs exhausted its DNS (12,276 NameResolutionErrors on
+    # 17 Dec 2026); with 6 the same refresh stored 18,554 series with no DNS error
+    "$PY" -m country_data run-all --parallel 6 --no-wikipedia >> "$REPO/data/logs/scheduled-daily.log" 2>&1
     # did it store anything? (on 16 Dec 2026 a run with no internet stored nothing and only the logs showed it)
     if ! "$PY" scripts/ops/run_gate.py --since "$since" >> "$REPO/data/logs/scheduled-daily.log" 2>&1; then
       log "run gate failed: see data/curated/run_gate.json"
