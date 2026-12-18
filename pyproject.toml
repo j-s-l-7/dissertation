@@ -20,6 +20,7 @@ dependencies = [
   "uvicorn>=0.55",
   "pandera>=0.36",        # table schemas for the stored data (country_data/quality/schemas.py)
   "duckdb>=2.0",          # SQL over the parquet files (scaling plan, phase 3)
+  "pypdf>=7.0",           # PDF text (PBoC bankers' survey annex tables), BSD licence
 ]
 
 [project.optional-dependencies]

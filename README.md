@@ -126,12 +126,12 @@ China and India. A cell counts only when its series is current.
 | 15 Dec, cautious | 88.4% | counting the 3 exclusions not yet checked at source as missing |
 | 16 Dec | **94.3%** (123.5 of 131 cells) | Fed curves current again; euro-area real yields and breakevens (Bundesbank linkers); UK and Japanese lending surveys; UK carry continued with the BoE 3-month OIS rate; euro-area international debt; India valuation (bottom-up) |
 | 16 Dec, cautious | 92.9% | counting the 2 exclusions not yet checked at source as missing (Japan's financial conditions checked: no source) |
+| 18 Dec | **95.0%** (124.5 of 131 cells) | China's lending survey: the PBoC bankers' survey from its PDF reports, 2009 Q1 to 2025 Q4 (no 2026 round published yet) |
 
 **What still stops 100% (7.5 cells, 16 Dec):** China's and India's daily overnight rates and India's curve (sites
 blocked: Shibor unreachable, FBIL captcha; 1.5); Japanese real yields (no free breakeven file found yet; 1); valuations
 for the euro area, UK, Japan, Canada and China (2.5: Japan needs your decision on JPX's terms, the others a
-bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); China's and India's lending surveys
-(press releases only; 2); China's retail sales (NBS blocks scripts; 0.5).
+bottom-up build from filings, see known issue `valuation-bottom-up-coverage`); India's lending survey (RBI's archive answers 403; 1); China's retail sales (NBS blocks scripts; 0.5).
 
 **Extended score (18 Dec): 26.2% (11 of 42 cells)**, printed by `make score` under the main table and scored
 separately so the 94.3% stays comparable. It counts what macro funds also use: central bank balance sheets (all 7),

@@ -331,6 +331,14 @@ terms = "OECD data: CC BY 4.0"
 note = "CC BY 4.0"
 
 [[source]]
+name = "pbcbs"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "People's Bank of China bankers' survey (pbc.gov.cn quarterly reports): website legal notice not readable (script link); terms unverified"
+note = "pbc.gov.cn legal-notice link is a script placeholder (checked 2026-12-18)"
+
+[[source]]
 name = "pinksheet"
 research = "yes"
 commercial = "attribution"

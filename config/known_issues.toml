@@ -472,3 +472,13 @@ effect = "No Australian, New Zealand or Swiss daily curve; the scaling plan's ke
 status = "open"
 fix = "Not worked around (a 403 means stop). Ask the RBA about automated access or download the F2 table by hand; look for a current SNB daily cube."
 
+[[issue]]
+id = "chn-pboc-bankers-survey-2026"
+market = "CHN"
+period = "from 2026 Q1"
+found = "2026-12-18"
+mechanism = "The PBoC's bankers' survey (68 quarterly reports, 2009 Q1 to 2025 Q4, read from the PDF annex tables with pypdf) has no 2026 round in its list as of 18 Dec 2026; the 2025 Q4 report was published on 23 Jan 2026. One old report's PDF link is dead (404); its quarters are covered by the overlapping annexes of later reports."
+effect = "CHN.PBOC.* end at 2025 Q4 (dated 2026-03-31). The coverage score counts China's lending-survey cell as stored until about 5 Jan 2027 (quarterly allowance 280 days), then as stale."
+status = "open"
+fix = "The weekly list check picks up any new report automatically; if the PBoC has stopped the survey, record that and mark the cell partial."
+

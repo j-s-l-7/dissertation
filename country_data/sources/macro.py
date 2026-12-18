@@ -18,6 +18,7 @@ source_code formats:
   fedkw      "THREEFYTP1000.B"        Fed Kim-Wright model: term premium on the 10-year zero-coupon yield, daily
   riksbank   "SEGVB10YC"              Riksbank SWEA API: Swedish government bond yields, daily
   norgesbank "B.10Y.GBON"              Norges Bank SDMX API: Norwegian government bond yields, daily
+  pbcbs      "loan_demand"            PBoC bankers survey annex tables (PDF): overall loan demand, loan approval and other indices
   boj        "FM01:STRDCLUCON"        Bank of Japan time-series API, database:series (overnight call rate from 1985)
   chicagofed "NFCI"                   Chicago Fed financial conditions indices (NFCI, ANFCI, subindices), weekly from 1971
                                       (api.data.chicagofed.org; the old chicagofed.org file stopped in April 2026)
@@ -60,6 +61,7 @@ LICENCES = {
     "fedgsw": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2007)",
     "fedtips": "Federal Reserve Board staff research data (public domain; cite Gurkaynak, Sack and Wright 2010)",
     "fedkw": "Federal Reserve Board staff research data (public domain; cite Kim and Wright 2005)",
+    "pbcbs": "People's Bank of China bankers' survey (pbc.gov.cn quarterly reports): website legal notice not readable (script link); terms unverified",
     "riksbank": "Sveriges Riksbank open data (SWEA API): free reuse, state 'Sveriges riksbank' and the date as source",
     "norgesbank": "Norges Bank open data (data.norges-bank.no SDMX API): licence text not found on its open-data page",
     "fedh15": "Federal Reserve Board H.15 (public domain)",
@@ -428,6 +430,88 @@ def fetch_rbibls(source_code: str, kind: str = "") -> pd.Series:
     if not out:
         raise NoData(f"RBI Bank Lending Survey: no '{source_code}' values parsed")
     return pd.Series(out).sort_index()
+
+
+# ---- People's Bank of China bankers' survey (quarterly PDF reports with an index table annex) ----
+
+PBC_BS_BASE = "https://www.pbc.gov.cn/diaochatongjisi/116219/116227/"
+PBC_BS_COLS = ["macro_heat", "monetary_policy", "loan_demand", "loan_demand_mfg", "loan_demand_infra", "loan_demand_large",
+               "loan_demand_medium", "loan_demand_small", "loan_approval", "banking_climate", "bank_profit"]
+
+
+def pbc_bs_table(text: str) -> pd.DataFrame:
+    """The annex table of one report ('2022.Q4 17.4 68.0 ...', eleven indices in per cent) -> one row per quarter."""
+    rows = re.findall(r"(\d{4})\.Q([1-4])((?:\s+-?\d+(?:\.\d+)?){11})(?!\.?\d)", text)
+    out = pd.DataFrame([[float(v) for v in vals.split()] for _, _, vals in rows], columns=PBC_BS_COLS)
+    out.index = pd.PeriodIndex([f"{y}Q{q}" for y, q, _ in rows], freq="Q")
+    return out[~out.index.duplicated(keep="last")]
+
+
+def _pbc_bs_reports() -> list[str]:
+    """Report page paths (newest first) for every bankers' survey report in the PBoC's survey-and-analysis list
+    (its plain paged index: index.html, then 11874-2.html ...); the list is kept a week."""
+    first = _cached("pbc_bs/list_1.html", PBC_BS_BASE + "index.html", max_age_h=24 * 7).read_text(errors="ignore")
+    last = max([int(n) for n in re.findall(r"11874-(\d+)\.html", first)] or [1])
+    pages = [first]
+    for n in range(2, last + 1):
+        if not (RAW / f"pbc_bs/list_{n}.html").exists():
+            time.sleep(1.5)
+        pages.append(_cached(f"pbc_bs/list_{n}.html", f"{PBC_BS_BASE}11874-{n}.html", max_age_h=24 * 7)
+                     .read_text(errors="ignore"))
+    out = []
+    for page in pages:
+        out += [h for h, t in re.findall(r'href="([^"]+/index\.html)"[^>]*>([^<]*)</a>', page) if "银行家问卷调查" in t]
+    return list(dict.fromkeys(out))
+
+
+def fetch_pbcbs(source_code: str, kind: str = "") -> pd.Series:
+    """'loan_demand', 'loan_approval', ... (PBC_BS_COLS) -> the bankers' survey index in per cent (above 50 = more
+    or easier), one value per survey quarter from the newest report that lists it, dated at the end of the next
+    quarter: a round is published in the month after its quarter (2025 Q4 on 23 Jan 2026), so an as-of join never
+    reads it before release (known issue period-end-labels). Report pages and PDFs are kept once fetched
+    (data/raw/macro/pbc_bs/); text from the PDFs with pypdf."""
+    from pypdf import PdfReader
+    if source_code not in PBC_BS_COLS:
+        raise NoData(f"PBoC bankers' survey: unknown index {source_code}")
+    (RAW / "pbc_bs").mkdir(parents=True, exist_ok=True)
+    tables = []
+    for path in _pbc_bs_reports():
+        key = path.strip("/").split("/")[-2]
+        page = RAW / "pbc_bs" / f"{key}.html"
+        if not page.exists():
+            time.sleep(1.5)
+            r = requests.get("https://www.pbc.gov.cn" + path, headers=HEADERS, timeout=60)
+            r.raise_for_status()
+            page.write_bytes(r.content)
+        pdfs = re.findall(r'href="([^"]+\.pdf)"', page.read_text(errors="ignore"), re.I)
+        if not pdfs:
+            continue
+        pdf = RAW / "pbc_bs" / f"{key}.pdf"
+        gone = pdf.with_suffix(".missing")  # an old report whose PDF link is dead: not asked for again
+        if gone.exists():
+            continue
+        if not pdf.exists():
+            time.sleep(1.5)
+            url = pdfs[0] if pdfs[0].startswith("http") else "https://www.pbc.gov.cn" + pdfs[0]
+            r = requests.get(url, headers=HEADERS, timeout=120)
+            if r.status_code == 404:
+                gone.write_text(url)
+                continue
+            r.raise_for_status()
+            pdf.write_bytes(r.content)
+        try:
+            text = "".join(p.extract_text() or "" for p in PdfReader(pdf).pages)
+        except Exception:  # an unreadable PDF is skipped; the overlapping annexes of other reports cover its quarters
+            continue
+        tables.append(pbc_bs_table(text))
+    if not tables:
+        raise NoData("PBoC bankers' survey: no annex tables parsed")
+    # reports are listed newest first: the first table that lists a quarter wins
+    t = pd.concat(tables)
+    t = t[~t.index.duplicated(keep="first")].sort_index()
+    s = t[source_code].dropna()
+    s.index = (s.index + 1).to_timestamp(how="end").normalize()
+    return s
 
 
 # ---- Nordic central banks: government bond yields (daily) ----

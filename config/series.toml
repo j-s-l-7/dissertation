@@ -2526,6 +2526,9 @@ rows = [
 [layers.credit_quarterly]
 freq = "Q"
 rows = [
+  ["CHN.PBOC.LOAN_DEMAND", "CHN", "pbcbs", "loan_demand", "Bankers' survey: overall loan demand index, above 50 = rising (PBoC), dated a quarter after the survey quarter", "index (50 = no change)", "", "survey_balance"],
+  ["CHN.PBOC.LOAN_APPROVAL", "CHN", "pbcbs", "loan_approval", "Bankers' survey: bank loan approval index, above 50 = easier (PBoC), dated a quarter after the survey quarter", "index (50 = no change)", "", "survey_balance"],
+  ["CHN.PBOC.MONPOL_SENTIMENT", "CHN", "pbcbs", "monetary_policy", "Bankers' survey: monetary policy sentiment index, above 50 = seen as loose (PBoC), dated a quarter after the survey quarter", "index (50 = no change)", "", "survey_balance"],
   ["CAN.SLOS.BUS_LEND", "CAN", "bocq", "SLOS_BUS_LEND", "Senior Loan Officer Survey: overall business lending conditions, balance of opinion (BoC)", "balance", "", "survey_balance"],
   ["GBR.CCS.CREDIT_AVAIL", "GBR", "boeccs", "Corporate annex|How has the availability of credit provided to the corporate sector overall changed?|Past three months", "Credit Conditions Survey: availability of credit to the corporate sector, past three months, net balance (BoE; positive = more available), from 2007Q2; dated at the end of the quarter of publication, the quarter after the survey quarter", "balance", "", "survey_balance"],
   ["GBR.CCS.SECURED_AVAIL", "GBR", "boeccs", "Secured annex|How has the availability of secured credit provided to households changed?|Past three months", "Credit Conditions Survey: availability of secured credit to households, past three months, net balance (BoE; positive = more available), from 2007Q2; dated at the end of the quarter of publication, the quarter after the survey quarter", "balance", "", "survey_balance"],

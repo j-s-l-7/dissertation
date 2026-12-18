@@ -234,7 +234,7 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 
 </details>
 
-<details><summary><code>country_data/sources/macro.py</code>: 29 functions and classes</summary>
+<details><summary><code>country_data/sources/macro.py</code>: 31 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -250,6 +250,8 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 | `fetch_boeccs` | '<sheet>|<question, as its row starts>|<Past three months or Next three months>' -> net percentage balance, dated at the end of the quarter after the survey ... |
 | `rbi_bls_value` | The All Sectors net response for the assessed quarter in Table <table> of one release page, or None. |
 | `fetch_rbibls` | 'demand' or 'terms' -> the All Sectors net response (per cent; positive = more demand, or easier terms) for each assessed quarter, dated at the end of the ... |
+| `pbc_bs_table` | The annex table of one report ('2022.Q4 17.4 68.0 ...', eleven indices in per cent) -> one row per quarter. |
+| `fetch_pbcbs` | 'loan_demand', 'loan_approval', ... (PBC_BS_COLS) -> the bankers' survey index in per cent (above 50 = more or easier), one value per survey quarter from the ... |
 | `fetch_riksbank` | SWEA series id (SEGVB2YC, SEGVB5YC, SEGVB10YC: government bonds 2, 5, 10 years) -> daily per cent, from 1987. One request per series, kept 20 hours. |
 | `fetch_norgesbank` | GOVT_GENERIC_RATES key (B.3Y.GBON, B.5Y.GBON, B.10Y.GBON: generic government bond yields) -> daily per cent. |
 | `gdpnow_series` | Real GDP growth nowcast (% a year, annualised) of the quarter being forecast, one value per forecast date: the TrackingArchives sheet for past quarters plus ... |

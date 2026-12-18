@@ -88,3 +88,14 @@ class GdpNowTest(unittest.TestCase):
             s = gdpnow_series(p)
         self.assertEqual([str(d.date()) for d in s.index], ["2026-10-27", "2026-10-28", "2026-10-29", "2026-12-17"])
         self.assertEqual(float(s.iloc[-1]), 1.47)
+
+
+class PbcBankersSurveyTest(unittest.TestCase):
+    def test_annex_rows_become_quarters(self):
+        from country_data.sources.macro import pbc_bs_table
+        text = ("单位：% 2025.Q3 34.4 71.1 52.8 56.9 53.9 50.8 52.1 57.7 53.4 64.2 56.0\n"
+                "2025.Q4 33.6 68.0 55.5 57.4 53.1 49.2 53.7 59.9 53.1 64.7 58.4WWW.PBC.GOV.CN 4")
+        t = pbc_bs_table(text)
+        self.assertEqual([str(q) for q in t.index], ["2025Q3", "2025Q4"])
+        self.assertEqual(t.loc[pd.Period("2025Q4", freq="Q"), "loan_demand"], 55.5)
+        self.assertEqual(t.loc[pd.Period("2025Q4", freq="Q"), "loan_approval"], 53.1)
