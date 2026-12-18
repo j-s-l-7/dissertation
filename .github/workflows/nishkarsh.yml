@@ -1,0 +1,100 @@
+# Nishkarsh, the weekly newsletter: fetch, build, check, publish and send on GitHub's machines, not the owner's Mac.
+# Set-up, secrets and the owner's controls (HOLD and NOTE issues): docs/NEWSLETTER.md.
+# Every secret is optional until its step is wanted: without KIT_API_KEY nothing is sent, without
+# NISHKARSH_DEPLOY_KEY nothing is published, and until go_live in config/newsletter.toml only the owner gets the issue.
+name: Nishkarsh weekly
+
+on:
+  schedule:
+    - cron: "17 20 * * 5"   # Friday 20:17 UTC (Saturday 01:47 IST): build, check, preview to the owner
+    - cron: "47 2 * * 6"    # Saturday 02:47 UTC (08:17 IST): rebuild, check, publish, send
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe = fetch only; preview = to the owner; send; draft = one Kit draft (the first test)"
+        type: choice
+        options: [probe, preview, send, draft]
+        default: probe
+      date:
+        description: "the issue's Saturday as YYYY-MM-DD (empty: this week's)"
+        required: false
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: nishkarsh
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '17 20 * * 5' && 'preview' || 'send') }}
+      DATE_ARG: ${{ inputs.date && format('--date {0}', inputs.date) || '' }}
+      GH_TOKEN: ${{ github.token }}
+      KIT_API_KEY: ${{ secrets.KIT_API_KEY }}
+      KIT_TEMPLATE_ID: ${{ secrets.KIT_TEMPLATE_ID }}
+      KIT_PREVIEW_FILTER: ${{ secrets.KIT_PREVIEW_FILTER }}
+      HC_URL: ${{ secrets.HEALTHCHECK_URL }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      HAS_DEPLOY_KEY: ${{ secrets.NISHKARSH_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the project's declared dependencies
+        run: |
+          python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > "$RUNNER_TEMP/requirements.txt"
+          pip install -r "$RUNNER_TEMP/requirements.txt"
+
+      - name: Tell the monitor the run started
+        if: env.MODE == 'send' && env.HC_URL != ''
+        run: curl -fsS -m 10 --retry 3 "$HC_URL/start" || true
+
+      - name: Fetch the series the issue prints
+        run: python scripts/reports/newsletter.py fetch $DATE_ARG
+
+      - name: Build and check the issue
+        if: env.MODE != 'probe'
+        run: python scripts/reports/newsletter.py build --controls github $DATE_ARG
+
+      - name: Keep the built issue with the run
+        if: always() && env.MODE != 'probe'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nishkarsh-issue
+          path: data/newsletter/
+          retention-days: 30
+
+      - name: Check out the site repository
+        if: env.MODE == 'send' && env.HAS_DEPLOY_KEY == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/nishkarsh
+          ssh-key: ${{ secrets.NISHKARSH_DEPLOY_KEY }}
+          path: site
+
+      - name: Publish the web edition
+        if: env.MODE == 'send' && env.HAS_DEPLOY_KEY == 'true'
+        run: python scripts/reports/newsletter.py publish --site site $DATE_ARG
+
+      - name: Send through Kit
+        if: env.MODE != 'probe'
+        run: python scripts/reports/newsletter.py send --mode "$MODE" $DATE_ARG
+
+      - name: Tell the monitor the run finished
+        if: success() && env.MODE == 'send' && env.HC_URL != ''
+        run: curl -fsS -m 10 --retry 3 "$HC_URL" || true
+
+      - name: Alert the owner
+        if: failure()
+        run: |
+          msg="Nishkarsh: the $MODE run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$NTFY_TOPIC" ]; then curl -fsS -m 10 -H "Title: Nishkarsh" -d "$msg" "https://ntfy.sh/$NTFY_TOPIC" || true; fi
+          if [ -n "$HC_URL" ]; then curl -fsS -m 10 "$HC_URL/fail" || true; fi

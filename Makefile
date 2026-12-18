@@ -4,7 +4,7 @@
 
 PY := ../venv/bin/python
 
-.PHONY: help test maps maps-check inventory score quality licences local-ai status verify refresh serve viewer start stop log
+.PHONY: help test maps maps-check inventory score quality licences local-ai newsletter status verify refresh serve viewer start stop log
 
 help:            ## list these commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -32,6 +32,9 @@ licences:        ## what each source allows, and how much data is usable commerc
 
 local-ai:        ## Resurrection AI without an API key: the local model server (Qwen3 + tool-call adapter, 127.0.0.1:8765)
 	../dl-env/bin/python scripts/models/dl/slm_serve.py
+
+newsletter:      ## this week's Nishkarsh issue as a local preview (data/newsletter/<Saturday>/); sends nothing
+	$(PY) scripts/reports/newsletter.py --preview
 
 status:          ## what is stored, by layer
 	$(PY) -m country_data status

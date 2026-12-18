@@ -1,0 +1,521 @@
+# Nishkarsh (निष्कर्ष), the weekly newsletter built from this database. `make newsletter` writes one issue to
+# data/newsletter/<Saturday>/: email.html and email.txt (the short letter), index.html (the full web edition the
+# letter links into, section by section) and charts/. Code: country_data/newsletter. Nothing is sent or uploaded.
+#
+# Every figure passes the publishing gate (country_data/newsletter/gate.py): its source allows commercial use and
+# redistribution in config/licences.toml, its data are within the freshness limit (or the row's max_age, in days),
+# and no open known issue names the series. A row that fails is held back and listed in the web edition's data
+# note; nothing is printed in its place.
+#
+# Sections, and rows within them, run in order of importance for an India-based investor. Rows with the same
+# `bullet` share one line; `head` names that line; `short` is the row's name after the first. `email = false` keeps
+# a row to the web edition. `lead = true` lets a row be the week's one number: the lead is the candidate whose weekly
+# change is largest against its own usual weekly change, if at least `min_move` (in the change's unit).
+# style: rate (level in %, change in bp), fx (change in %), index, gauge (two decimals), usd, contracts.
+
+name = "Nishkarsh"
+name_hi = "निष्कर्ष"
+author = "Jayesh Luthra"
+dek = "The week's world economy for Indian investors, every number sourced"
+web_base = "https://jayeshluthra.com/nishkarsh"
+first_issue = 2026-12-19
+go_live = 2027-02-06           # until this Saturday the weekly job publishes nothing and sends only the owner's preview
+min_rows = 28                 # fewer figures than this passing the gate stops the send
+subscribe_url = ""            # the Kit sign-up page once it exists; linked from the web edition and the archive
+name_note = "The name Nishkarsh (निष्कर्ष, “conclusion”) was formed from the names of the people closest to Jayesh."
+method = "Every number comes from the publisher named beside it. Weekly and monthly changes, and rupee rates against currencies other than the US dollar, are calculated by Nishkarsh from the published figures; the sentences around them are written by code from the same figures."
+disclaimer = "Nishkarsh is general commentary on the world economy and markets, for information and education. It is not investment advice and not a recommendation to buy, sell or hold any security. Jayesh Luthra is not registered with SEBI as an investment adviser or a research analyst. Publishers revise their data; check the source before relying on a figure."
+
+[publishers]
+bisxru = "BIS"
+bisbulk = "BIS"
+bis = "BIS"
+ecb = "ECB"
+fedh15 = "Federal Reserve H.15"
+fedtips = "Federal Reserve Board"
+fedgsw = "Federal Reserve Board"
+fedkw = "Federal Reserve Board"
+nyfed = "New York Fed"
+boeiadb = "Bank of England"
+boecurve = "Bank of England"
+boj = "Bank of Japan"
+boc = "Bank of Canada"
+chicagofed = "Chicago Fed"
+cot = "CFTC"
+pinksheet = "World Bank"
+oecdsdmx = "OECD"
+
+[[section]]
+id = "india"
+title = "India"
+more = "More on India"
+blurb = "The rupee against the dollar and the currencies of India's big trading partners, and India's slower-moving indicators."
+
+[[section]]
+id = "rates"
+title = "Interest rates"
+more = "More on rates"
+blurb = "US Treasury yields set the price of money worldwide, India included. Below them, the overnight rates central banks steer, and ten-year yields elsewhere."
+
+[[section]]
+id = "commodities"
+title = "Commodities"
+more = "More on commodities"
+blurb = "Monthly average prices from the World Bank's Pink Sheet for goods that weigh heavily in India's import bill."
+
+[[section]]
+id = "risk"
+title = "Risk gauges"
+more = "More on risk"
+blurb = "Indexes that sum up many market measures of strain in one number each."
+
+[[section]]
+id = "positioning"
+title = "Positioning"
+more = "More on positioning"
+blurb = "What speculators hold in US futures: the CFTC's Commitments of Traders report, positions as of each Tuesday, published on Friday. Non-commercial traders' long contracts minus short ones."
+
+# India ------------------------------------------------------------------------------------------------------------
+
+[[row]]
+section = "india"
+code = "IND.FXB.USDINR"
+label = "Rupee per US dollar"
+style = "fx"
+prefix = "₹"
+say = "The rupee"
+after = "against the US dollar"
+up = "weakened"
+down = "strengthened"
+up_noun = "weakening"
+down_noun = "strengthening"
+up_note = "weaker rupee"
+down_note = "stronger rupee"
+record_high = "the weakest rupee in the BIS daily series, which begins in {start}"
+record_low = "the strongest rupee in the BIS daily series since it began in {start}"
+lead = true
+
+[[row]]
+section = "india"
+code = "IND.FXO.INREUR"
+label = "Rupee per euro"
+short = "euro"
+head = "Rupee against other currencies"
+bullet = "crosses"
+style = "fx"
+prefix = "₹"
+
+[[row]]
+section = "india"
+key = "IND.CROSS.INRGBP"
+code = "IND.FXO.INREUR"
+divide = "GBR.FXO.GBPEUR"
+label = "Rupee per pound"
+short = "pound"
+bullet = "crosses"
+style = "fx"
+prefix = "₹"
+
+[[row]]
+section = "india"
+key = "IND.CROSS.INRJPY100"
+code = "IND.FXO.INREUR"
+divide = "JPN.FXO.JPYEUR"
+scale = 100
+label = "Rupee per 100 yen"
+short = "100 yen"
+bullet = "crosses"
+style = "fx"
+prefix = "₹"
+
+[[row]]
+section = "india"
+key = "IND.CROSS.INRCNY"
+code = "IND.FXO.INREUR"
+divide = "CHN.FXO.CNYEUR"
+label = "Rupee per yuan"
+short = "yuan"
+bullet = "crosses"
+style = "fx"
+prefix = "₹"
+format = "{:,.3f}"
+
+[[row]]
+section = "india"
+code = "IND.OECD.CLI"
+label = "OECD leading indicator for India"
+note = "100 = trend"
+style = "index"
+format = "{:,.2f}"
+change_format = "{:+.2f}"
+
+[[row]]
+section = "india"
+code = "IND.EER.REAL_BROAD"
+label = "Rupee's real effective exchange rate"
+note = "2020 = 100"
+style = "index"
+change = "pct"
+up_note = "stronger"
+down_note = "weaker"
+
+[[row]]
+section = "india"
+code = "IND.RATE.POLICY"
+label = "RBI policy rate"
+style = "rate"
+max_age = 45
+
+[[row]]
+section = "india"
+code = "IND.CPI.M_YOY"
+label = "India consumer price inflation"
+style = "rate"
+change = "pp"
+
+# Interest rates ---------------------------------------------------------------------------------------------------
+
+[[row]]
+section = "rates"
+code = "USA.YLD.10Y_D"
+label = "US 10-year Treasury yield"
+short = "10-year"
+bullet = "ust"
+style = "rate"
+say = "The US 10-year Treasury yield"
+lead = true
+min_move = 5
+
+[[row]]
+section = "rates"
+code = "USA.YLD.2Y_D"
+label = "US 2-year Treasury yield"
+short = "2-year"
+bullet = "ust"
+style = "rate"
+say = "The US 2-year Treasury yield"
+lead = true
+min_move = 5
+
+[[row]]
+section = "rates"
+code = "USA.YLD.3M_D"
+label = "US 3-month Treasury bill yield"
+short = "3-month"
+bullet = "ust"
+style = "rate"
+email = false
+
+[[row]]
+section = "rates"
+code = "USA.BEI.10Y_ZC"
+label = "US 10-year breakeven inflation"
+short = "breakeven inflation"
+head = "Inside the US 10-year"
+bullet = "parts"
+style = "rate"
+
+[[row]]
+section = "rates"
+code = "USA.REAL.10Y_ZC"
+label = "US 10-year real yield (TIPS)"
+short = "real yield"
+bullet = "parts"
+style = "rate"
+
+[[row]]
+section = "rates"
+code = "USA.TP.10Y"
+label = "US 10-year term premium (Kim-Wright)"
+short = "term premium"
+bullet = "parts"
+style = "rate"
+suffix = " pp"
+
+[[row]]
+section = "rates"
+code = "USA.RATE.EFFR"
+label = "Effective federal funds rate"
+short = "Fed funds"
+head = "Overnight rates"
+bullet = "overnight"
+style = "rate"
+say = "The effective federal funds rate"
+lead = true
+min_move = 10
+
+[[row]]
+section = "rates"
+code = "EMU.RATE.ESTR"
+label = "Euro short-term rate (€STR)"
+short = "€STR"
+bullet = "overnight"
+style = "rate"
+say = "The euro short-term rate"
+lead = true
+min_move = 10
+
+[[row]]
+section = "rates"
+code = "GBR.RATE.SONIA"
+label = "Sterling overnight index average (SONIA)"
+short = "SONIA"
+bullet = "overnight"
+style = "rate"
+say = "SONIA, the UK overnight rate,"
+lead = true
+min_move = 10
+
+[[row]]
+section = "rates"
+code = "JPN.RATE.TONA"
+label = "Tokyo overnight average rate (TONA)"
+short = "TONA"
+bullet = "overnight"
+style = "rate"
+say = "TONA, Japan's overnight rate,"
+lead = true
+min_move = 10
+
+[[row]]
+section = "rates"
+code = "CAN.RATE.CORRA"
+label = "Canadian overnight repo rate average (CORRA)"
+short = "CORRA"
+bullet = "overnight"
+style = "rate"
+email = false
+
+[[row]]
+section = "rates"
+code = "EMU.YLD.10Y_AAA"
+label = "Euro-area AAA 10-year yield"
+short = "euro-area AAA"
+head = "Other 10-year yields"
+bullet = "tenyear"
+style = "rate"
+say = "The euro-area AAA 10-year yield"
+lead = true
+min_move = 5
+
+[[row]]
+section = "rates"
+code = "GBR.YLD.10Y_ZC"
+label = "UK 10-year gilt yield (zero-coupon)"
+short = "UK"
+bullet = "tenyear"
+style = "rate"
+say = "The UK 10-year gilt yield"
+lead = true
+min_move = 5
+
+[[row]]
+section = "rates"
+code = "CAN.YLD.10Y_D"
+label = "Canada 10-year yield"
+short = "Canada"
+bullet = "tenyear"
+style = "rate"
+email = false
+
+# Commodities (monthly averages) -----------------------------------------------------------------------------------
+
+[[row]]
+section = "commodities"
+code = "WLD.CMDM.BRENT"
+label = "Brent crude oil"
+short = "Brent crude"
+head = "Monthly average prices"
+bullet = "main"
+style = "usd"
+prefix = "$"
+suffix = " a barrel"
+
+[[row]]
+section = "commodities"
+code = "WLD.CMDM.GOLD"
+label = "Gold"
+short = "gold"
+bullet = "main"
+style = "usd"
+prefix = "$"
+suffix = " an ounce"
+format = "{:,.0f}"
+
+[[row]]
+section = "commodities"
+code = "WLD.CMDM.COAL"
+label = "Coal, Australian"
+short = "Australian coal"
+head = "Other imports"
+bullet = "other"
+style = "usd"
+prefix = "$"
+suffix = " a tonne"
+format = "{:,.0f}"
+email = false
+
+[[row]]
+section = "commodities"
+code = "WLD.CMDM.LNGJP"
+label = "Liquefied natural gas, Japan"
+short = "LNG (Japan)"
+bullet = "other"
+style = "usd"
+prefix = "$"
+suffix = " per mmBtu"
+email = false
+
+[[row]]
+section = "commodities"
+code = "WLD.CMDM.PALMOIL"
+label = "Palm oil"
+short = "palm oil"
+bullet = "other"
+style = "usd"
+prefix = "$"
+suffix = " a tonne"
+format = "{:,.0f}"
+email = false
+
+# Risk gauges ------------------------------------------------------------------------------------------------------
+
+[[row]]
+section = "risk"
+code = "USA.FCI.NFCI"
+label = "US financial conditions (Chicago Fed NFCI)"
+note = "0 = average, below 0 = looser"
+style = "gauge"
+say = "US financial conditions, by the Chicago Fed's index,"
+up = "tightened"
+down = "eased"
+up_noun = "tightening"
+down_noun = "easing"
+up_note = "tighter"
+down_note = "looser"
+lead = true
+
+[[row]]
+section = "risk"
+code = "USA.FCI.CISS"
+label = "US financial stress (ECB CISS)"
+short = "US"
+head = "Financial stress, ECB CISS (0 = calm, 1 = crisis)"
+bullet = "ciss"
+style = "gauge"
+
+[[row]]
+section = "risk"
+code = "EMU.FCI.CISS"
+label = "Euro-area financial stress (ECB CISS)"
+short = "euro area"
+bullet = "ciss"
+style = "gauge"
+
+[[row]]
+section = "risk"
+code = "CHN.FCI.CISS"
+label = "China financial stress (ECB CISS)"
+short = "China"
+bullet = "ciss"
+style = "gauge"
+
+[[row]]
+section = "risk"
+code = "GBR.FCI.CISS"
+label = "UK financial stress (ECB CISS)"
+short = "UK"
+bullet = "ciss"
+style = "gauge"
+email = false
+
+# Positioning ------------------------------------------------------------------------------------------------------
+
+[[row]]
+section = "positioning"
+code = "USA.COT.UST10Y_NET"
+label = "10-year Treasury note futures, speculators' net position"
+short = "10-year Treasuries"
+head = "Speculators' net futures positions, contracts (negative = net short)"
+bullet = "cot"
+style = "contracts"
+
+[[row]]
+section = "positioning"
+code = "USA.COT.SPX_NET"
+label = "E-mini S&P 500 futures, speculators' net position"
+short = "S&P 500"
+bullet = "cot"
+style = "contracts"
+
+[[row]]
+section = "positioning"
+code = "WLD.COT.GOLD_NET"
+label = "Gold futures (COMEX), speculators' net position"
+short = "gold"
+bullet = "cot"
+style = "contracts"
+
+[[row]]
+section = "positioning"
+code = "WLD.COT.WTI_NET"
+label = "WTI crude oil futures (NYMEX), speculators' net position"
+short = "crude oil"
+bullet = "cot"
+style = "contracts"
+
+# Charts: drawn only from rows that passed the gate --------------------------------------------------------------
+
+[[chart]]
+section = "india"
+title = "Rupee per US dollar"
+subtitle = "Past 12 months. Higher means a weaker rupee."
+codes = ["IND.FXB.USDINR"]
+months = 12
+email = true
+
+[[chart]]
+section = "rates"
+title = "Ten-year government bond yields"
+subtitle = "Past two years, %. Definitions differ a little: US constant maturity, euro-area AAA and UK zero-coupon curves, Canada benchmark bond."
+codes = ["USA.YLD.10Y_D", "EMU.YLD.10Y_AAA", "GBR.YLD.10Y_ZC", "CAN.YLD.10Y_D"]
+names = ["US", "Euro AAA", "UK", "Canada"]
+months = 24
+email = true
+
+# Term of the week: one per issue, in turn, quoting the row's latest figure ----------------------------------------
+
+[[term]]
+term = "Term premium"
+code = "USA.TP.10Y"
+text = "The extra yield investors ask for to hold a ten-year bond rather than roll over short-term bills for ten years. It cannot be seen directly, so the Federal Reserve Board estimates it with the Kim-Wright model. It tends to rise when the paths of inflation, policy rates or government borrowing look less certain."
+
+[[term]]
+term = "Breakeven inflation"
+code = "USA.BEI.10Y_ZC"
+text = "The gap between the yield on an ordinary Treasury bond and on an inflation-protected one (TIPS) of the same maturity: roughly the average inflation rate at which the two would pay the same. It is read as the market's inflation expectation, though it also carries risk and liquidity premiums."
+
+[[term]]
+term = "Real effective exchange rate"
+code = "IND.EER.REAL_BROAD"
+text = "The rupee's value against a basket of trading partners' currencies, weighted by trade and adjusted for differences in inflation. A rise means Indian goods have become dearer against foreign ones; the BIS sets the 2020 average to 100."
+
+[[term]]
+term = "Composite leading indicator"
+code = "IND.OECD.CLI"
+text = "An OECD index built from data that tend to turn before the economy does, such as business surveys and financial prices. Above 100, activity is running above its long-term trend; a rising line means momentum is improving."
+
+[[term]]
+term = "Financial conditions index"
+code = "USA.FCI.NFCI"
+text = "The Chicago Fed's weekly summary of risk, credit and leverage across US money, debt and equity markets and the banking system. Zero is the historical average; below zero, money is easier to raise than usual, and above it, harder."
+
+[[term]]
+term = "Overnight rate"
+code = "USA.RATE.EFFR"
+text = "The rate at which banks lend to one another overnight. Central banks set policy by steering it: the Fed aims the effective federal funds rate at a target range, while the ECB, the Bank of England, the Bank of Japan and the Bank of Canada steer €STR, SONIA, TONA and CORRA."
+
+[[term]]
+term = "Net speculative position"
+code = "USA.COT.UST10Y_NET"
+text = "In the CFTC's weekly Commitments of Traders report, the futures contracts that non-commercial traders, mostly funds, hold betting on a rise minus those betting on a fall. Large net positions can unwind quickly when prices move against them."

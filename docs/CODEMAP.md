@@ -56,6 +56,9 @@ Every task, command, folder, file and function of this repository, and where to 
 | Build the country scorecard | [`country_data/research/scorecard.py`](../country_data/research/scorecard.py) | `run` |
 | Build country-pair (dyad) history | [`country_data/research/dyads.py`](../country_data/research/dyads.py) | `download`, `build` |
 | Run the pre-registered model ladder | [`country_data/models/ladder.py`](../country_data/models/ladder.py) | `run`, `canaries` |
+| Build this week's Nishkarsh issue | [`scripts/reports/newsletter.py`](../scripts/reports/newsletter.py) | `main` |
+| Change what Nishkarsh shows, its order or its wording | [`config/newsletter.toml`](../config/newsletter.toml) | (the whole file) |
+| Change what may be published (licence, freshness, known issues) | [`country_data/newsletter/gate.py`](../country_data/newsletter/gate.py) | `Gate` |
 | Add or change an API route | [`country_data/app/api.py`](../country_data/app/api.py) | `app` |
 | Change what the chat can look up | [`country_data/app/chat.py`](../country_data/app/chat.py) | `Tools` |
 | Change a viewer screen | [`frontend/components/viewer`](../frontend/components/viewer) | (the whole file) |
@@ -963,6 +966,133 @@ Checks on the data, and how complete it is.
 
 </details>
 
+### `country_data/newsletter/`
+
+Nishkarsh, the weekly newsletter: what may be published, each edition's figures, its charts and its email and web layouts. Settings: config/newsletter.toml; build an issue with `make newsletter`.
+
+| File | What it does |
+|---|---|
+| [`country_data/newsletter/charts.py`](../country_data/newsletter/charts.py) | Charts for Nishkarsh: line charts drawn as SVG straight from the data, shown inline on the web edition with a hover readout, and rendered to PNG by headless Chrome for the email (email clients show images, not SVG or ... |
+| [`country_data/newsletter/checks.py`](../country_data/newsletter/checks.py) | Checks an issue must pass before it is sent. Any error stops the send (the weekly job fails closed and alerts the owner); warnings are listed in the owner's preview. |
+| [`country_data/newsletter/controls.py`](../country_data/newsletter/controls.py) | The owner's weekly controls, read from GitHub issues in the repository the weekly job runs in (the GitHub app on a phone is enough): an issue titled "HOLD 2026-12-26" stops that Saturday's issue, and one titled "NOTE ... |
+| [`country_data/newsletter/edition.py`](../country_data/newsletter/edition.py) | Nishkarsh, the weekly newsletter: the figures and sentences of one edition. |
+| [`country_data/newsletter/fetch.py`](../country_data/newsletter/fetch.py) | Fetch only the series Nishkarsh prints, straight from their publishers, into the store: what the weekly job does on a fresh machine (GitHub Actions), where the full database is not available. |
+| [`country_data/newsletter/gate.py`](../country_data/newsletter/gate.py) | The publishing gate: whether a series may be printed in Nishkarsh, and if not, why. |
+| [`country_data/newsletter/kit.py`](../country_data/newsletter/kit.py) | Sending through Kit (kit.com), API v4: one broadcast per issue, built from the issue's own email HTML. |
+| [`country_data/newsletter/render.py`](../country_data/newsletter/render.py) | Nishkarsh layouts: the short email (HTML and plain text) and the full web edition it links into. |
+| [`country_data/newsletter/site.py`](../country_data/newsletter/site.py) | The web edition's site: a separate GitHub Pages repository (<owner>/nishkarsh), which GitHub serves under the owner's custom domain at /nishkarsh/ because the domain is already set on the owner's Pages user site. |
+
+<details><summary><code>country_data/newsletter/charts.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `line_svg` | The chart for `lines` ([{'name', 'row', 'series'}]) and its coordinate frame for the web page's readout. |
+| `frame_json` |  |
+| `chrome` |  |
+| `to_png` | Render an SVG to a PNG at `scale`x with headless Chrome (in its own throwaway profile). |
+
+</details>
+
+<details><summary><code>country_data/newsletter/checks.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `numbers` |  |
+| `strings` |  |
+| `unledgered` | Numbers in the text part that are neither a recorded figure nor in the settings' own wording (labels such as "10-year"), once dates, issue numbers, section ... |
+| `run` | [{"level": "error" | "warning", "check": ..., "message": ...}] for one built issue. |
+
+</details>
+
+<details><summary><code>country_data/newsletter/controls.py</code>: 2 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `from_issues` | {"hold": bool, "opening": note or None, "dropped": why a note was dropped, or None}. |
+| `open_issues` | The repository's open issues opened by `owner` (GitHub REST API, the job's own read-only token). |
+
+</details>
+
+<details><summary><code>country_data/newsletter/edition.py</code>: 10 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `level_text` | A level as printed: '4.84%', '₹91.99', '$63.20 a barrel', '−826k'. |
+| `change_of` |  |
+| `change_text` | ('+18 bp', False), or ('unchanged', True) when the change rounds to zero as printed. |
+| `size_text` | The size of a change for a sentence: '18 bp', '0.40%', '0.05 points', '12k contracts'. |
+| `day_text` |  |
+| `class Row` |  |
+| `class Edition` |  |
+| `edition_day` | Editions are dated Saturday: today if it is one, else the coming Saturday. |
+| `load_config` |  |
+| `build` | One edition from `data` (an object with .catalogue {code: series spec} and .series(code)). |
+
+</details>
+
+<details><summary><code>country_data/newsletter/fetch.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `needed` | Every series code the configured rows print or divide by, in config order. |
+| `transient` |  |
+| `reason` |  |
+| `fetch` | {code: "ok" or why it failed}, after writing each fetched series to the store under `root`. |
+
+</details>
+
+<details><summary><code>country_data/newsletter/gate.py</code>: 2 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `class Verdict` |  |
+| `class Gate` |  |
+
+</details>
+
+<details><summary><code>country_data/newsletter/kit.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `class KitError` |  |
+| `subjects` | Subjects of the broadcasts already in the account (first 500). |
+| `payload` | The create-broadcast body. send_at None makes a draft (nothing is sent): the owner's first test call. |
+| `create` |  |
+
+</details>
+
+<details><summary><code>country_data/newsletter/render.py</code>: 11 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `H` | Escaped text in which a number and its unit (joined by U+00A0 in the edition) never break apart: a no-wrap span around an ordinary space, because some serif ... |
+| `plain` |  |
+| `csp_meta` | A Content-Security-Policy for a static page (GitHub Pages cannot send headers): only the page's own inline style and script blocks run, named by hash; images ... |
+| `class Links` | Where links and images point: the published web edition (`base`), or the local files for a preview. |
+| `all_charts` | (file name, chart) for every chart in the edition, the lead's first. |
+| `email_charts` | Section id -> chart file name for the charts the email carries: the lead's and one more. |
+| `text` |  |
+| `word_count` |  |
+| `minutes` |  |
+| `email_html` | The letter. With kit=True its footer carries Kit's {{ unsubscribe_url }} and {{ address }}, which Kit fills in for each reader (and requires in every ... |
+| `web_html` | The full web edition. With published `links`, its head carries the canonical URL, the feed and the social preview tags; it always carries a ... |
+
+</details>
+
+<details><summary><code>country_data/newsletter/site.py</code>: 7 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `load` |  |
+| `publish` | Add one issue (meta: date, number, title, summary, url) to the site. False if it is already there. |
+| `write_pages` |  |
+| `archive_page` |  |
+| `git` |  |
+| `push` | Commit and push the site with a tag for the issue. False when there was nothing new to commit. |
+| `wait_live` | Poll the issue's URL until GitHub Pages serves it (200) or `timeout` seconds pass. |
+
+</details>
+
 ### `country_data/app/`
 
 What the viewer talks to: the local web API and the "Ask a question" chat.
@@ -1105,6 +1235,7 @@ See also [`scripts/README.md`](../scripts/README.md) (the same list, shown on Gi
 | [`scripts/reports/codemap.py`](../scripts/reports/codemap.py) | Write the repository's maps from the code itself, so they cannot drift from it. |
 | [`scripts/reports/inventory.py`](../scripts/reports/inventory.py) | What is in the database, counted from the files themselves: one command, one answer. |
 | [`scripts/reports/licences.py`](../scripts/reports/licences.py) | Licences register report (country_data/core/licences.py): how much stored data each commercial-use status covers. |
+| [`scripts/reports/newsletter.py`](../scripts/reports/newsletter.py) | Nishkarsh, the weekly newsletter: fetch, build, publish and send one issue. |
 | [`scripts/reports/quality_score.py`](../scripts/reports/quality_score.py) | Quality % of the stored data (country_data/quality/score.py): seven dimensions from the checks the project already runs, overall and for the core tier (the series the macro-investing coverage score names). |
 | [`scripts/reports/track_c_score.py`](../scripts/reports/track_c_score.py) | Track C (macro-investing database) scorecard: every CORE item of docs/DATASET_PLAN.md section 3, plus the classes the plan lists as already stored, for the seven economies of the section 6 checklist (USA, euro area, ... |
 
@@ -1164,6 +1295,7 @@ See also [`config/README.md`](../config/README.md).
 | [`config/known_issues.toml`](../config/known_issues.toml) | Known data issues found by checks, with what was done. Shown in the viewer's Data quality tab (/api/issues). |
 | [`config/licences.toml`](../config/licences.toml) | Licences register: what each data source allows. Hand-edited; one entry per series source (country_data.sources) and per company-price source. |
 | [`config/ml_prereg.toml`](../config/ml_prereg.toml) | Pre-registration for the stock-level model ladder. Committed before any model was fitted (git timestamp is the record). Changing anything here after results exist must be a new, dated entry under [[amendments]], never an edit. |
+| [`config/newsletter.toml`](../config/newsletter.toml) | Nishkarsh (निष्कर्ष), the weekly newsletter built from this database. `make newsletter` writes one issue to data/newsletter/<Saturday>/: email.html and email.txt (the short letter), index.html (the full web edition the letter links into, section by section) and charts/. |
 | [`config/regions.toml`](../config/regions.toml) | UN M49 standard country or area codes for statistical use: region and sub-region per country. Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table). TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates. |
 | [`config/series.toml`](../config/series.toml) | Series catalogue, grouped by layer. Every row is: [code, country_iso3, source, source_code, name, unit, currency, kind] freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change. |
 | [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-18. Layer frequencies come from config/series.toml. |
@@ -1223,6 +1355,7 @@ Run all: `../venv/bin/python -m unittest discover -s tests -t .` (about 15 secon
 | [`tests/test_equity.py`](../tests/test_equity.py) | Company prices and tables (country_data/equity): Yahoo universe and prices, throttling, classification, summaries, delisted companies, exchange files, characteristics. |
 | [`tests/test_filings.py`](../tests/test_filings.py) | Company reports (country_data/filings): SEC submissions and XBRL facts. |
 | [`tests/test_models.py`](../tests/test_models.py) | The model panel (country_data/models): rank normalisation and publication lags. |
+| [`tests/test_newsletter.py`](../tests/test_newsletter.py) | Nishkarsh (country_data/newsletter): the publishing gate, the edition's figures and the rendered letter. |
 | [`tests/test_properties.py`](../tests/test_properties.py) | Property-based tests (hypothesis): rules that must hold for any input, on the code behind past data incidents. |
 | [`tests/test_quality.py`](../tests/test_quality.py) | Checks and completeness (country_data/quality): verification rules and the completion queue. |
 | [`tests/test_research.py`](../tests/test_research.py) | Research outputs (country_data/research): the country scorecard and country-pair codes. |

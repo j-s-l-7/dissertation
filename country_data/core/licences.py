@@ -18,7 +18,8 @@ USABLE = {"yes", "attribution"}
 
 def load(path: Path = PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(series sources, company-price sources), one row per entry."""
-    d = tomllib.load(open(path, "rb"))
+    with open(path, "rb") as f:
+        d = tomllib.load(f)
     return pd.DataFrame(d.get("source", [])), pd.DataFrame(d.get("company_source", []))
 
 

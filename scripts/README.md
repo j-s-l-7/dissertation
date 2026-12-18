@@ -20,6 +20,7 @@ Run each from the repository root, e.g. `../venv/bin/python scripts/reports/inve
 | [`scripts/reports/codemap.py`](reports/codemap.py) | Write the repository's maps from the code itself, so they cannot drift from it. |
 | [`scripts/reports/inventory.py`](reports/inventory.py) | What is in the database, counted from the files themselves: one command, one answer. |
 | [`scripts/reports/licences.py`](reports/licences.py) | Licences register report (country_data/core/licences.py): how much stored data each commercial-use status covers. |
+| [`scripts/reports/newsletter.py`](reports/newsletter.py) | Nishkarsh, the weekly newsletter: fetch, build, publish and send one issue. |
 | [`scripts/reports/quality_score.py`](reports/quality_score.py) | Quality % of the stored data (country_data/quality/score.py): seven dimensions from the checks the project already runs, overall and for the core tier (the series the macro-investing coverage score names). |
 | [`scripts/reports/track_c_score.py`](reports/track_c_score.py) | Track C (macro-investing database) scorecard: every CORE item of docs/DATASET_PLAN.md section 3, plus the classes the plan lists as already stored, for the seven economies of the section 6 checklist (USA, euro area, ... |
 

@@ -25,7 +25,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PKG = REPO / "country_data"
-FOLDERS = ["core", "sources", "bulk", "equity", "filings", "text", "research", "models", "quality", "app"]
+FOLDERS = ["core", "sources", "bulk", "equity", "filings", "text", "research", "models", "quality", "newsletter",
+           "app"]
 SCRIPT_GROUPS = {
     "ops": "Always-on and scheduled jobs: the supervisor that runs the daily and weekly refreshes",
     "reports": "Read-only reports: what is stored, how complete it is, and these maps",
@@ -96,6 +97,10 @@ TASKS: list[tuple[str, str, tuple[str, ...]]] = [
     ("Build the country scorecard", "country_data/research/scorecard.py", ("run",)),
     ("Build country-pair (dyad) history", "country_data/research/dyads.py", ("download", "build")),
     ("Run the pre-registered model ladder", "country_data/models/ladder.py", ("run", "canaries")),
+    # --- the newsletter
+    ("Build this week's Nishkarsh issue", "scripts/reports/newsletter.py", ("main",)),
+    ("Change what Nishkarsh shows, its order or its wording", "config/newsletter.toml", ()),
+    ("Change what may be published (licence, freshness, known issues)", "country_data/newsletter/gate.py", ("Gate",)),
     # --- the viewer
     ("Add or change an API route", "country_data/app/api.py", ("app",)),
     ("Change what the chat can look up", "country_data/app/chat.py", ("Tools",)),
