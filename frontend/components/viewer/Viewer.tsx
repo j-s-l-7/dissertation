@@ -16,12 +16,13 @@ import CountryProfile from "./CountryProfile";
 import DataSources from "./DataSources";
 import Home, { type StartAction } from "./Home";
 import SeriesPage from "./SeriesPage";
-import ChatPanel from "./ChatPanel";
+import ChatPanel, { ASSISTANT } from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
 
 // Five places, named by what people want to do; Data and sources sits in the footer and on every series page.
 // Scorecard (unmaintained) and Models (paused) stay in the code and show only with ?research=1 in the address.
-const MAIN: [Tab, string][] = [["home", "Home"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"]];
+const MAIN: [Tab, string][] = [["home", "Home"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
+  ["chat", ASSISTANT]];
 const RESEARCH: [Tab, string][] = [["scorecard", "Country scorecard"], ["models", "Models"]];
 const DEFAULT_PICKS: Pick[] = [
   { code: "USA.IDX.SPX", slot: 0 },
@@ -97,7 +98,7 @@ export default function Viewer() {
     else if (a.kind === "map") go({ tab: "markets" });
     else if (a.kind === "screen") openScreen(null, null, { preset: a.preset });
     else if (a.kind === "compare") { setPicks((cur) => (cur.length ? cur : DEFAULT_PICKS)); go({ tab: "compare" }); }
-    else { setFocus(null); setChatOpen(true); }
+    else { setFocus(null); go({ tab: "chat" }); }
   }, [go, openScreen]);
 
   const summary = useMemo(() => {
@@ -138,12 +139,14 @@ export default function Viewer() {
             </button>
           ))}
         </nav>
-        <button onClick={() => { setFocus(null); setChatOpen((o) => !o); }} aria-expanded={chatOpen}
-          className="min-h-6 whitespace-nowrap rounded-md bg-brand px-3 py-1.5 text-[14px] font-semibold text-brand-ink hover:opacity-90">
-          Ask a question
-        </button>
+        {tab !== "chat" && (
+          <button onClick={() => { setFocus(null); setChatOpen((o) => !o); }} aria-expanded={chatOpen}
+            className="min-h-6 whitespace-nowrap rounded-md bg-brand px-3 py-1.5 text-[14px] font-semibold text-brand-ink hover:opacity-90">
+            Ask {ASSISTANT}
+          </button>
+        )}
       </header>
-      <ChatPanel open={chatOpen} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus} context={chatContext}
+      <ChatPanel open={chatOpen && tab !== "chat"} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus} context={chatContext}
         page={route.series ? "series" : tab}
         countryName={route.country ? countryNames(meta).get(route.country) ?? route.country : null} />
 
@@ -184,6 +187,10 @@ export default function Viewer() {
                 extra={eqMeta} onAddCompany={addCompany} onAsk={ask} />
             )}
             {tab === "markets" && <Markets meta={meta} onOpenScreen={openScreen} onAsk={ask} />}
+            {tab === "chat" && (
+              <ChatPanel mode="page" open onClose={() => undefined} focus={focus} setFocus={setFocus}
+                context={{ tab: "chat" }} page="home" countryName={null} />
+            )}
             {tab === "data" && <DataSources meta={meta} country={route.country} onOpenScreen={(iso3) => openScreen(iso3)} onAsk={ask} />}
             {tab === "scorecard" && <Scorecard meta={meta} onOpenScreen={(iso3) => openScreen(iso3)} onAsk={ask} />}
             {tab === "models" && <Models meta={meta} onAsk={ask} />}

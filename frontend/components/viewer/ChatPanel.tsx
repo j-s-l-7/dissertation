@@ -121,9 +121,14 @@ function Markdown({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- panel
 
-export default function ChatPanel({ open, onClose, context, focus, setFocus, page, countryName }: {
+/** The assistant's name, shown on the page and the panel. */
+export const ASSISTANT = "Resurrection AI";
+
+export default function ChatPanel({ open, onClose, context, focus, setFocus, page, countryName, mode = "panel" }: {
   open: boolean; onClose: () => void; context: Record<string, unknown>;
   focus: Focus | null; setFocus: (f: Focus | null) => void; page: string; countryName: string | null;
+  /** "panel": slides in at the right of any page; "page": the full Resurrection AI page */
+  mode?: "panel" | "page";
 }) {
   const [term, setTerm] = useState<string | null>(null);
   const pageQuestions = (SUGGESTIONS[page] ?? SUGGESTIONS.home)
@@ -196,18 +201,20 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
 
   if (!open) return null;
   return (
-    <aside aria-label="Ask a question"
-      className="ra-fade-in fixed inset-y-0 right-0 z-30 flex w-full max-w-[460px] flex-col border-l border-line bg-surface shadow-[-8px_0_24px_rgba(0,0,0,0.06)]">
+    <aside aria-label={ASSISTANT}
+      className={mode === "page"
+        ? "ra-fade-in mx-auto flex h-[calc(100vh-8rem)] w-full max-w-4xl flex-col rounded-lg border border-line bg-surface"
+        : "ra-fade-in fixed inset-y-0 right-0 z-30 flex w-full max-w-[460px] flex-col border-l border-line bg-surface shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"}>
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h2 className="font-serif text-lg leading-tight">Ask a question</h2>
+          <h2 className={`font-serif leading-tight ${mode === "page" ? "text-2xl" : "text-lg"}`}>{ASSISTANT}</h2>
           <p className="truncate text-[11.5px] text-muted">
             {status ? `Claude (${status.model}) looks up the stored data and shows each lookup` : "Claude looks up the stored data and shows each lookup"}
           </p>
         </div>
         <span className="flex-1" />
         {turns.length > 0 && <button onClick={fresh} className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-surface-2">New chat</button>}
-        <button onClick={onClose} aria-label="Close" className="rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-ink">✕</button>
+        {mode === "panel" && <button onClick={onClose} aria-label="Close" className="rounded-md px-2 py-1 text-[13px] text-muted hover:bg-surface-2 hover:text-ink">✕</button>}
       </header>
 
       {focus && (() => {
