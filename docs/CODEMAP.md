@@ -909,7 +909,7 @@ Checks on the data, and how complete it is.
 
 | Name | What it does |
 |---|---|
-| `layer_runs` | One row per manifest: selection (layer), start time, series stored, series failed, failures that were connection errors. |
+| `layer_runs` | One row per manifest of a run over all countries: selection (layer), start time, series stored, series failed, failures that were connection errors. |
 | `gate` | Compare each layer's latest run in [since, until) with its latest run before `since`. |
 | `run` |  |
 
