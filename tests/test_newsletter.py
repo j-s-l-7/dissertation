@@ -115,7 +115,7 @@ class EditionTest(unittest.TestCase):
     def test_held_back_rows_are_listed_and_never_drawn(self):
         ed = self.ed
         self.assertEqual([label for label, _ in ed.held], ["S&P 500 index"])
-        self.assertIn("licence", ed.held[0][1])
+        self.assertIn("licence", ed.held[0][1].reason)
         from country_data.newsletter.edition import _chart
         chart = _chart(CFG["chart"][0], ed.rows)
         self.assertEqual([ln["row"].key for ln in chart["lines"]], ["USA.YLD.10Y_D"])
@@ -328,3 +328,112 @@ class FetchTest(unittest.TestCase):
             with mock.patch.dict(fetch.FETCHERS, {"fedh15": refused}):
                 out = fetch.fetch(["USA.YLD.10Y_D"], Path(tmp), log=lambda *_: None, sleep=waits.append)
             self.assertEqual((out["USA.YLD.10Y_D"], len(calls)), ("HTTP 403 from www.federalreserve.gov", 1))
+
+
+GOLDEN = Path(__file__).parent / "golden" / "newsletter"
+
+
+def _render_fixture(lang=None, kit=False, minutes=None):
+    """The fixture issue rendered as the weekly job renders it: {name: text} for the preview and published links."""
+    from country_data.newsletter import charts, edition, render
+    data, _ = _fake()
+    ed = edition.build(data, DAY, CFG, lang=lang)
+    svgs = {n: charts.line_svg(c["lines"], hover=True, L=ed.lang) for n, c in render.all_charts(ed)}
+    out = {}
+    for name, base in (("preview", None), ("published", "https://example.org/n")):
+        links = render.Links(ed, base)
+        out[f"{name}.txt"] = render.text(ed, links, minutes)
+        out[f"{name}.email.html"] = render.email_html(ed, links, 2, drawn={"lead"}, kit=kit)
+        out[f"{name}.kit.html"] = render.email_html(ed, links, 2, drawn={"lead"}, kit=True)
+        out[f"{name}.web.html"] = render.web_html(ed, svgs, links)
+    return ed, out
+
+
+class GoldenTest(unittest.TestCase):
+    """The English issue must not change by accident. After an intended change, rewrite the golden files with
+    _render_fixture() and review the difference before committing."""
+
+    def test_english_output_matches_the_golden_files(self):
+        _, out = _render_fixture()
+        for name, text in out.items():
+            self.assertEqual(text, (GOLDEN / name).read_text(encoding="utf-8"), name)
+
+
+def _pseudo_overlay(cfg):
+    """A test language: every English word of the catalogue and the settings wrapped in ⟦ ⟧, slots kept."""
+    import calendar
+    from country_data.newsletter import i18n
+    w = (lambda x: [f"⟦{v}⟧" for v in x] if isinstance(x, list) else f"⟦{x}⟧")
+    pick = (lambda d, fields: {f: w(d[f]) for f in fields if f in d})
+    counts, charts_ov = {}, {}
+    for ch in cfg.get("chart", []):
+        counts[ch["section"]] = counts.get(ch["section"], 0) + 1
+        charts_ov[f"{ch['section']}-{counts[ch['section']]}"] = pick(ch, i18n.CHART_FIELDS)
+    return {"meta": {"digits": "latin", "grouping": "western"},
+            "text": {k: w(v) for k, v in i18n.TEXT.items()},
+            "months": {"full": w(list(calendar.month_name)[1:]), "short": w(list(calendar.month_abbr)[1:])},
+            "top": pick(cfg, i18n.TOP_FIELDS),
+            "row": {rc.get("key", rc["code"]): pick(rc, i18n.ROW_FIELDS) for rc in cfg["row"]},
+            "section": {sc["id"]: pick(sc, i18n.SECTION_FIELDS) for sc in cfg["section"]},
+            "chart": charts_ov, "term": {t["code"]: pick(t, i18n.TERM_FIELDS) for t in cfg.get("term", [])}}
+
+
+def _leftover_english(text: str, html: bool) -> set[str]:
+    """Latin-script words outside ⟦ ⟧ (each wrapped phrase removed, innermost first)."""
+    from country_data.newsletter import checks
+    if html:
+        text = re.sub(r"(?s)<h3>⟦Sources and their terms⟧</h3><ul>.*?</ul>", " ", text)   # the publishers' own terms
+        text = re.sub(r'(?s)<div style="display:none[^"]*">.*?</div>', " ", text)          # preheader: a cut lead
+        text = checks._visible(text)
+    while (shorter := re.sub(r"⟦[^⟦⟧]*⟧", " ", text)) != text:
+        text = shorter
+    return set(re.findall(r"[A-Za-z]+", re.sub(r"https?://\S+|index\.html\S*", " ", text)))
+
+
+class LanguageTest(unittest.TestCase):
+    NAMES = {"Nishkarsh", "Test", "Author", "Federal", "Reserve", "H", "BIS"}
+
+    def setUp(self):
+        from country_data.newsletter import i18n
+        self.overlay = _pseudo_overlay(CFG)
+        self.lang = i18n.from_overlay("xx", self.overlay)
+
+    def test_every_printed_word_comes_from_the_catalogue(self):
+        _, out = _render_fixture(self.lang, minutes=2)
+        self.assertEqual(self.lang.missing, set())
+        for name, text in out.items():
+            if not name.endswith("kit.html"):                     # Kit's own {{ tags }} are not text for readers
+                self.assertEqual(_leftover_english(text, name.endswith(".html")) - self.NAMES, set(), name)
+
+    def test_a_language_edition_prints_the_english_numbers(self):
+        from country_data.newsletter import checks
+        _, english = _render_fixture(minutes=2)                   # the English reading time, as the build passes it
+        _, mine = _render_fixture(self.lang, minutes=2)
+        self.assertEqual(checks.parity(mine["preview.txt"], english["preview.txt"]), [])
+        self.assertEqual(checks.parity(checks._visible(mine["published.web.html"]),
+                                       checks._visible(english["published.web.html"])), [])
+
+    def test_a_wrong_or_missing_translation_is_caught(self):
+        from types import SimpleNamespace as NS
+        from country_data.newsletter import checks, i18n
+        bad = _pseudo_overlay(CFG)
+        bad["text"]["bullet.item"] = "⟦{name} {level} 9⟧"         # a stray figure
+        del bad["text"]["bullet.sep"]
+        lang = i18n.from_overlay("xx", bad)
+        _, en = _render_fixture(minutes=2)
+        ed, out = _render_fixture(lang, minutes=2)
+        found = checks.language(ed, out["preview.txt"], out["published.web.html"],
+                                en["preview.txt"], en["published.web.html"], set())
+        self.assertEqual({c["check"] for c in found}, {"translation", "parity"})
+        self.assertIn("text.bullet.sep", found[0]["message"])
+        hindi = NS(lang=i18n.Lang(code="hi", script="devanagari", latin_ok=("bp",)))
+        found = checks.language(hindi, "दर 4.84% (+18 bp) rose", "", "4.84% +18", "", {"BIS"})
+        self.assertEqual([c["message"] for c in found if c["check"] == "script"], ["English words in the hi edition: rose"])
+
+    def test_numbers_take_the_languages_grouping_and_digits(self):
+        from country_data.newsletter import i18n
+        self.assertEqual(i18n.indian_grouping("12345678"), "1,23,45,678")
+        hi = i18n.Lang(code="hi", script="devanagari", grouping="indian", digits="native")
+        self.assertEqual(hi.n("₹12,34,567.50 and 1,000"), "₹१२,३४,५६७.५० and १,०००")
+        self.assertEqual(i18n.Lang(code="hi", grouping="indian").n("1234567"), "12,34,567")
+        self.assertEqual(i18n.EN.n("1,234,567"), "1,234,567")

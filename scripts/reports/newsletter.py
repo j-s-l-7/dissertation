@@ -45,7 +45,7 @@ def _status(folder: Path) -> dict:
 
 def cmd_fetch(a, cfg) -> int:
     codes = fetch.needed(cfg)
-    result = fetch.fetch(codes)
+    result = fetch.fetch(codes, a.data_dir)
     ok = sum(v == "ok" for v in result.values())
     folder = a.out / _day(a).isoformat()
     folder.mkdir(parents=True, exist_ok=True)
@@ -74,7 +74,7 @@ def cmd_build(a, cfg) -> int:
     (folder / "charts").mkdir(parents=True, exist_ok=True)
     ctl = _controls(a, day, folder)
     notes = {k: ctl[k] for k in ("opening", "lead") if ctl.get(k)}
-    data = Data(REPO / "data")
+    data = Data(a.data_dir)
     ed, plain, email, sent, web, drawn, minutes, found = _make(a, cfg, data, day, folder, notes)
     from_note = [c for c in found if c["level"] == "error" and "owner's note" in c["message"]]
     if from_note and len(from_note) == sum(c["level"] == "error" for c in found):
@@ -96,6 +96,10 @@ def cmd_build(a, cfg) -> int:
               "summary": render.plain(ed.lead_text), "url": links.page() if links.root else None,
               "held": ctl["hold"], "note": bool(notes.get("opening")), "drawn": sorted(drawn),
               "errors": sum(c["level"] == "error" for c in found), "checks": found}
+    langs = [code for code in cfg.get("languages", ["en"]) if code != "en"]
+    if langs:
+        status["languages"] = {code: _make_language(a, cfg, data, day, folder, notes, code, plain, web, minutes)
+                               for code in langs}
     (folder / "status.json").write_text(json.dumps(status, indent=1, ensure_ascii=False), encoding="utf-8")
 
     words = render.word_count(plain)
@@ -103,13 +107,46 @@ def cmd_build(a, cfg) -> int:
           f"{len(ed.rows)} figures shown, {len(ed.held)} held back{', HELD by the owner' if ctl['hold'] else ''}")
     print(f"  lead: {render.plain(ed.lead_text)}")
     for label, why in ed.held:
-        print(f"  held back: {label}: {why}")
+        print(f"  held back: {label}: {why.reason}")
     for c in found:
         print(f"  {c['level'].upper()} {c['check']}: {c['message']}")
     if len(drawn) < len(render.email_charts(ed)):
         print("  some chart images were not made (no Chrome, or it timed out): the email leaves them out")
+    for code, st in status.get("languages", {}).items():
+        print(f"  {code}: {'ok' if not st['errors'] else str(st['errors']) + ' error(s), held'}")
+        for c in st["checks"]:
+            print(f"    {c['level'].upper()} {c['check']}: {c['message']}")
     print(f"  {folder}/email.html  ·  index.html  ·  email.txt")
     return 2 if status["errors"] else 0
+
+
+def _make_language(a, cfg, data, day, folder, notes, code, plain_en, web_en, minutes) -> dict:
+    """One language edition in <issue folder>/<code>/ (kit.html, email.txt, index.html, charts/), built from the same
+    figures as the English one and checked against it; its errors hold this language only."""
+    from country_data.newsletter import charts, i18n
+    lang = i18n.load(code)
+    sub = folder / code
+    (sub / "charts").mkdir(parents=True, exist_ok=True)
+    ed = edition.build(data, day, cfg, notes=notes, lang=lang)
+    links = render.Links(ed, None if a.preview else f"{cfg['web_base'].rstrip('/')}/{code}")
+    svgs = {name: charts.line_svg(c["lines"], render.CHART_W, render.CHART_H, hover=True, L=lang)
+            for name, c in render.all_charts(ed)}
+    drawn = set()
+    for name, c in render.all_charts(ed):
+        if name in render.email_charts(ed).values():
+            svg, _ = charts.line_svg(c["lines"], 440, 220, L=lang)
+            if charts.to_png(svg, sub / "charts" / f"{name}.png", 440, 220):
+                drawn.add(name)
+    plain = render.text(ed, links, minutes)                      # the English reading time, so the figures match
+    sent = render.email_html(ed, links, minutes, drawn, kit=True)
+    web = render.web_html(ed, svgs, links)
+    for name, text in (("email.txt", plain), ("kit.html", sent), ("index.html", web)):
+        (sub / name).write_text(text, encoding="utf-8")
+    names = {cfg["name"], cfg["author"], *cfg.get("publishers", {}).values()}
+    found = (checks.run(ed, plain, sent, web, sub, cfg.get("min_rows", 0))
+             + checks.language(ed, plain, web, plain_en, web_en, names))
+    return {"errors": sum(c["level"] == "error" for c in found), "checks": found,
+            "url": links.page() if links.root else None}
 
 
 def _make(a, cfg, data, day, folder, notes):
@@ -144,7 +181,8 @@ def _record(ed: edition.Edition) -> dict:
              "since": r.since.date() if r.since is not None else None, "record": r.record}
             for r in ed.rows.values()]
     return {"issue": ed.number, "date": ed.day, "lead": ed.lead.key if ed.lead else None, "quiet": ed.quiet,
-            "lead_text": ed.lead_text, "rows": rows, "held_back": ed.held, "figures": ed.figures}
+            "lead_text": ed.lead_text, "rows": rows, "held_back": [(label, v.reason) for label, v in ed.held],
+            "figures": ed.figures}
 
 
 def _blocked(st: dict) -> str | None:
@@ -226,6 +264,7 @@ def main() -> int:
         s = sub.add_parser(name)
         s.add_argument("--date", type=date.fromisoformat, help="the issue's Saturday (default: this week's)")
         s.add_argument("--out", type=Path, default=OUT)
+        s.add_argument("--data-dir", type=Path, default=REPO / "data", help="the store to read (fetch: to write)")
         if name == "build":
             s.add_argument("--preview", action="store_true", help="link to the local files, not the website")
             s.add_argument("--controls", choices=["local", "github"], default="local")

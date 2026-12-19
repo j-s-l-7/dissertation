@@ -22,6 +22,8 @@ first_issue = 2027-02-06        # issue numbers count Saturdays from this one (d
 go_live = 2027-02-06           # until this Saturday the weekly job publishes nothing and sends only the owner's preview
 min_rows = 28                 # fewer figures than this passing the gate stops the send
 subscribe_url = ""            # the Kit sign-up page once it exists; linked from the web edition and the archive
+languages = ["en"]            # editions to build; another language needs its reviewed config/newsletter.<code>.toml
+                              # (country_data/newsletter/i18n.py), and stays held until it passes the language checks
 name_note = "The name Nishkarsh (निष्कर्ष, “conclusion”) was formed from the names of the people closest to Jayesh."
 method = "Every number comes from the publisher named beside it. Weekly and monthly changes, and rupee rates against currencies other than the US dollar, are calculated by Nishkarsh from the published figures; the sentences around them are written by code from the same figures."
 disclaimer = "Nishkarsh is general commentary on the world economy and markets, for information and education. It is not investment advice and not a recommendation to buy, sell or hold any security. Jayesh Luthra is not registered with SEBI as an investment adviser or a research analyst. Publishers revise their data; check the source before relying on a figure."

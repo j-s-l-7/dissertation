@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from country_data.newsletter.edition import level_text
+from country_data.newsletter.i18n import EN, Lang
 
 PALETTE = ("#257de0", "#f47230", "#00b894", "#f2a600")
 INK, INK2, MUTED, GRID = "#1d1d1f", "#424245", "#86868b", "#ecebe6"
@@ -57,17 +58,18 @@ def _months(t0: pd.Timestamp, t1: pd.Timestamp, most: int = 6) -> tuple[list[pd.
     return out, step
 
 
-def _label(v: float, cfg: dict) -> str:
-    return level_text(v, cfg).replace("\u00a0", " ")
+def _label(v: float, cfg: dict, L: Lang = EN) -> str:
+    return level_text(v, cfg, L).replace("\u00a0", " ")
 
 
-def _tick_label(v: float, decimals: int, cfg: dict) -> str:
+def _tick_label(v: float, decimals: int, cfg: dict, L: Lang = EN) -> str:
     style, prefix = cfg.get("style"), cfg.get("prefix", "")
-    text = f"{v:,.{decimals}f}".replace("-", "−")
+    text = L.n(f"{v:,.{decimals}f}".replace("-", "−"))
     return f"{prefix}{text}{'%' if style == 'rate' and cfg.get('suffix', '%') == '%' else ''}"
 
 
-def line_svg(lines: list[dict], width: int = 512, height: int = 236, hover: bool = False) -> tuple[str, dict]:
+def line_svg(lines: list[dict], width: int = 512, height: int = 236, hover: bool = False,
+             L: Lang = EN) -> tuple[str, dict]:
     """The chart for `lines` ([{'name', 'row', 'series'}]) and its coordinate frame for the web page's readout."""
     e = html.escape
     multi = len(lines) > 1
@@ -92,10 +94,11 @@ def line_svg(lines: list[dict], width: int = 512, height: int = 236, hover: bool
         y = float(Y(v))
         out.append(f'<line x1="{x0}" x2="{x1}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRID}" stroke-width="1"/>')
         out.append(f'<text x="{x0 - 8}" y="{y + 4:.1f}" text-anchor="end" font-size="11" fill="{MUTED}">'
-                   f'{e(_tick_label(v, decimals, cfg0))}</text>')
+                   f'{e(_tick_label(v, decimals, cfg0, L))}</text>')
     months, step = _months(t0, t1)
     for i, d in enumerate(months):
-        label = str(d.year) if step >= 12 else (f"{d:%b} {d.year}" if d.month == 1 or i == 0 else f"{d:%b}")
+        year = L.n(str(d.year))
+        label = year if step >= 12 else (f"{L.mon(d)} {year}" if d.month == 1 or i == 0 else L.mon(d))
         out.append(f'<text x="{float(X(d.value)):.1f}" y="{y1 + 18}" text-anchor="middle" font-size="11" '
                    f'fill="{MUTED}">{e(label)}</text>')
     ends = []
@@ -106,7 +109,7 @@ def line_svg(lines: list[dict], width: int = 512, height: int = 236, hover: bool
         out.append(f'<polyline points="{pts}" fill="none" stroke="{PALETTE[i]}" stroke-width="2" '
                    f'stroke-linejoin="round" stroke-linecap="round"/>')
         ends.append([float(ys[-1]), float(xs[-1]), float(ys[-1]), i,
-                     _label(float(s.iloc[-1]), ln["row"].cfg), ln["name"]])
+                     _label(float(s.iloc[-1]), ln["row"].cfg, L), ln["name"]])
     ends.sort()                                      # end labels top to bottom, at least 15px apart, inside the plot
     for k in range(1, len(ends)):
         ends[k][0] = max(ends[k][0], ends[k - 1][0] + 15)
@@ -130,7 +133,7 @@ def line_svg(lines: list[dict], width: int = 512, height: int = 236, hover: bool
              "lines": [{"n": e(ln["name"] or ""), "c": PALETTE[i],
                         "t": [round(t / DAY_NS, 3) for t in ln["series"].index.asi8],
                         "v": [round(float(v), 6) for v in ln["series"]],
-                        "f": [e(_label(float(v), ln["row"].cfg)) for v in ln["series"]]}
+                        "f": [e(_label(float(v), ln["row"].cfg, L)) for v in ln["series"]]}
                        for i, ln in enumerate(lines)]}
     return "".join(out), frame
 

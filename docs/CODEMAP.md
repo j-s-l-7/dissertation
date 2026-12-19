@@ -978,6 +978,7 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 | [`country_data/newsletter/edition.py`](../country_data/newsletter/edition.py) | Nishkarsh, the weekly newsletter: the figures and sentences of one edition. |
 | [`country_data/newsletter/fetch.py`](../country_data/newsletter/fetch.py) | Fetch only the series Nishkarsh prints, straight from their publishers, into the store: what the weekly job does on a fresh machine (GitHub Actions), where the full database is not available. |
 | [`country_data/newsletter/gate.py`](../country_data/newsletter/gate.py) | The publishing gate: whether a series may be printed in Nishkarsh, and if not, why. |
+| [`country_data/newsletter/i18n.py`](../country_data/newsletter/i18n.py) | Languages for Nishkarsh. English is the source. Its words are config/newsletter.toml (rows, sections, charts, terms, footer) and the phrases in TEXT below, which the code fills with figures and dates. |
 | [`country_data/newsletter/kit.py`](../country_data/newsletter/kit.py) | Sending through Kit (kit.com), API v4: one broadcast per issue, built from the issue's own email HTML. |
 | [`country_data/newsletter/render.py`](../country_data/newsletter/render.py) | Nishkarsh layouts: the short email (HTML and plain text) and the full web edition it links into. |
 | [`country_data/newsletter/site.py`](../country_data/newsletter/site.py) | The web edition's site: a separate GitHub Pages repository (<owner>/nishkarsh), which GitHub serves under the owner's custom domain at /nishkarsh/ because the domain is already set on the owner's Pages user site. |
@@ -993,14 +994,17 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 
 </details>
 
-<details><summary><code>country_data/newsletter/checks.py</code>: 4 functions and classes</summary>
+<details><summary><code>country_data/newsletter/checks.py</code>: 7 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
+| `number_list` | Every number in `text`, normalised: native digits read as Latin, grouping commas and plus signs dropped. |
 | `numbers` |  |
 | `strings` |  |
 | `unledgered` | Numbers in the text part that are neither a recorded figure nor in the settings' own wording (labels such as "10-year"), once dates, issue numbers, section ... |
 | `run` | [{"level": "error" | "warning", "check": ..., "message": ...}] for one built issue. |
+| `parity` | Numbers one edition prints more often than the other (each listed once), as a sorted list. |
+| `language` | Checks for a language edition besides the English ones: every phrase translated, the same numbers as the English edition in the letter and on the web page, and ... |
 
 </details>
 
@@ -1013,20 +1017,19 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 
 </details>
 
-<details><summary><code>country_data/newsletter/edition.py</code>: 10 functions and classes</summary>
+<details><summary><code>country_data/newsletter/edition.py</code>: 9 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
-| `level_text` | A level as printed: '4.84%', '₹91.99', '$63.20 a barrel', '−826k'. |
+| `level_text` | A level as printed: '4.84%', '₹91.99', '$63.20 a barrel', '−826k' (numbers in the language's digits). |
 | `change_of` |  |
 | `change_text` | ('+18 bp', False), or ('unchanged', True) when the change rounds to zero as printed. |
 | `size_text` | The size of a change for a sentence: '18 bp', '0.40%', '0.05 points', '12k contracts'. |
-| `day_text` |  |
 | `class Row` |  |
 | `class Edition` |  |
 | `edition_day` | Editions are dated Saturday: today if it is one, else the coming Saturday. |
 | `load_config` |  |
-| `build` | One edition from `data` (an object with .catalogue {code: series spec} and .series(code)). |
+| `build` | One edition from `data` (an object with .catalogue {code: series spec} and .series(code)), in `lang` (English by default): the settings' words are replaced by ... |
 
 </details>
 
@@ -1050,6 +1053,17 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 
 </details>
 
+<details><summary><code>country_data/newsletter/i18n.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `indian_grouping` | '12345678' -> '1,23,45,678': the last three digits, then pairs. |
+| `class Lang` |  |
+| `load` | A language from its overlay file (English needs none). |
+| `from_overlay` |  |
+
+</details>
+
 <details><summary><code>country_data/newsletter/kit.py</code>: 5 functions and classes</summary>
 
 | Name | What it does |
@@ -1062,7 +1076,7 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 
 </details>
 
-<details><summary><code>country_data/newsletter/render.py</code>: 11 functions and classes</summary>
+<details><summary><code>country_data/newsletter/render.py</code>: 12 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -1072,11 +1086,12 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 | `class Links` | Where links and images point: the published web edition (`base`), or the local files for a preview. |
 | `all_charts` | (file name, chart) for every chart in the edition, the lead's first. |
 | `email_charts` | Section id -> chart file name for the charts the email carries: the lead's and one more. |
-| `text` |  |
+| `text` | The plain-text letter. `read_minutes` fixes the reading time (other languages use the English figure). |
 | `word_count` |  |
 | `minutes` |  |
 | `email_html` | The letter. With kit=True its footer carries Kit's {{ unsubscribe_url }} and {{ address }}, which Kit fills in for each reader (and requires in every ... |
 | `web_html` | The full web edition. With published `links`, its head carries the canonical URL, the feed and the social preview tags; it always carries a ... |
+| `held_reason` | Why the gate held a row back, in the edition's language. |
 
 </details>
 

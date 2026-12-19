@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
@@ -25,7 +25,9 @@ ISSUES = paths.REPO / "config" / "known_issues.toml"
 @dataclass(frozen=True)
 class Verdict:
     ok: bool
-    reason: str = ""
+    reason: str = ""                                      # in English, for logs
+    key: str = ""                                         # i18n key "held.<key>", for other languages
+    slots: dict = field(default_factory=dict)
 
 
 class Gate:
@@ -43,15 +45,16 @@ class Gate:
         commercial, redistribution, _ = self.terms.get(spec.source, ("missing", "missing", ""))
         if commercial not in USABLE or redistribution not in USABLE:
             return Verdict(False, f"licence: source {spec.source} is '{commercial}' for commercial use and "
-                                  f"'{redistribution}' for redistribution")
+                                  f"'{redistribution}' for redistribution", "licence",
+                           {"source": spec.source, "commercial": commercial, "redistribution": redistribution})
         limit = max_age or (14 if spec.source in WEEKLY_SOURCES else STALE_DAYS.get(spec.freq, 800))
         last = pd.Timestamp(last)
         age = (self.today - last).days
         if age > limit:
             return Verdict(False, f"out of date: last value {last.day} {last:%b %Y}, {age} days old "
-                                  f"(limit {limit} days)")
+                                  f"(limit {limit} days)", "stale", {"date": last, "age": age, "limit": limit})
         named = re.compile(rf"(?<![A-Z0-9_.]){re.escape(spec.code)}(?![A-Z0-9_])")
         for issue_id, text in self.open:
             if named.search(text):
-                return Verdict(False, f"open known issue {issue_id}")
+                return Verdict(False, f"open known issue {issue_id}", "issue", {"issue": issue_id})
         return Verdict(True)

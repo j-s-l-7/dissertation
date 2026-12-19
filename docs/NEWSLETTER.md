@@ -28,6 +28,23 @@ Only open issues opened by the repository's owner count: closing a HOLD issue re
 
 Both are public, like the repository: a NOTE can be read before Saturday, and so can the run logs, which print the week's lead sentence.
 
+## Languages
+
+English is the source. Every other language comes from a file, `config/newsletter.<code>.toml`, that gives the same phrases in that language. The keys it needs are listed in `country_data/newsletter/i18n.py`. The phrases are whole sentences with slots such as `{level}` and `{date}`, so a translator can follow the language's own word order. Code fills in every figure and never translates one.
+
+To add a language:
+
+1. Have a native reviewer write or approve the file.
+2. Add the language's code to `languages` in `config/newsletter.toml`.
+
+From then on, each build makes the edition in `data/newsletter/<date>/<code>/` and checks three things:
+
+- every phrase has a translation;
+- the edition prints exactly the numbers the English edition prints;
+- no English words are left, apart from names and the file's `latin_ok` list.
+
+A language that fails a check is held, and English goes out regardless. Sending and publishing language editions (a Kit tag per language, and `/nishkarsh/<code>/<date>/`) is the next stage. The plan is in the research report "Nishkarsh multilingual editions".
+
 ## Set up once
 
 Every step can wait: the weekly job skips whatever is not set up yet.

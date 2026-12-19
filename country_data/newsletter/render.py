@@ -95,55 +95,60 @@ def email_charts(ed: Edition, drawn: set[str] | None = None) -> dict[str, str]:
     return out
 
 
-def _credit(c: dict) -> str:
+def _credit(c: dict, L) -> str:
     rows = [ln["row"] for ln in c["lines"]]
-    pubs = ", ".join(dict.fromkeys(p for r in rows for p in r.publishers))
-    last = max(r.asof for r in rows)
-    return f"{pubs}; latest {last.day} {last:%b %Y}"
+    pubs = L.t("credit.sep").join(dict.fromkeys(p for r in rows for p in r.publishers))
+    return L.t("chart.credit", pubs=pubs, date=L.dmy_short(max(r.asof for r in rows)))
 
 
-def _alt(c: dict) -> str:
-    latest = "; ".join(f"{ln['name'] + ' ' if ln['name'] else ''}{ln['row'].level}" for ln in c["lines"])
-    return f"Line chart: {c['title']}. {c.get('subtitle', '')} Latest: {latest}."
+def _alt(c: dict, L) -> str:
+    latest = L.t("chart.alt_sep").join(L.t("chart.alt_item", name=ln["name"], level=ln["row"].level) if ln["name"]
+                                       else ln["row"].level for ln in c["lines"])
+    return L.t("chart.alt", title=c["title"], subtitle=c.get("subtitle", ""), latest=latest)
 
 
 def _hero(r: Row) -> str:
-    return r.delta if r.delta and r.delta != "unchanged" else r.level
+    return r.delta if r.delta and not r.unchanged else r.level
 
 
-def _week_to(r: Row) -> str:
-    return f"week to {r.asof.day} {r.asof:%b}" if r.weekly else f"{r.asof:%B %Y}"
+def _week_to(r: Row, L) -> str:
+    return L.t("lead.week_to", date=L.dm_short(r.asof)) if r.weekly else L.my(r.asof)
 
 
-def _term_line(t: dict) -> str:
+def _term_line(t: dict, L) -> str:
     r = t["row"]
-    when = f" in {r.asof:%B}" if not r.weekly else f", {r.asof.day} {r.asof:%b}"
-    return f"This week: {r.label} {r.level}{when} ({', '.join(r.publishers)})"
+    pubs = L.t("credit.sep").join(r.publishers)
+    if r.weekly:
+        return L.t("term.line_day", label=r.label, level=r.level, date=L.dm_short(r.asof), pubs=pubs)
+    return L.t("term.line_month", label=r.label, level=r.level, month=L.month(r.asof), pubs=pubs)
 
 
 # ---------------------------------------------------------------------------------------------- plain text
 
-def text(ed: Edition, links: Links) -> str:
-    c = ed.cfg
+def text(ed: Edition, links: Links, read_minutes: int | None = None) -> str:
+    """The plain-text letter. `read_minutes` fixes the reading time (other languages use the English figure)."""
+    c, L = ed.cfg, ed.lang
     body = []
     if ed.notes.get("opening"):
         body += [ed.notes["opening"], ""]
-    body.append("01  THE WEEK IN ONE NUMBER")
+    body.append(f"{1:02d}  {L.t('section.lead').upper()}")
     if ed.lead:
-        body.append(f"{_hero(ed.lead)} · {ed.lead.label}, {_week_to(ed.lead)}")
-    body += [ed.lead_text, f"Read the full story: {links.page('lead')}", ""]
+        body.append(L.t("text.hero", hero=_hero(ed.lead), label=ed.lead.label, when=_week_to(ed.lead, L)))
+    body += [ed.lead_text, L.t("text.full_story", url=links.page("lead")), ""]
     for n, s in enumerate(ed.sections, 2):
         body.append(f"{n:02d}  {s['title'].upper()}")
-        body += [f"• {t} [{credit}]" for t, credit in s["email_bullets"]]
-        body += [f"{s['more']}: {links.page(s['id'])}", ""]
+        body += [L.t("text.bullet", text=t, credit=credit) for t, credit in s["email_bullets"]]
+        body += [L.t("text.more", more=s["more"], url=links.page(s["id"])), ""]
     if ed.term:
-        body += [f"{len(ed.sections) + 2:02d}  TERM OF THE WEEK", ed.term["term"], ed.term["text"],
-                 _term_line(ed.term), ""]
-    body += ["· · ·", c["method"], "Data: " + ", ".join(ed.publishers) + ".", c["disclaimer"],
-             f"Read on the web: {links.page()}", "", c["name_note"]]
+        body += [f"{len(ed.sections) + 2:02d}  {L.t('section.term').upper()}", ed.term["term"], ed.term["text"],
+                 _term_line(ed.term, L), ""]
+    body += ["· · ·", c["method"], L.t("text.data", pubs=L.t("credit.sep").join(ed.publishers)), c["disclaimer"],
+             L.t("text.web", url=links.page()), "", c["name_note"]]
     words = word_count("\n".join(body))
-    head = [f"{c['name'].upper()} ({c['name_hi']}) · No. {ed.number} · Week ending {_date(ed.week_end)}",
-            c["dek"], f"By {c['author']} · {minutes(words)}-minute read", f"Read on the web: {links.page()}", ""]
+    m = read_minutes if read_minutes is not None else minutes(words)
+    head = [L.t("text.mast", name=c["name"].upper(), name_hi=c["name_hi"], number=L.n(str(ed.number)),
+                date=L.dmy(ed.week_end)),
+            c["dek"], L.t("text.by", author=c["author"], minutes=L.n(str(m))), L.t("text.web", url=links.page()), ""]
     return plain("\n".join(head + body)) + "\n"
 
 
@@ -155,16 +160,12 @@ def minutes(words: int) -> int:
     return max(1, round(words / WORDS_PER_MINUTE))
 
 
-def _date(d) -> str:
-    return f"{d.day} {d:%B %Y}"
-
-
 # ---------------------------------------------------------------------------------------------- email
 
 def email_html(ed: Edition, links: Links, read_minutes: int, drawn: set[str] | None = None, kit: bool = False) -> str:
     """The letter. With kit=True its footer carries Kit's {{ unsubscribe_url }} and {{ address }}, which Kit fills in
     for each reader (and requires in every broadcast)."""
-    c = ed.cfg
+    c, L = ed.cfg, ed.lang
     pics = email_charts(ed, drawn)
     rows = [_e_mast(ed, links, read_minutes)]
     if ed.notes.get("opening"):
@@ -172,31 +173,31 @@ def email_html(ed: Edition, links: Links, read_minutes: int, drawn: set[str] | N
                              f'{E(ed.notes["opening"])}</p>', first=True))
     rows.append(_e_lead(ed, links, pics.get("lead")))
     for n, s in enumerate(ed.sections, 2):
-        rows.append(_e_section(n, s, links, pics.get(s["id"]), s["charts"][0] if pics.get(s["id"]) else None))
+        rows.append(_e_section(n, s, links, pics.get(s["id"]), s["charts"][0] if pics.get(s["id"]) else None, L))
     if ed.term:
         t = ed.term
         rows.append(_e_block(
             f'<p style="margin:0 0 16px 0;{LABEL}"><span style="color:{INK}">{len(ed.sections) + 2:02d}</span>'
-            f' &middot; Term of the week</p>'
+            f' &middot; {E(L.t("section.term"))}</p>'
             f'<p style="margin:0 0 8px 0;font-family:{SERIF};font-size:21px;line-height:1.3;color:{INK}">{E(t["term"])}</p>'
             f'<p style="margin:0;{BODY}">{E(t["text"])}</p>'
             f'<p style="margin:12px 0 0 0;font-family:{SANS};font-size:13px;line-height:1.5;color:{SOFT}">'
-            f'{H(_term_line(t))}</p>'))
+            f'{H(_term_line(t, L))}</p>'))
     rows.append(
         f'<tr><td style="padding:28px 0 0 0;border-top:1px solid {RULE}">'
         f'<p style="margin:0 0 22px 0;text-align:center;font-family:{SERIF};font-size:16px;letter-spacing:0.5em;'
         f'color:{FAINT}">&middot;&middot;&middot;</p>'
         f'<p style="{FOOT}">{E(c["method"])}</p>'
-        f'<p style="{FOOT}">Data: {E(", ".join(ed.publishers))}.</p>'
+        f'<p style="{FOOT}">{L.h("text.data", pubs=L.t("credit.sep").join(ed.publishers))}</p>'
         f'<p style="{FOOT}">{E(c["disclaimer"])}</p>'
         f'<p style="{FOOT}"><a href="{E(links.page())}" style="color:{FAINT};text-decoration:underline">'
-        f'Read this issue on the web</a>{_unsubscribe(c, kit)}</p>'
+        f'{L.h("email.web")}</a>{_unsubscribe(c, kit, L)}</p>'
         + (f'<p style="{FOOT}">{{{{ address }}}}</p>' if kit else "") +
         f'<p style="margin:18px 0 0 0;font-family:{SERIF};font-size:14px;line-height:1.6;font-style:italic;'
         f'color:{MUTED}">{E(c["name_note"])}</p></td></tr>')
-    title = f"{c['name']} No. {ed.number}: week ending {_date(ed.week_end)}"
+    title = L.t("title", name=c["name"], number=L.n(str(ed.number)), date=L.dmy(ed.week_end))
     preheader = ed.lead_text[:140]
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    return (f'<!doctype html><html lang="{L.code}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{E(title)}</title>'
             '<style>@media only screen and (max-width:520px){.nk-pad{padding:36px 20px 32px 20px!important}'
             '.nk-hero{font-size:44px!important}.nk-h1{font-size:38px!important}}</style></head>'
@@ -212,9 +213,10 @@ def email_html(ed: Edition, links: Links, read_minutes: int, drawn: set[str] | N
             '</table></td></tr></table></td></tr></table></body></html>')
 
 
-def _unsubscribe(c: dict, kit: bool = False) -> str:
+def _unsubscribe(c: dict, kit: bool, L) -> str:
     url = "{{ unsubscribe_url }}" if kit else c.get("unsubscribe_url")
-    return f' &middot; <a href="{E(url)}" style="color:{FAINT};text-decoration:underline">Unsubscribe</a>' if url else ""
+    return (f' &middot; <a href="{E(url)}" style="color:{FAINT};text-decoration:underline">{L.h("email.unsubscribe")}</a>'
+            if url else "")
 
 
 def _e_block(inner: str, first: bool = False) -> str:
@@ -223,47 +225,48 @@ def _e_block(inner: str, first: bool = False) -> str:
 
 
 def _e_mast(ed: Edition, links: Links, read_minutes: int) -> str:
-    c = ed.cfg
+    c, L = ed.cfg, ed.lang
     return (f'<tr><td align="center" style="padding:0 0 40px 0">'
-            f'<p style="margin:0 0 18px 0;{LABEL}">Weekly &middot; No. {ed.number} &middot; '
-            f'Week ending {E(_date(ed.week_end))}</p>'
+            f'<p style="margin:0 0 18px 0;{LABEL}">{L.h("mast.label", number=L.n(str(ed.number)), date=L.dmy(ed.week_end))}</p>'
             f'<h1 class="nk-h1" style="margin:0;font-family:{SERIF};font-size:46px;line-height:1.05;font-weight:300;'
             f'letter-spacing:-0.02em;color:{INK}">{E(c["name"])}</h1>'
             f'<p style="margin:6px 0 0 0;font-family:{DEVA};font-size:20px;line-height:1.4;color:{MUTED}">'
             f'{E(c["name_hi"])}</p>'
             f'<p style="margin:18px 0 0 0;font-family:{SANS};font-size:14px;line-height:1.5;color:{SOFT}">'
             f'{E(c["dek"])}</p>'
-            f'<p style="margin:8px 0 0 0;font-family:{SANS};font-size:12px;color:{FAINT}">By {E(c["author"])} '
-            f'&middot; {read_minutes}-minute read &middot; <a href="{E(links.page())}" '
-            f'style="color:{FAINT};text-decoration:underline">Read on the web</a></p></td></tr>')
+            f'<p style="margin:8px 0 0 0;font-family:{SANS};font-size:12px;color:{FAINT}">'
+            f'{L.h("email.by", author=c["author"], minutes=L.n(str(read_minutes)))}<a href="{E(links.page())}" '
+            f'style="color:{FAINT};text-decoration:underline">{L.h("email.read_web")}</a></p></td></tr>')
 
 
-def _e_chart(c: dict, src: str) -> str:
+def _e_chart(c: dict, src: str, L) -> str:
     return (f'<p style="margin:26px 0 2px 0;font-family:{SERIF};font-size:16px;line-height:1.4;color:{INK}">'
             f'{E(c["title"])}</p>'
             f'<p style="margin:0 0 10px 0;font-family:{SANS};font-size:12px;line-height:1.5;color:{SOFT}">'
             f'{E(c.get("subtitle", ""))}</p>'
-            f'<img src="{E(src)}" width="{CHART_W}" alt="{E(_alt(c))}" '
+            f'<img src="{E(src)}" width="{CHART_W}" alt="{E(_alt(c, L))}" '
             f'style="display:block;width:100%;max-width:{CHART_W}px;height:auto;border:0">'
             f'<p style="margin:6px 0 0 0;font-family:{SERIF};font-size:13px;font-style:italic;color:{MUTED};'
-            f'text-align:right">&mdash; {E(_credit(c))}</p>')
+            f'text-align:right">&mdash; {E(_credit(c, L))}</p>')
 
 
 def _e_lead(ed: Edition, links: Links, pic: str | None) -> str:
-    inner = f'<p style="margin:0 0 18px 0;{LABEL}"><span style="color:{INK}">01</span> &middot; The week in one number</p>'
+    L = ed.lang
+    inner = (f'<p style="margin:0 0 18px 0;{LABEL}"><span style="color:{INK}">01</span> &middot; '
+             f'{E(L.t("section.lead"))}</p>')
     if ed.lead:
         inner += (f'<p class="nk-hero" style="margin:0;font-family:{SERIF};font-size:54px;line-height:1;font-weight:300;'
                   f'letter-spacing:-0.02em;color:{INK}">{H(_hero(ed.lead))}</p>'
                   f'<p style="margin:10px 0 18px 0;font-family:{SANS};font-size:13px;line-height:1.5;color:{MUTED}">'
-                  f'{E(ed.lead.label)} &middot; {E(_week_to(ed.lead))}</p>')
+                  f'{E(ed.lead.label)} &middot; {E(_week_to(ed.lead, L))}</p>')
     inner += f'<p style="margin:0;{BODY};font-size:17px;line-height:1.65">{H(ed.lead_text)}</p>'
     if pic and ed.lead_chart:
-        inner += _e_chart(ed.lead_chart, links.image(pic))
-    inner += f'<p style="margin:18px 0 0 0"><a href="{E(links.page("lead"))}" style="{LINK}">Read the full story &rarr;</a></p>'
+        inner += _e_chart(ed.lead_chart, links.image(pic), L)
+    inner += f'<p style="margin:18px 0 0 0"><a href="{E(links.page("lead"))}" style="{LINK}">{L.h("email.full_story")}</a></p>'
     return _e_block(inner, first=not ed.notes.get("opening"))
 
 
-def _e_section(n: int, s: dict, links: Links, pic: str | None, chart: dict | None) -> str:
+def _e_section(n: int, s: dict, links: Links, pic: str | None, chart: dict | None, L) -> str:
     items = "".join(
         f'<tr><td valign="top" style="width:16px;padding:0 0 12px 0;{BODY};color:{FAINT}">&bull;</td>'
         f'<td valign="top" style="padding:0 0 12px 0;{BODY}">{H(t)}'
@@ -272,7 +275,7 @@ def _e_section(n: int, s: dict, links: Links, pic: str | None, chart: dict | Non
     inner = (f'<p style="margin:0 0 16px 0;{LABEL}"><span style="color:{INK}">{n:02d}</span> &middot; {E(s["title"])}</p>'
              f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{items}</table>')
     if pic and chart:
-        inner += _e_chart(chart, links.image(pic))
+        inner += _e_chart(chart, links.image(pic), L)
     inner += (f'<p style="margin:10px 0 0 16px"><a href="{E(links.page(s["id"]))}" style="{LINK}">'
               f'{E(s["more"])} &rarr;</a></p>')
     return _e_block(inner)
@@ -364,38 +367,39 @@ HOVER_JS = """
 def web_html(ed: Edition, svgs: dict[str, tuple[str, dict]], links: Links | None = None) -> str:
     """The full web edition. With published `links`, its head carries the canonical URL, the feed and the social
     preview tags; it always carries a Content-Security-Policy that lets only its own style and script run."""
-    c = ed.cfg
-    parts = [f'<header class="mast"><p class="label">Weekly &middot; No. {ed.number} &middot; '
-             f'Week ending {E(_date(ed.week_end))}</p><h1>{E(c["name"])}</h1><p class="hi">{E(c["name_hi"])}</p>'
-             f'<p class="dek">{E(c["dek"])}</p><p class="by">By {E(c["author"])}</p></header>']
+    c, L = ed.cfg, ed.lang
+    parts = [f'<header class="mast"><p class="label">{L.h("mast.label", number=L.n(str(ed.number)), date=L.dmy(ed.week_end))}'
+             f'</p><h1>{E(c["name"])}</h1><p class="hi">{E(c["name_hi"])}</p>'
+             f'<p class="dek">{E(c["dek"])}</p><p class="by">{L.h("web.by", author=c["author"])}</p></header>']
     if ed.notes.get("opening"):
         parts.append(f'<p class="note">{E(ed.notes["opening"])}</p>')
-    lead = '<section id="lead"><p class="label"><span class="n">01</span> &middot; The week in one number</p>'
+    lead = f'<section id="lead"><p class="label"><span class="n">01</span> &middot; {E(L.t("section.lead"))}</p>'
     if ed.lead:
         lead += (f'<p class="hero">{H(_hero(ed.lead), True)}</p><p class="hero-cap">{E(ed.lead.label)} &middot; '
-                 f'{E(_week_to(ed.lead))}{" &middot; " + E(ed.lead.usual) + " its usual weekly move" if ed.lead.usual else ""}</p>')
+                 f'{E(_week_to(ed.lead, L))}{L.h("web.usual", usual=ed.lead.usual) if ed.lead.usual else ""}</p>')
     lead += f'<p class="lede">{H(ed.lead_text, True)}</p>'
     if ed.lead_chart:
-        lead += _w_figure("lead", ed.lead_chart, svgs)
+        lead += _w_figure("lead", ed.lead_chart, svgs, L)
     parts.append(lead + "</section>")
     for n, s in enumerate(ed.sections, 2):
         items = "".join(f'<li>{H(t, True)} <span class="credit">{E(credit)}</span></li>' for t, credit in s["bullets"])
         body = (f'<section id="{E(s["id"])}"><p class="label"><span class="n">{n:02d}</span> &middot; {E(s["title"])}</p>'
                 f'<p class="blurb">{E(s.get("blurb", ""))}</p><ul class="b">{items}</ul>')
         for i, ch in enumerate(s["charts"], 1):
-            body += _w_figure(f"{s['id']}-{i}", ch, svgs)
-        parts.append(body + _w_table(s["rows"]) + "</section>")
+            body += _w_figure(f"{s['id']}-{i}", ch, svgs, L)
+        parts.append(body + _w_table(s["rows"], L) + "</section>")
     if ed.term:
         t = ed.term
         parts.append(f'<section id="term"><p class="label"><span class="n">{len(ed.sections) + 2:02d}</span> &middot; '
-                     f'Term of the week</p><p class="term">{E(t["term"])}</p><p class="lede">{E(t["text"])}</p>'
-                     f'<p class="small">{H(_term_line(t), True)}</p></section>')
+                     f'{E(L.t("section.term"))}</p><p class="term">{E(t["term"])}</p><p class="lede">{E(t["text"])}</p>'
+                     f'<p class="small">{H(_term_line(t, L), True)}</p></section>')
     parts.append(_w_data_note(ed))
-    subscribe = f' &middot; <a href="{E(c["subscribe_url"])}">Subscribe free</a>' if c.get("subscribe_url") else ""
+    subscribe = (f' &middot; <a href="{E(c["subscribe_url"])}">{L.h("web.subscribe")}</a>'
+                 if c.get("subscribe_url") else "")
     parts.append(f'<footer><p class="dots">&middot;&middot;&middot;</p><p>{E(c["disclaimer"])}</p>'
-                 f'<p><a href="../">All issues</a>{subscribe}</p><p class="name">{E(c["name_note"])}</p></footer>')
-    title = f"{c['name']} No. {ed.number}: week ending {_date(ed.week_end)}"
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                 f'<p><a href="../">{L.h("web.all_issues")}</a>{subscribe}</p><p class="name">{E(c["name_note"])}</p></footer>')
+    title = L.t("title", name=c["name"], number=L.n(str(ed.number)), date=L.dmy(ed.week_end))
+    return (f'<!doctype html><html lang="{L.code}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">{csp_meta([WEB_CSS], [HOVER_JS])}'
             f'<title>{E(title)}</title><meta name="description" content="{E(ed.lead_text[:160])}">{_w_head(ed, links, title)}'
             f'<style>{WEB_CSS}</style></head>'
@@ -415,38 +419,54 @@ def _w_head(ed: Edition, links: Links | None, title: str) -> str:
                if image else ""))
 
 
-def _w_figure(name: str, c: dict, svgs: dict[str, tuple[str, dict]]) -> str:
+def _w_figure(name: str, c: dict, svgs: dict[str, tuple[str, dict]], L) -> str:
     svg, frame = svgs[name]
     return (f'<figure><figcaption><p class="t">{E(c["title"])}</p><p class="s">{E(c.get("subtitle", ""))}</p>'
-            f'</figcaption><div class="chart" aria-label="{E(_alt(c))}">{svg}<div class="tip"></div>'
+            f'</figcaption><div class="chart" aria-label="{E(_alt(c, L))}">{svg}<div class="tip"></div>'
             f'<script type="application/json">{charts.frame_json(frame)}</script></div>'
-            f'<p class="src">&mdash; {E(_credit(c))}</p></figure>')
+            f'<p class="src">&mdash; {E(_credit(c, L))}</p></figure>')
 
 
-def _w_table(rows: list[Row]) -> str:
+def _w_table(rows: list[Row], L) -> str:
     body = []
     for r in rows:
         if r.delta is None:
             change = "&ndash;"
+        elif r.weekly or r.unchanged:
+            change = E(plain(r.delta))
         else:
-            change = E(plain(r.delta)) + ("" if r.weekly or r.unchanged else f" on {r.prior:%b}")
-        asof = f"{r.asof.day} {r.asof:%b %Y}" if r.weekly else f"{r.asof:%B %Y}"
-        body.append(f'<tr><td>{E(r.label)}<span class="pub">{E(", ".join(r.publishers))} &middot; {E(asof)}</span></td>'
+            change = L.h("table.change_on", delta=plain(r.delta), mon=L.mon(r.prior))
+        asof = L.dmy_short(r.asof) if r.weekly else L.my(r.asof)
+        body.append(f'<tr><td>{E(r.label)}<span class="pub">{E(L.t("credit.sep").join(r.publishers))} &middot; '
+                    f'{E(asof)}</span></td>'
                     f'<td>{E(plain(r.level))}</td><td>{change}</td><td>{E(r.usual) or "&ndash;"}</td>'
                     f'<td>{E(plain(r.low))} &ndash; {E(plain(r.high))}</td></tr>')
-    return ('<div class="scroll"><table class="data"><thead><tr><th>Indicator</th><th>Latest</th><th>Change</th>'
-            '<th title="The week\'s change divided by the usual size of a weekly change (three years)">vs usual</th>'
-            '<th>52-week range</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>")
+    return (f'<div class="scroll"><table class="data"><thead><tr><th>{L.h("table.indicator")}</th>'
+            f'<th>{L.h("table.latest")}</th><th>{L.h("table.change")}</th>'
+            f'<th title="{L.h("table.usual_title")}">{L.h("table.usual")}</th>'
+            f'<th>{L.h("table.range")}</th></tr></thead><tbody>' + "".join(body) + "</tbody></table></div>")
+
+
+def held_reason(v, L) -> str:
+    """Why the gate held a row back, in the edition's language."""
+    if not v.key:
+        return v.reason
+    slots = dict(v.slots)
+    if v.key == "licence":
+        for k in ("commercial", "redistribution"):
+            slots[k] = L.t(f"status.{slots[k]}") if f"status.{slots[k]}" in L.text else slots[k]
+    if v.key == "stale":
+        slots.update(date=L.dmy_short(slots["date"]), age=L.n(str(slots["age"])), limit=L.n(str(slots["limit"])))
+    return L.t(f"held.{v.key}", **slots)
 
 
 def _w_data_note(ed: Edition) -> str:
-    held = "".join(f"<li>{E(label)}: {E(reason)}</li>" for label, reason in ed.held)
+    L = ed.lang
+    held = "".join(f"<li>{L.h('data.held_item', label=label, reason=held_reason(v, L))}</li>" for label, v in ed.held)
+    # the publishers' own terms stay in the publishers' words
     terms = "".join(f"<li>{E(pub)}: {E(t)}</li>" for pub, t in ed.terms.items() if t)
-    return ('<section id="data" class="data-note"><p class="label">About the data</p>'
+    return (f'<section id="data" class="data-note"><p class="label">{L.h("data.about")}</p>'
             f'<p>{E(ed.cfg["method"])}</p>'
-            '<p>Change is on the week for daily and weekly data (the latest value against the value a week before it) '
-            'and on the previous month for monthly data. &ldquo;vs usual&rdquo; divides the week&rsquo;s change by the '
-            'standard deviation of the series&rsquo; weekly changes over the past three years: about 1&times; is an '
-            'ordinary week, 2&times; or more an unusual one.</p>'
-            + (f"<h3>Held back this week</h3><ul>{held}</ul>" if held else "")
-            + (f"<h3>Sources and their terms</h3><ul>{terms}</ul>" if terms else "") + "</section>")
+            f'<p>{L.h("data.explain")}</p>'
+            + (f"<h3>{L.h('data.held')}</h3><ul>{held}</ul>" if held else "")
+            + (f'<h3>{L.h("data.terms")}</h3><ul>{terms}</ul>' if terms else "") + "</section>")
