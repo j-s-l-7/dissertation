@@ -981,7 +981,7 @@ Nishkarsh, the weekly newsletter: what may be published, each edition's figures,
 | [`country_data/newsletter/i18n.py`](../country_data/newsletter/i18n.py) | Languages for Nishkarsh. English is the source. Its words are config/newsletter.toml (rows, sections, charts, terms, footer) and the phrases in TEXT below, which the code fills with figures and dates. |
 | [`country_data/newsletter/kit.py`](../country_data/newsletter/kit.py) | Sending through Kit (kit.com), API v4: one broadcast per issue, built from the issue's own email HTML. |
 | [`country_data/newsletter/render.py`](../country_data/newsletter/render.py) | Nishkarsh layouts: the short email (HTML and plain text) and the full web edition it links into. |
-| [`country_data/newsletter/site.py`](../country_data/newsletter/site.py) | The web edition's site: a separate GitHub Pages repository (<owner>/nishkarsh), which GitHub serves under the owner's custom domain at /nishkarsh/ because the domain is already set on the owner's Pages user site. |
+| [`country_data/newsletter/site.py`](../country_data/newsletter/site.py) | The web edition's site: the nishkarsh/ folder of the owner's site repository (Jayesh-Luthra), whose own GitHub Pages workflow publishes index.html and that folder at jayeshluthra.com (the first issue went up by hand on ... |
 
 <details><summary><code>country_data/newsletter/charts.py</code>: 4 functions and classes</summary>
 

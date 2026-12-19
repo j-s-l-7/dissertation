@@ -76,17 +76,18 @@ jobs:
             data/newsletter/*/fetch.json
           retention-days: 30
 
+      # jayeshluthra.com is the Jayesh-Luthra repository; its own pages workflow publishes its nishkarsh/ folder
       - name: Check out the site repository
         if: env.MODE == 'send' && env.HAS_DEPLOY_KEY == 'true'
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/nishkarsh
+          repository: ${{ github.repository_owner }}/Jayesh-Luthra
           ssh-key: ${{ secrets.NISHKARSH_DEPLOY_KEY }}
           path: site
 
       - name: Publish the web edition
         if: env.MODE == 'send' && env.HAS_DEPLOY_KEY == 'true'
-        run: python scripts/reports/newsletter.py publish --site site $DATE_ARG
+        run: python scripts/reports/newsletter.py publish --site site/nishkarsh $DATE_ARG
 
       - name: Send through Kit
         if: env.MODE != 'probe'

@@ -50,10 +50,10 @@ A language that fails a check is held, and English goes out regardless. Sending 
 Every step can wait: the weekly job skips whatever is not set up yet.
 
 1. **Test the fetch on GitHub.** Go to Actions → "Nishkarsh weekly" → Run workflow with mode `probe`, and do it on two different days. Each series prints `ok` or the reason it failed. A 403 is recorded and the series is held back; it is never worked around.
-2. **Set up the site.**
-   - Create a public repository named `nishkarsh`, ticking "Add a README" so it has a `main` branch, and turn on Pages for it: deploy from the branch `main`, root folder. GitHub then serves it at `jayeshluthra.com/nishkarsh/`, because the domain is already set on the user site.
+2. **Let the job publish to the site.**
+   - jayeshluthra.com is the `Jayesh-Luthra` repository. Its own workflow (`.github/workflows/pages.yml` there) publishes `index.html` and the `nishkarsh/` folder; that change and the first issue went up on 19 December 2026.
    - Make a deploy key on the Mac with `ssh-keygen -t ed25519 -f nishkarsh_deploy -N ""`.
-   - Add `nishkarsh_deploy.pub` to the `nishkarsh` repository as a deploy key with write access.
+   - Add `nishkarsh_deploy.pub` to the `Jayesh-Luthra` repository as a deploy key with write access.
    - Add the private key, `nishkarsh_deploy`, to this repository as the secret `NISHKARSH_DEPLOY_KEY`. Then delete both files from the Mac.
 3. **Set up Kit.**
    - Create a free account. Make an API key and add it as the secret `KIT_API_KEY`.
@@ -76,7 +76,7 @@ Every step can wait: the weekly job skips whatever is not set up yet.
 
 | Secret (Settings → Secrets and variables → Actions) | What it is |
 |---|---|
-| `NISHKARSH_DEPLOY_KEY` | private half of the deploy key that can write to the `nishkarsh` repository only |
+| `NISHKARSH_DEPLOY_KEY` | private half of the deploy key that can write to the `Jayesh-Luthra` site repository |
 | `KIT_API_KEY` | Kit API key |
 | `KIT_TEMPLATE_ID` | optional: Kit template whose HTML is only `{{ message_content }}` |
 | `KIT_PREVIEW_FILTER` | optional: Kit `subscriber_filter` JSON selecting only the owner |

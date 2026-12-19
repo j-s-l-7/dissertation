@@ -1,5 +1,6 @@
-"""The web edition's site: a separate GitHub Pages repository (<owner>/nishkarsh), which GitHub serves under the owner's
-custom domain at /nishkarsh/ because the domain is already set on the owner's Pages user site.
+"""The web edition's site: the nishkarsh/ folder of the owner's site repository (Jayesh-Luthra), whose own GitHub Pages
+workflow publishes index.html and that folder at jayeshluthra.com (the first issue went up by hand on 19 Dec 2026).
+`site` below is that folder.
 
 publish() copies one issue's web page and chart images (the email's images point at them) into <site>/<date>/, records
 the issue in issues.json and rewrites the archive page (index.html, latest issue first), the Atom feed (feed.xml) and
