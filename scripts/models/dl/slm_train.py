@@ -241,7 +241,9 @@ def eval_sets() -> dict[str, list[dict]]:
     return sets
 
 
-def evaluate(model_name: str, adapter: str | None, conditions: list[str], log=print) -> dict:
+def evaluate(model_name: str, adapter: str | None, conditions: list[str], log=print, resume: bool = False) -> dict:
+    """Score each condition on each evaluation set; results accumulate in eval.json. With `resume`, sets that already
+    have a result there are skipped (a restarted run never redoes finished work)."""
     tok, model = load(model_name)
     specs = tool_specs()
     S = {t["name"]: t for t in specs}
@@ -257,8 +259,13 @@ def evaluate(model_name: str, adapter: str | None, conditions: list[str], log=pr
     out_dir.mkdir(parents=True, exist_ok=True)
     res_path = out_dir / "eval.json"
     res = json.loads(res_path.read_text()) if res_path.exists() else {}
+    sets = eval_sets()
     for cond in conditions:
         if cond == "adapter" and not adapter:
+            continue
+        todo = {n: r for n, r in sets.items() if not (resume and n in res.get(cond, {}))}
+        if not todo:
+            log(f"{time.strftime('%H:%M')} {model_name} {cond:8s} already scored on every set; skipped")
             continue
         LoRA.enabled = cond == "adapter"
         plen, kv = prefix_cache(model, tok, prefix_text(tok, cond, specs, shots))
@@ -266,7 +273,7 @@ def evaluate(model_name: str, adapter: str | None, conditions: list[str], log=pr
         c = model.config
         kv_bytes = c.num_hidden_layers * c.num_key_value_heads * getattr(c, "head_dim", c.hidden_size // c.num_attention_heads) * 2 * 4
         gen_batch = max(1, min(8, int(2e9 // (plen * kv_bytes))))  # batch copies of the prefix cache under ~2 GB
-        for name, rows in eval_sets().items():
+        for name, rows in todo.items():
             t0 = time.time()
             outs = generate(model, tok, kv, plen, [r["question"] for r in rows], batch=gen_batch)
             scored = [score(r["gold"], parse_call(o), S) for r, o in zip(rows, outs)]
@@ -290,6 +297,7 @@ if __name__ == "__main__":
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--adapter")
     ap.add_argument("--conditions", nargs="+", default=["full", "fewshot", "compact", "adapter"])
+    ap.add_argument("--resume", action="store_true", help="eval: skip sets already scored in eval.json")
     a = ap.parse_args()
     lg = lambda m: print(m, flush=True)
     if a.action == "time":
@@ -297,4 +305,4 @@ if __name__ == "__main__":
     elif a.action == "train":
         train(a.model, log=lg)
     else:
-        evaluate(a.model, a.adapter, a.conditions, log=lg)
+        evaluate(a.model, a.adapter, a.conditions, log=lg, resume=a.resume)
