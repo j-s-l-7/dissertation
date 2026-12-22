@@ -94,3 +94,34 @@ class LocalChatTest(unittest.TestCase):
         self.assertEqual(_words("What is the inflation rate in India?"), "inflation india")
         out = generic("data_coverage", {"coverage": [{"iso3": "IND", "listed": 2796}], "note": "x"})
         self.assertIn("| IND | 2796 |", out)
+
+
+class ProjectOverviewTest(unittest.TestCase):
+    """The Project page's data (country_data/app/project.py): read from files the system writes, never failing."""
+
+    def test_empty_and_filled_data_folders(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from country_data.app.project import overview
+        with tempfile.TemporaryDirectory() as tmp:
+            data, repo = Path(tmp) / "data", Path(tmp) / "repo"
+            (repo / "config").mkdir(parents=True)
+            o = overview(data, repo)                       # nothing written yet: every figure is None, nothing raises
+            self.assertIsNone(o["database"]["series"])
+            self.assertEqual(o["model"]["scores"], [])
+            self.assertIsNone(o["newsletter"]["latest"])
+            (data / "curated" / "dl" / "slm" / "Qwen3-0.6B").mkdir(parents=True)
+            (data / "curated" / "inventory.json").write_text(json.dumps({"series": {"series": 5, "economies": 2}}))
+            (data / "curated" / "dl" / "slm" / "Qwen3-0.6B" / "eval.json").write_text(json.dumps(
+                {"adapter": {"handwritten": {"n": 70, "full": 0.5, "name": 0.75, "json_valid": 1.0}}}))
+            (data / "logs").mkdir()
+            (data / "logs" / "supervisor.state").write_text("daily=2026-12-21\ndaily=2026-12-22\nretry_after=0\n")
+            (repo / "config" / "project.toml").write_text('summary = "S"\n[[decision]]\ntitle = "T"\ndetail = "D"\n')
+            o = overview(data, repo)
+            self.assertEqual((o["database"]["series"], o["database"]["economies"]), (5, 2))
+            self.assertEqual(o["model"]["scores"][0]["set"], "70 handwritten questions")
+            self.assertTrue(o["model"]["scores"][0]["trained"])
+            self.assertEqual(o["refresh"]["last_daily"], "2026-12-22")      # the last value of a key wins
+            self.assertIsNone(o["refresh"]["paused_until"])
+            self.assertEqual((o["summary"], o["decisions"]), ("S", [{"title": "T", "detail": "D"}]))

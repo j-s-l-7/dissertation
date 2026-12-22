@@ -3,6 +3,7 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
 
   GET  /api/health                        ok only if the catalogue loads and classifies; code version
   GET  /api/ops                           last refresh gate, supervisor heartbeat, quality and coverage scores
+  GET  /api/project                       the project at a glance (country_data/app/project.py), for the Project page
   GET  /api/meta                          series metadata, ranked countries, stages
   GET  /api/obs?codes=A,B&inr=true        observations, optionally converted to INR (max 8 series)
   GET  /api/profile/{iso3}                latest value of every series of a country + text layers
@@ -145,6 +146,14 @@ def ops():
             "quality": {k: q.get(k) for k in ("as_of", "quality", "quality_core")} if q else None,
             "coverage": {k: c.get(k) for k in ("as_of", "share", "share_cautious")} if c else None,
             "code_version": CODE_VERSION}
+
+
+@app.get("/api/project")
+def project():
+    """The Project page: database size and scores, refreshes, the assistant's test results, the newsletter, the
+    research reports and the open decisions, all read from files the system already writes."""
+    from country_data.app.project import overview
+    return JSONResponse(_clean(overview()))
 
 
 @app.post("/api/reload")

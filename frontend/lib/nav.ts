@@ -1,8 +1,8 @@
 /** Where the viewer is, kept in the address bar after "#" so Back, Forward, reload and shared links work:
  *  #/ (Home), #/countries/IND, #/series/IND.IMF.CPI_YOY, #/companies?market=IND&sector=Technology, #/compare,
- *  #/map, #/chat (Resurrection AI), #/data. Internal tab ids stay as the chat API knows them (profile, screen, markets). */
+ *  #/map, #/chat (Resurrection AI), #/data, #/project (the project at a glance). Internal tab ids stay as the chat API knows them (profile, screen, markets). */
 
-export type Tab = "home" | "profile" | "screen" | "compare" | "markets" | "chat" | "data" | "scorecard" | "models";
+export type Tab = "home" | "project" | "profile" | "screen" | "compare" | "markets" | "chat" | "data" | "scorecard" | "models";
 export type Route = { tab: Tab; country: string | null; series: string | null; sector: string | null };
 
 /** How Find companies opens when another page sends someone there: a preset, a search, a company to show. */
@@ -11,7 +11,7 @@ export type CompanyStart = { preset?: string; q?: string; sel?: import("./types"
 export const HOME: Route = { tab: "home", country: null, series: null, sector: null };
 
 const PATH: Record<Tab, string> = {
-  home: "", profile: "countries", screen: "companies", compare: "compare", markets: "map", chat: "chat", data: "data",
+  home: "", project: "project", profile: "countries", screen: "companies", compare: "compare", markets: "map", chat: "chat", data: "data",
   scorecard: "scorecard", models: "models",
 };
 const TAB_OF = Object.fromEntries(Object.entries(PATH).map(([t, p]) => [p, t])) as Record<string, Tab>;

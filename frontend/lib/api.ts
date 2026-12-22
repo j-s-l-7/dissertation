@@ -35,6 +35,27 @@ export type Ops = {
   coverage: { as_of: string; share: number; share_cautious: number } | null;
 };
 export const getOps = () => api<Ops>("/ops");
+/** The project at a glance (GET /api/project), for the Project page. */
+export type Project = {
+  as_of: string;
+  summary: string;
+  database: { as_of: string | null; series: number | null; values: number | null; economies: number | null;
+    first_date: string | null; companies: number | null; markets: number | null; price_rows: number | null;
+    report_facts: number | null; earnings_texts: number | null; coverage: number | null; coverage_as_of: string | null;
+    quality: number | null; quality_as_of: string | null };
+  refresh: { last_daily: string | null; last_weekly: string | null; paused_until: string | null;
+    heartbeat_age_s: number | null; gate: string | null; gate_cause: string | null };
+  model: { name: string; base: string | null; trained_at: string | null; examples: number | null; steps: number | null;
+    hours: number | null; serving: boolean;
+    scores: { condition: string; trained: boolean; set: string; n: number; full: number | null; tool: number | null; json: number | null }[] };
+  newsletter: { name: string | null; web: string | null; go_live: string; languages: string[]; weekly_job_on: boolean;
+    issues_built: number;
+    latest: { date: string; number: number; subject: string; url: string | null; errors: number; held: boolean } | null };
+  code: { branch: string; commit: string; committed: string; pushed: boolean };
+  reports: { title: string; updated: string | null; path: string }[];
+  decisions: { title: string; detail: string }[];
+};
+export const getProject = () => api<Project>("/project");
 export const getObs = (codes: string[], inr: boolean) =>
   api<ObsResponse>(`/obs?codes=${encodeURIComponent(codes.join(","))}&inr=${inr}`);
 export const getProfile = (iso3: string) => api<Profile>(`/profile/${iso3}`);

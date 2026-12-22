@@ -1,0 +1,43 @@
+# The viewer's Project page (#/project) shows this text beside live figures from the data (country_data/app/project.py).
+# Kept by hand: what the project is, and the decisions waiting on the owner. No personal details: this repository is public.
+
+summary = """A research database of the world's economies and stock markets, built on one laptop from public sources: \
+about 18,600 country series, 54,000 companies' daily prices and millions of company-report figures, refreshed every \
+morning. On top of it sit a viewer app, a local assistant (Resurrection AI) that answers questions by looking the \
+data up, and Nishkarsh, a weekly newsletter for Indian investors published at jayeshluthra.com."""
+
+[[decision]]
+title = "Switch on the weekly newsletter job"
+detail = "Merge the nishkarsh-weekly branch into main on GitHub. Until Kit, the site's deploy key and the alerts are set up, it builds and checks each issue but publishes and sends nothing (docs/NEWSLETTER.md)."
+
+[[decision]]
+title = "Set up sign-ups and sending"
+detail = "A free Kit account, its API key and form, the sending domain's DNS records, a monitor and alerts. Only the owner can create these accounts."
+
+[[decision]]
+title = "Email this week's issue"
+detail = "Not sent yet: the browser tab closed while the message was being written."
+
+[[decision]]
+title = "Redesign the newsletter by design rules"
+detail = "Small grey text fails the contrast standard (WCAG AA); one type scale and one spacing scale across the email, the web edition, the archive and the homepage."
+
+[[decision]]
+title = "Public data explorer, \"Resurrection Model\""
+detail = "A read-only explorer at jayeshluthra.com/resurrection/ with only licence-cleared macro series, refreshed weekly from the Mac that holds the database (so it depends on that Mac being awake)."
+
+[[decision]]
+title = "Hedge-fund-grade training of the assistant"
+detail = "First a map of every part of the data against the lookups that reach it, and a robustness bar written down before training. The model learns to look things up, never the numbers themselves. Several days of CPU time."
+
+[[decision]]
+title = "Personal section order and the sign-up page"
+detail = "Readers choose which market comes first; sections are reordered, never rewritten. Not started."
+
+[[decision]]
+title = "Hindi and other languages"
+detail = "The code is ready; each language needs a native reviewer to approve its phrases."
+
+[[decision]]
+title = "Questions for a lawyer"
+detail = "Whether SEBI's 30-day price-data rule reaches currency, yield and commodity series, and the wording of the data-protection notice."

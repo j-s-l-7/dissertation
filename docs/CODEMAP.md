@@ -1120,8 +1120,10 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
 | [`country_data/app/local_chat.py`](../country_data/app/local_chat.py) | Resurrection AI without an API key: a local model chooses the lookup, this code runs it and writes the answer. |
+| [`country_data/app/project.py`](../country_data/app/project.py) | The project at a glance, for the viewer's Project page (GET /api/project): what is in the database, what refreshes it, how the local assistant scored, where the newsletter stands, which research reports exist and which ... |
+| [`country_data/app/project_page.py`](../country_data/app/project_page.py) | A static, self-contained copy of the viewer's Project page, for people without the app (mentors): the same facts as GET /api/project (country_data/app/project.py), frozen when it was made, published at ... |
 
-<details><summary><code>country_data/app/api.py</code>: 32 functions and classes</summary>
+<details><summary><code>country_data/app/api.py</code>: 33 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -1131,6 +1133,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `financials` |  |
 | `health` | Healthy only if the real work succeeds: the catalogue loads and every series classifies (the step /api/meta needs). |
 | `ops` | What the viewer needs to warn about stale data: the last refresh gate (quality/run_gate.py), the supervisor's heartbeat age, and the latest quality and ... |
+| `project` | The Project page: database size and scores, refreshes, the assistant's test results, the newsletter, the research reports and the open decisions, all read from ... |
 | `reload` |  |
 | `meta` |  |
 | `obs` |  |
@@ -1227,6 +1230,22 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 
 </details>
 
+<details><summary><code>country_data/app/project.py</code>: 1 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `overview` |  |
+
+</details>
+
+<details><summary><code>country_data/app/project_page.py</code>: 1 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `html` |  |
+
+</details>
+
 ### The command line
 
 [`country_data/__main__.py`](../country_data/__main__.py): CLI.
@@ -1252,6 +1271,7 @@ See also [`scripts/README.md`](../scripts/README.md) (the same list, shown on Gi
 | [`scripts/reports/inventory.py`](../scripts/reports/inventory.py) | What is in the database, counted from the files themselves: one command, one answer. |
 | [`scripts/reports/licences.py`](../scripts/reports/licences.py) | Licences register report (country_data/core/licences.py): how much stored data each commercial-use status covers. |
 | [`scripts/reports/newsletter.py`](../scripts/reports/newsletter.py) | Nishkarsh, the weekly newsletter: fetch, build, publish and send one issue. |
+| [`scripts/reports/project_page.py`](../scripts/reports/project_page.py) | Write the static Project page (country_data/app/project_page.py), for sharing by link: <out>/index.html. The same facts as the viewer's Project page, frozen now; no script, no data files, no local paths. |
 | [`scripts/reports/quality_score.py`](../scripts/reports/quality_score.py) | Quality % of the stored data (country_data/quality/score.py): seven dimensions from the checks the project already runs, overall and for the core tier (the series the macro-investing coverage score names). |
 | [`scripts/reports/track_c_score.py`](../scripts/reports/track_c_score.py) | Track C (macro-investing database) scorecard: every CORE item of docs/DATASET_PLAN.md section 3, plus the classes the plan lists as already stored, for the seven economies of the section 6 checklist (USA, euro area, ... |
 
@@ -1312,9 +1332,10 @@ See also [`config/README.md`](../config/README.md).
 | [`config/licences.toml`](../config/licences.toml) | Licences register: what each data source allows. Hand-edited; one entry per series source (country_data.sources) and per company-price source. |
 | [`config/ml_prereg.toml`](../config/ml_prereg.toml) | Pre-registration for the stock-level model ladder. Committed before any model was fitted (git timestamp is the record). Changing anything here after results exist must be a new, dated entry under [[amendments]], never an edit. |
 | [`config/newsletter.toml`](../config/newsletter.toml) | Nishkarsh (निष्कर्ष), the weekly newsletter built from this database. `make newsletter` writes one issue to data/newsletter/<Saturday>/: email.html and email.txt (the short letter), index.html (the full web edition the letter links into, section by section) and charts/. |
+| [`config/project.toml`](../config/project.toml) | The viewer's Project page (#/project) shows this text beside live figures from the data (country_data/app/project.py). Kept by hand: what the project is, and the decisions waiting on the owner. No personal details: this repository is public. |
 | [`config/regions.toml`](../config/regions.toml) | UN M49 standard country or area codes for statistical use: region and sub-region per country. Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table). TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates. |
 | [`config/series.toml`](../config/series.toml) | Series catalogue, grouped by layer. Every row is: [code, country_iso3, source, source_code, name, unit, currency, kind] freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change. |
-| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-18. Layer frequencies come from config/series.toml. |
+| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-22. Layer frequencies come from config/series.toml. |
 | [`config/slm_handwritten.jsonl`](../config/slm_handwritten.jsonl) |  |
 | [`config/universe.toml`](../config/universe.toml) | Coverage rule (decided 2026-12-07): 1. Equity markets: the 50 largest stock markets by market capitalisation of listed domestic companies (World Bank CM.MKT.LCAP.CD, most recent non-empty value per economy, fetched 2026-12-07), with the 26 markets already in config/countries.toml as a floor. |
 | `config/local.toml` | Private settings on this laptop only (git-ignored): contacts and keys that publishers require. Never committed. |
@@ -1344,13 +1365,14 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/viewer/LineChart.tsx`](../frontend/components/viewer/LineChart.tsx) | Last point at or before t (binary search). |
 | [`frontend/components/viewer/Markets.tsx`](../frontend/components/viewer/Markets.tsx) | World map: country x sector returns built bottom-up from company prices, which markets and sectors did well. |
 | [`frontend/components/viewer/Models.tsx`](../frontend/components/viewer/Models.tsx) | Diverging red - grey - blue, same scale as Markets and the Scorecard. |
+| [`frontend/components/viewer/Project.tsx`](../frontend/components/viewer/Project.tsx) | The project at a glance: what each part is, how they connect, and live figures from GET /api/project. |
 | [`frontend/components/viewer/QualityTable.tsx`](../frontend/components/viewer/QualityTable.tsx) | Every stored series with its source, licence and the checks run at fetch time. |
 | [`frontend/components/viewer/Scorecard.tsx`](../frontend/components/viewer/Scorecard.tsx) | +1 favourable (blue), -1 unfavourable (red), 0 grey midpoint; no data is an empty cell, never a neutral one. |
 | [`frontend/components/viewer/Seg.tsx`](../frontend/components/viewer/Seg.tsx) | Segmented control: one choice from a few options. |
 | [`frontend/components/viewer/SeriesFilters.tsx`](../frontend/components/viewer/SeriesFilters.tsx) | One labelled select whose options carry counts under every other active filter. |
 | [`frontend/components/viewer/SeriesPage.tsx`](../frontend/components/viewer/SeriesPage.tsx) | One series on its own page (FRED-style): title, unit line, key figures, a chart or table of the same data, |
 | [`frontend/components/viewer/Term.tsx`](../frontend/components/viewer/Term.tsx) | A word with a fixed glossary definition: dotted underline, definition on hover or keyboard focus. |
-| [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Five places, named by what people want to do; Data and sources sits in the footer and on every series page. |
+| [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer |
 | [`frontend/lib/api.ts`](../frontend/lib/api.ts) | Same client shape as the Rebirth Assistant frontend. The API runs locally: |
 | [`frontend/lib/facets.ts`](../frontend/lib/facets.ts) | Fetch-time checks shown in Data quality and used by the Quality filter. |
 | [`frontend/lib/focus.ts`](../frontend/lib/focus.ts) | What a question is about, and how wide to look (the "scope ladder"). Mirrors SCOPES_BY_KIND in |

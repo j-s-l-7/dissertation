@@ -15,13 +15,15 @@ import Explore, { type Pick } from "./Explore";
 import CountryProfile from "./CountryProfile";
 import DataSources from "./DataSources";
 import Home, { type StartAction } from "./Home";
+import Project from "./Project";
 import SeriesPage from "./SeriesPage";
 import ChatPanel, { ASSISTANT } from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
 
-// Five places, named by what people want to do; Data and sources sits in the footer and on every series page.
+// Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer
+// and on every series page.
 // Scorecard (unmaintained) and Models (paused) stay in the code and show only with ?research=1 in the address.
-const MAIN: [Tab, string][] = [["home", "Home"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
+const MAIN: [Tab, string][] = [["home", "Home"], ["project", "Project"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
   ["chat", ASSISTANT]];
 const RESEARCH: [Tab, string][] = [["scorecard", "Country scorecard"], ["models", "Models"]];
 const DEFAULT_PICKS: Pick[] = [
@@ -172,6 +174,7 @@ export default function Viewer() {
                 onOpenCompany={(c) => openScreen(null, null, { q: c.symbol, sel: c })}
                 onOpenMarket={(iso3) => openScreen(iso3)} />
             )}
+            {tab === "project" && <Project onAsk={() => { setFocus(null); go({ tab: "chat" }); }} />}
             {tab === "profile" && (
               <CountryProfile key={route.country ?? "none"} meta={meta} country={route.country} onAsk={ask}
                 onSelect={(iso3) => go({ tab: "profile", country: iso3 })}
@@ -201,6 +204,7 @@ export default function Viewer() {
       <footer className="border-t border-line bg-surface px-4 py-4 text-[12.5px] text-muted">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-1">
           <button onClick={() => go({ tab: "data" })} className="font-semibold text-brand hover:underline">Data and sources</button>
+          <button onClick={() => go({ tab: "project" })} className="font-semibold text-brand hover:underline">About this project</button>
           <span>{summary}</span>
           <span>Pages and answers describe the data. Nothing here is investment advice.</span>
           <span>Yahoo prices are for personal use only. Do not publish the raw data.</span>

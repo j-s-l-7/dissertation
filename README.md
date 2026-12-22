@@ -410,6 +410,9 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 ../venv/bin/python scripts/reports/newsletter.py publish --site <clone of the nishkarsh repository>
 ../venv/bin/python scripts/reports/newsletter.py send --mode draft   # with KIT_API_KEY set: one Kit draft, nothing sent
 
+# the project at a glance: the viewer's Project tab (#/project), and a copy to share by link
+../venv/bin/python scripts/reports/project_page.py --out <clone of Jayesh-Luthra>/project   # then push: jayeshluthra.com/project/
+
 # the website by hand (the supervisor normally does this)
 ../venv/bin/python -m country_data serve            # API on http://127.0.0.1:8000/api
 cd frontend && npm run dev                          # viewer on http://localhost:3000
