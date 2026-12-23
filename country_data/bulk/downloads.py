@@ -12,6 +12,8 @@ Jobs (all keyless; each file is fetched once and skipped when present, so a reru
   uncertainty   World Uncertainty Index, Trade Policy Uncertainty and Geopolitical Risk files
   bis_refresh   re-download the BIS bulk files when the BIS has published a newer copy (HEAD: Last-Modified / size),
                 including the large banking files the dyads read (CBS, LBS, debt securities; quarterly)
+  euklems       EU KLEMS & INTANProd growth accounts, 2025 release (Luiss Lab): one 205 MB CSV for 30 countries, cut to
+                the total economy and the market economy -> data/raw/euklems/aggregates.parquet
   imf           IMF SDMX all-country downloads for universe.IMF_ALL (CPI, PPI, production, reserves, trade, money,
                 labour, quarterly GDP, interest rates); refreshed on every run (about 40 requests)
 Requests are sequential and paced; a 403/404 is logged and skipped, never retried with other headers.
@@ -706,6 +708,35 @@ def macro_history(root: Path, log=print) -> int:
     return ok
 
 
+# The portal (euklems-intanprod-llee.luiss.it/download) links its files on Dropbox. Terms, read 2026-12-23: "Please cite
+# this source whenever using this database" (Bontadini et al. 2023); no licence text found. A new release has a new link.
+EUKLEMS_CSV = ("https://www.dropbox.com/scl/fi/vw1drt9u8i5vcqtrhqbxx/growth-accounts.csv"
+               "?rlkey=1tfoq18uo9vtkadhx24p3tx59&dl=1")
+EUKLEMS_INDUSTRIES = ["TOT", "MARKT"]  # total economy; market economy (without real estate and public services)
+
+
+def euklems(root: Path, log=print) -> int:
+    """EU KLEMS growth accounts: the whole CSV is kept as received; the fetcher reads the small extract."""
+    import pandas as pd
+    d = raw(root, "euklems")
+    src, out = d / "growth-accounts-2025.csv", d / "aggregates.parquet"
+    if not src.exists():
+        download_resume(EUKLEMS_CSV, src, UA, attempts=6, log=log)
+    if out.exists() and out.stat().st_mtime > src.stat().st_mtime:
+        log("EU KLEMS: extract is newer than the file; skipped")
+        return 0
+    df = pd.read_csv(src, usecols=["nace_r2_code", "geo_code", "year", "var", "value"])
+    df = df[df["nace_r2_code"].isin(EUKLEMS_INDUSTRIES)].dropna(subset=["value"])
+    df = df.rename(columns={"nace_r2_code": "industry", "geo_code": "geo"}).reset_index(drop=True)
+    if df.empty or df.duplicated(["industry", "geo", "year", "var"]).any():
+        raise RuntimeError("EU KLEMS: empty extract or duplicate rows; the file's layout has changed")
+    tmp = out.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)
+    tmp.replace(out)
+    log(f"EU KLEMS: {df['geo'].nunique()} areas, {df['var'].nunique()} variables, {len(df):,} values")
+    return 1
+
+
 def factors_more(root: Path, log=print) -> int:
     """More Ken French factor files (developed and emerging 5 factors, international) and AQR data sets."""
     d = raw(root, "french")
@@ -738,6 +769,6 @@ def cboe_more(root: Path, log=print) -> int:
 JOBS.update({"sec_fsds": sec_fsds, "sec_13f": sec_13f, "esef": esef, "gleif": gleif, "twse_margin": twse_margin,
              "portwatch": portwatch, "bis_more": bis_more, "macro_history": macro_history,
              "factors_more": factors_more, "conflict_sanctions": conflict_sanctions, "cboe_more": cboe_more,
-             "imf": imf, "bis_refresh": bis_refresh, "twse_xbrl": twse_xbrl, "hkex": hkex})
+             "imf": imf, "bis_refresh": bis_refresh, "euklems": euklems, "twse_xbrl": twse_xbrl, "hkex": hkex})
 from country_data.bulk import macro_builds as _macrodb  # noqa: E402  (Track C builds: bis_flows, ...)
 JOBS.update(_macrodb.JOBS)

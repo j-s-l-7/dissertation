@@ -51,6 +51,22 @@ class EquityTest(unittest.TestCase):
         quotes, total = equity.screen_exchange("JPX", pause=0, screen=screen)
         self.assertEqual((len(quotes), total), (600, 600))
 
+    def test_connection_failures_are_asked_for_again(self):
+        """'NoneType' is no answer: a batch where every symbol fails so backs off, and a rerun asks for the rest again."""
+        from country_data.equity import prices as equity
+        universe = pd.DataFrame({"symbol": ["A.L", "B.L"], "iso3": "GBR", "exchange": "LSE", "price_scale": 1.0})
+        calls = []
+
+        def download(symbols):
+            calls.append(list(symbols))
+            return {s: _yahoo_frame(["2026-01-05"], [100.0]) for s in symbols if s == "A.L" or len(calls) > 2}, \
+                {s: "TypeError(\"'NoneType' object is not subscriptable\")" for s in symbols if s == "B.L" and len(calls) <= 2}
+        with tempfile.TemporaryDirectory() as d:
+            for _ in range(2):
+                run = equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=download, log=lambda m: None)
+            self.assertEqual(calls, [["A.L", "B.L"], ["B.L"], ["B.L"]])
+            self.assertEqual((run["stored"], run["skipped_dead"]), (1, 0))
+
     def test_dropped_tickers_retried_then_recorded_and_resume_skips_fresh(self):
         from country_data.equity import prices as equity
         universe = pd.DataFrame({"symbol": ["A.L", "B.L", "C.L"], "iso3": "GBR", "exchange": "LSE",
@@ -244,6 +260,21 @@ class DelistedTest(unittest.TestCase):
         self.assertAlmostEqual(adj[-1], 9.9)
         self.assertAlmostEqual(adj[1] / adj[0], 1.0)
         self.assertAlmostEqual(adj[2] / adj[1], 1.1)
+
+    def test_lima_reference_is_used_only_where_it_can_be_right(self):
+        import numpy as np
+        from country_data.equity.exchange_eod import bvl_reference
+        dates = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-03-20", "2026-03-23", "2026-05-05", "2026-05-06"]
+        close = [100.0, 98.0, 99.0, 98.0, 120.0, 12.0, 12.5, 12.4]
+        ref = [np.nan, 97.0, 99.5, 98.5, 0.0, 12.0, 14.0, 12.3]
+        got = bvl_reference(pd.Series(dates), close, ref)
+        self.assertTrue(np.isnan(got[0]))
+        self.assertEqual(got[1:].tolist(), [97.0,          # a dividend: the exchange's lower reference
+                                            98.0,          # raised a little: not a dividend, last close used
+                                            98.5,          # a small dividend
+                                            98.0,          # none after ten idle weeks: last close, so the move is kept
+                                            12.0,          # a 10-for-1 split
+                                            12.0, 12.5])   # after 27 Apr 2026 small changes are not trusted
 
     def test_currencies_and_dates(self):
         from country_data.equity.delisted import chn_currency, _roc, b3_pick

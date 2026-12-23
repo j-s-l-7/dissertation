@@ -295,7 +295,7 @@ Python lives one level up, in `../venv` (Python 3.14). Every command below start
 | When | What | Log |
 |---|---|---|
 | **Every day from 06:00** | BIS and IMF bulk files → catalogue rows (`universe build`) → all country series (`run-all`, 18 at a time) → scorecard → atlas → API reload | `data/logs/scheduled-daily.log` |
-| **Sundays from 07:00** (after the daily block) | company prices (Yahoo, one client) → India from the Scraper → company build and monthly measures → macro-investing builds (breadth, CFTC, vintages, BIS flows) → US compounders → Taiwan margin → country pairs → new 13F quarters → atlas | `data/logs/scheduled-weekly.log` |
+| **Sundays from 07:00** (after the daily block) | company prices (Yahoo, one client) → India from the Scraper → every price jump judged and proven errors corrected → company build, price checks and monthly measures → macro-investing builds (breadth, CFTC, vintages, BIS flows) → US compounders → Taiwan margin → country pairs → new 13F quarters → atlas | `data/logs/scheduled-weekly.log` |
 
 - Each block writes its day into `data/logs/supervisor.state`. A block that is due starts as soon as the supervisor
   starts.
@@ -391,7 +391,8 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 
 # companies
 ../venv/bin/python -m country_data equity prices --pause 3   # all company prices (hours; one Yahoo client only)
-../venv/bin/python -m country_data equity build              # company stats, monthly panels, coverage
+../venv/bin/python -m country_data equity build              # judges price jumps, then company stats, monthly panels, checks
+../venv/bin/python -m country_data jumps                     # only the price jumps: real or error, why, and the corrections
 ../venv/bin/python -m country_data equity characteristics    # monthly measures
 ../venv/bin/python -m country_data eod download|build <market>   # exchange prices: moex pse tsetmc bvl ngx nasdaq
 
@@ -400,6 +401,9 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 ../venv/bin/python -m country_data bulk esef && ../venv/bin/python -m country_data esef   # European reports
 ../venv/bin/python -m country_data bulk twse_xbrl                  # Taiwan report zips (one per quarter)
 ../venv/bin/python -m country_data exchange twse-xbrl --workers 4  # read them into tables (about 20 min)
+
+# productivity accounts (EU KLEMS, one file a release): download, then store
+../venv/bin/python -m country_data bulk euklems && ../venv/bin/python -m country_data fetch --layer productivity
 
 # macro-investing builds (also every Sunday)
 ../venv/bin/python -m country_data bulk breadth cot vintages bis_flows
@@ -440,7 +444,7 @@ month), not the day it was published; add a publication lag before any backtest.
 | 5 | Government bond yields and curves, real yields, credit spreads, lending surveys, financial conditions, CFTC positioning | OECD, Fed, ECB, BoE, BoJ, MoF, BoC, ChinaBond, Chicago Fed, CFTC |
 | 6 | Governance, policy uncertainty, leaders | World Bank, EPU and other uncertainty indices, CIA World Leaders |
 | 7 | Geography | World Bank |
-| 8 | Economy and demographics: growth, prices, trade, balance of payments, public finance, money and credit, long-run history from 1870, port traffic, defence | World Bank, IMF, BIS, OECD, JST, IMF PortWatch, SIPRI (via World Bank) |
+| 8 | Economy and demographics: growth, prices, trade, balance of payments, public finance, money and credit, long-run history from 1870, productivity (30 countries, 1995-2021), port traffic, defence | World Bank, IMF, BIS, OECD, JST, EU KLEMS, IMF PortWatch, SIPRI (via World Bank) |
 | 9 | Companies (section 8.3) | exchanges, Yahoo, the Scraper for India |
 
 Every series also carries a classification from `country_data/core/taxonomy.py`: domain › category › subcategory, plus
@@ -493,6 +497,13 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/bulk/macro_
   market value). These are rules of thumb (`country_data/equity/classify.py`).
 - **Checks:** daily returns match a second source on 99.5% of days (US, Nasdaq), 99.99% (Taiwan, TWSE), 99.4%
   (Brazil, B3) and 99.7% (India, the Scraper against Yahoo).
+- **Large price jumps are judged one by one** (`country_data/quality/jumps.py`, 23 Dec 2026): a real move, a data
+  error, a single price tick in a penny share, or unclear, each with its evidence: Nasdaq's own prices, the company's
+  other listing, a split on record, the exchange's daily limit, and how the share traded that day. Tested on companies
+  held back from tuning, a jump called real was real in 99% of cases. Only errors with a second proof are corrected,
+  and only when prices are read (`corrections.parquet`): the downloaded files stay as the source sent them. Real jumps
+  get their likely reason from the company's SEC filings of that day, a market-wide or industry-wide move, or a share
+  consolidation (`jump_reasons.py`). The viewer's Candidates page lists them per market.
 - **Monthly measures** (`equity characteristics`, using only prices known at each month end): momentum, reversal,
   volatility, maximum return, skewness, 52-week high, zero-return days, illiquidity (Amihud), bid-ask estimates,
   beta and idiosyncratic volatility. The US momentum factor correlates 0.83 with Ken French's (636 months).

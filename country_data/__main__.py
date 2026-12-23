@@ -275,7 +275,12 @@ def cmd_equity(args) -> int:
         print(f"\n{out['latest']:,} companies with characteristics, {out['portfolio_rows']:,} portfolio rows")
     elif args.action == "build":
         from country_data.equity import summaries as equity_build
-        out = equity_build.build(args.data_dir, args.country, log=lambda m: print(m, flush=True))
+        from country_data.quality import jumps, verify
+        log = lambda m: print(m, flush=True)  # noqa: E731
+        if not args.country:
+            jumps.run(args.data_dir, log=log)  # judge every price jump and correct the proven errors first
+        out = equity_build.build(args.data_dir, args.country, log=log)
+        verify.check_prices(args.data_dir, log=log)
         print(f"\n{out['stats']} company stats, {out['country_sector_rows']} country x sector x month rows")
         print(out["coverage"].to_string(index=False))
     else:
@@ -349,6 +354,13 @@ def cmd_verify(args) -> int:
     s = verify.run(args.data_dir, workers=args.workers, external=args.external, log=lambda m: print(m, flush=True))
     with pd.option_context("display.width", 200, "display.max_colwidth", 70):
         print(s.drop(columns="as_of").to_string(index=False))
+    return 0
+
+
+def cmd_jumps(args) -> int:
+    """Judge every suspicious price jump (real move or data error), find the likely reason, correct the proven errors."""
+    from country_data.quality import jumps
+    jumps.run(args.data_dir, log=lambda m: print(m, flush=True))
     return 0
 
 
@@ -491,6 +503,7 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
+    sub.add_parser("jumps")
     sub.add_parser("scorecard")
     sub.add_parser("compounders")
     sub.add_parser("fsds")
@@ -540,7 +553,7 @@ def main(argv=None) -> int:
         args.workers = 1 if args.source == "foreign-docs" else 3
     handlers = {"rank": cmd_rank, "fetch": cmd_fetch, "text": cmd_text, "run-all": cmd_run_all,
                 "status": cmd_status, "serve": cmd_serve, "equity": cmd_equity,
-                "verify": cmd_verify, "exchange": cmd_exchange, "bulk": cmd_bulk,
+                "verify": cmd_verify, "jumps": cmd_jumps, "exchange": cmd_exchange, "bulk": cmd_bulk,
                 "scorecard": cmd_scorecard, "compounders": cmd_compounders,
                 "fsds": cmd_fsds, "esef": cmd_esef,
                 "atlas": cmd_atlas, "india": cmd_india, "eod": cmd_eod,

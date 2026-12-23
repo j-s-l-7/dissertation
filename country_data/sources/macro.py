@@ -31,6 +31,8 @@ source_code formats:
   shiller    "CAPE", "PE", "DY"       Shiller US stock market data (S&P composite), monthly from 1871 (shillerdata.com)
   ecbcs      "EA.ESI"                 European Commission business and consumer surveys, main indicators (seasonally
                                       adjusted), monthly from 1985: <area>.<ESI|EEI|CONS|INDU|SERV|RETA|BUIL>
+  euklems    "DE:TOT:LP1_G"           EU KLEMS & INTANProd growth accounts (`bulk euklems`), <area>:<industry>:<variable>, or
+                                      <variable>/<variable> for a ratio in per cent; annual 1995-2021
   eurostat   "bop_eu6_q?geo=EA21&..." Eurostat dissemination API (JSON-stat), one series: every dimension but time fixed
 
 Files are kept under data/raw/macro and re-downloaded when older than a day (archives: a week), so the parallel daily
@@ -83,6 +85,7 @@ LICENCES = {
     "bocq": "Bank of Canada: free use with attribution (bankofcanada.ca/terms)",
     "shiller": "Robert J. Shiller online data (free; cite Shiller, Irrational Exuberance; no warranty)",
     "ecbcs": "European Commission (DG ECFIN) business and consumer surveys: reuse with attribution (Commission Decision 2011/833/EU)",
+    "euklems": "EU KLEMS & INTANProd 2025 release (Luiss Lab of European Economics): free, cite Bontadini et al. 2023; no licence text found",
     "eurostat": "Eurostat: reuse with attribution (Commission Decision 2011/833/EU)",
     "eqval": "Derived from the stored company filings and prices (inherits their licences)",
     "chinabond": "ChinaBond (CCDC) government bond yield curve: no terms of use found on its sites; used with the user's approval of 2026-12-15",
@@ -768,6 +771,28 @@ def fetch_bisflows(source_code: str, kind: str = "") -> pd.Series:
         raise NoData(f"BIS flows: no series {source_code}")
     idx = pd.PeriodIndex(df["TIME_PERIOD"].str.replace("-Q", "Q"), freq="Q").to_timestamp(how="end").normalize()
     return pd.Series(pd.to_numeric(df["OBS_VALUE"], errors="coerce").to_numpy(), index=idx).dropna().sort_index()
+
+
+# ---- EU KLEMS growth accounts (extract written by `bulk euklems`) ----
+
+@lru_cache(maxsize=None)
+def _euklems() -> pd.DataFrame:
+    path = paths.RAW / "euklems" / "aggregates.parquet"
+    if not path.exists():
+        raise NoData("EU KLEMS extract missing: run `python -m country_data bulk euklems`")
+    return pd.read_parquet(path)
+
+
+def fetch_euklems(source_code: str, kind: str = "") -> pd.Series:
+    geo, industry, var = source_code.split(":")
+    df = _euklems()
+    df = df[(df["geo"] == geo) & (df["industry"] == industry)]
+    parts = [df[df["var"] == v].set_index("year")["value"].astype(float) for v in var.split("/")]
+    s = parts[0] if len(parts) == 1 else (parts[0] / parts[1] * 100).dropna()
+    if s.empty:
+        raise NoData(f"EU KLEMS {source_code}: no values")
+    s.index = pd.to_datetime(s.index.astype(int).astype(str) + "-12-31")
+    return s.sort_index()
 
 
 # ---- CFTC Commitments of Traders (tables written by `bulk cot`) ----

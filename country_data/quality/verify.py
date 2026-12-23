@@ -32,11 +32,14 @@ from country_data.equity.prices import action_path, equity_dir, price_path, read
 
 SPLIT_RATIOS = (2, 3, 4, 5, 10)
 UNIT_RATIO = 100.0
+UNIT_NEAR = 0.25      # a unit switch on a day the share itself moved up to 25% (no real move is near 100x)
 NEAR = 0.02           # within 2% of an exact ratio
 REVERT_DAYS = 5
 ACTION_WINDOW = 3     # days either side of a dividend or split where the adjustment ratio may step
 WEEKDAY_MIN_SHARE = 0.02
 MIN_SPLIT_PRICE = 1.0
+RAISED = 1e-3         # files without dividend records: the adjustment raises the previous close by more than 0.1%
+MAX_RAISED = 1        # one such step can be a capital reduction (common in Taiwan); two or more are an error
 
 
 def verify_dir(root: Path) -> Path:
@@ -51,31 +54,49 @@ def _reverts(v: np.ndarray, i: int) -> bool:
     return bool(len(after) and np.any(np.abs(after / v[i] - 1) < 0.2))
 
 
-def jump_kinds(close: np.ndarray) -> tuple[int, int]:
+def is_unit(k: float) -> bool:
+    """Is a k-fold step a change of unit (pence for pounds, cents for rand, agorot for shekels)?"""
+    return 1 - UNIT_NEAR < k / UNIT_RATIO < 1 / (1 - UNIT_NEAR)
+
+
+def lasting_jump(v: np.ndarray, i: int) -> str | None:
+    """'unit', 'split' or None for the move from v[i] to v[i+1]: a step that holds, near 100x or a split ratio."""
+    r = v[i + 1] / v[i]
+    k = r if r >= 1 else 1 / r
+    if k <= 1.9 or _reverts(v, i):
+        return None
+    before = v[max(0, i - REVERT_DAYS):i]  # this move undoes a jump of the last few days: a spike's return leg
+    if len(before) and np.any(np.abs(v[i + 1] / before - 1) < 0.2):
+        return None
+    if is_unit(k):
+        return "unit"
+    if min(v[i], v[i + 1]) >= MIN_SPLIT_PRICE and any(abs(k / s - 1) < NEAR for s in SPLIT_RATIOS):
+        return "split"  # below 1 unit of currency a one-tick move is often exactly 2x (0.01 -> 0.02)
+    return None
+
+
+def jump_kinds(close: np.ndarray, days: np.ndarray | None = None, cleared: set[str] | None = None) -> tuple[int, int]:
     """(unit switches, unrecorded splits): non-reverting daily close ratios near 100x / 1/100, or near a common
     split ratio. Yahoo's Close is already split-adjusted, so an exact 2x/3x/... step that holds means a split
-    Yahoo did not adjust, and a 100x step means a pence/pounds (cents/rand, agorot/shekel) unit switch."""
-    v = close[close > 0]
+    Yahoo did not adjust, and a 100x step means a pence/pounds (cents/rand, agorot/shekel) unit switch.
+    cleared: days whose jump country_data/quality/jumps.py judged a real move or a single price tick; not counted."""
+    ok = close > 0
+    v = close[ok]
     if len(v) < 3:
         return 0, 0
     r = v[1:] / v[:-1]
-    units = splits = 0
-    for i in np.where((r > 1.9) | (r < 1 / 1.9))[0]:
-        k = r[i] if r[i] >= 1 else 1 / r[i]
-        if _reverts(v, i):
-            continue
-        before = v[max(0, i - REVERT_DAYS):i]  # this move undoes a jump of the last few days: a spike's return leg
-        if len(before) and np.any(np.abs(v[i + 1] / before - 1) < 0.2):
-            continue
-        if abs(k / UNIT_RATIO - 1) < NEAR * 2.5:
-            units += 1
-        elif min(v[i], v[i + 1]) >= MIN_SPLIT_PRICE and any(abs(k / s - 1) < NEAR for s in SPLIT_RATIOS):
-            splits += 1  # below 1 unit of currency a one-tick move is often exactly 2x (0.01 -> 0.02)
-    return units, splits
+    at = np.where((r > 1.9) | (r < 1 / 1.9))[0]
+    if cleared:
+        d = days[ok]
+        at = [i for i in at if d[i + 1] not in cleared]
+    kinds = [lasting_jump(v, i) for i in at]
+    return kinds.count("unit"), kinds.count("split")
 
 
 def adjustment_breaks(p: pd.DataFrame, actions: pd.DataFrame | None) -> int:
-    """Days where adj_close/close steps although no dividend or split is within ACTION_WINDOW days."""
+    """Days where adj_close/close steps although no dividend or split is within ACTION_WINDOW days. Exchange files
+    come without dividend records (actions is None), so there most steps cannot be judged; counted instead are the
+    steps no dividend can cause: the adjustment raises the previous close, by less than a share consolidation would."""
     q = p[(p["close"] > 0) & (p["adj_close"] > 0)]
     if len(q) < 3:
         return 0
@@ -84,7 +105,10 @@ def adjustment_breaks(p: pd.DataFrame, actions: pd.DataFrame | None) -> int:
     dates = pd.to_datetime(q["date"]).to_numpy()[1:]
     if not step.any():
         return 0
-    if actions is None or actions.empty:
+    if actions is None:
+        up = np.exp(-np.diff(lr))
+        return int(((up > 1 + RAISED) & ~np.any([np.abs(up / s - 1) < NEAR for s in SPLIT_RATIOS], axis=0)).sum())
+    if actions.empty:
         return int(step.sum())
     ad = pd.to_datetime(actions["date"]).to_numpy()
     win = np.timedelta64(ACTION_WINDOW, "D")
@@ -95,12 +119,14 @@ def adjustment_breaks(p: pd.DataFrame, actions: pd.DataFrame | None) -> int:
     return n
 
 
-def trading_weekdays(all_dates: pd.Series) -> dict[int, set[int]]:
-    """Per year, the weekdays a market actually trades (share >= 2% of that year's rows). Markets change their
-    week (Saudi Sun-Thu; the UAE and Israel moved to Mon-Fri), so this is learned from the data, not assumed."""
+def _weekday_counts(all_dates: pd.Series) -> pd.Series:
+    """How many rows fall on each (year, weekday)."""
     d = pd.to_datetime(all_dates)
-    df = pd.DataFrame({"y": d.dt.year, "w": d.dt.weekday})
-    share = df.groupby(["y", "w"]).size() / df.groupby("y").size()
+    return pd.Series(1, index=pd.MultiIndex.from_arrays([d.dt.year, d.dt.weekday], names=["y", "w"])).groupby(level=[0, 1]).sum()
+
+
+def _trading_week(counts: pd.Series) -> dict[int, set[int]]:
+    share = counts / counts.groupby(level="y").transform("sum")
     out: dict[int, set[int]] = {}
     for (y, w), s in share.items():
         if s >= WEEKDAY_MIN_SHARE:
@@ -108,18 +134,34 @@ def trading_weekdays(all_dates: pd.Series) -> dict[int, set[int]]:
     return out
 
 
-def price_checks(p: pd.DataFrame, actions: pd.DataFrame | None, week: dict[int, set[int]]) -> dict:
+def trading_weekdays(all_dates: pd.Series) -> dict[int, set[int]]:
+    """Per year, the weekdays a market actually trades (share >= 2% of that year's rows). Markets change their
+    week (Saudi Sun-Thu; the UAE and Israel moved to Mon-Fri), so this is learned from the data, not assumed."""
+    return _trading_week(_weekday_counts(all_dates))
+
+
+def price_checks(p: pd.DataFrame, actions: pd.DataFrame | None, week: dict[int, set[int]],
+                 cleared: set[str] | None = None) -> dict:
     d = pd.to_datetime(p["date"])
     o, h, lo, c = (pd.to_numeric(p[k], errors="coerce") for k in ("open", "high", "low", "close"))
     tol = 1e-6
     bad_ohlc = ((lo > np.fmin(o, c) * (1 + tol)) | (h < np.fmax(o, c) * (1 - tol))).fillna(False)
     gaps = d.sort_values().diff().dt.days.dropna()
-    off = sum(1 for x in d if x.weekday() not in week.get(x.year, {x.weekday()}))
+    off = 0
+    if week:
+        first = min(week)
+        open_ = np.ones((max(week) - first + 1, 7), dtype=bool)  # year x weekday: does the market trade then?
+        for y, days in week.items():
+            open_[y - first] = [w in days for w in range(7)]
+        y, w = d.dt.year.to_numpy() - first, d.dt.weekday.to_numpy()
+        known = (y >= 0) & (y < len(open_))
+        off = int((~open_[y[known], w[known]]).sum())
     # splits and unit switches are looked for in the adjusted close, the series returns are computed from: Yahoo's
     # close is already split-adjusted, but exchange files (India's bhavcopies) keep the raw close and carry the
     # adjustment in adj_close, so a split there is expected in close and wrong only if adj_close still has it
     adj = pd.to_numeric(p["adj_close"], errors="coerce") if "adj_close" in p else c
-    units, splits = jump_kinds(adj.fillna(c).to_numpy(dtype=float))
+    units, splits = jump_kinds(adj.fillna(c).to_numpy(dtype=float),
+                               p["date"].astype(str).str[:10].to_numpy() if cleared else None, cleared)
     out = {
         "rows": int(len(p)), "duplicate_dates": int(d.duplicated().sum()), "ohlc_inconsistent": int(bad_ohlc.sum()),
         "non_positive": int((c <= 0).sum()), "negative_volume": int((pd.to_numeric(p["volume"], errors="coerce") < 0).sum()),
@@ -127,29 +169,57 @@ def price_checks(p: pd.DataFrame, actions: pd.DataFrame | None, week: dict[int, 
         "unit_switches": units, "unrecorded_splits": splits, "adjustment_breaks": adjustment_breaks(p, actions),
     }
     out["failed"] = bool(out["duplicate_dates"] or out["non_positive"] or out["negative_volume"] or units or splits
-                         or out["adjustment_breaks"] > 5)
+                         or out["adjustment_breaks"] > (MAX_RAISED if actions is None else 5))
     # a warning, not a failure: on LSE and HKEX the official close is often outside the traded high-low
     # (closing auction / computed closing price), which is a vendor convention rather than a broken history
     out["ohlc_warning"] = bool(out["ohlc_inconsistent"] > 0.01 * len(p))
     return out
 
 
-def _market_prices(args) -> pd.DataFrame:
+def cleared_days(root: Path, iso3: str) -> dict[str, set[str]]:
+    """Per company, the days whose jump was judged a real move or trade, or a few price ticks (curated/verify/jumps.parquet)."""
+    f = verify_dir(root) / "jumps.parquet"
+    if not f.exists():
+        return {}
+    j = pd.read_parquet(f, columns=["iso3", "symbol", "date", "verdict"], filters=[("iso3", "==", iso3)])
+    return j[j["verdict"].isin(["real", "tick", "thin"])].groupby("symbol")["date"].agg(set).to_dict()
+
+
+CHUNK = 250  # companies per job, so that one large market does not keep a single worker busy
+
+
+def _dates_job(args) -> tuple[str, pd.Series]:
     root, iso3, symbols = args
-    frames = {}
+    parts = [read_prices(root, iso3, s, ["date"])["date"] for s in symbols]
+    return iso3, _weekday_counts(pd.concat(parts, ignore_index=True))
+
+
+def _checks_job(args) -> list[dict]:
+    root, iso3, symbols, week = args
+    cleared, rows = cleared_days(root, iso3), []
     for s in symbols:
-        f = price_path(root, iso3, s)
-        if f.exists():
-            frames[s] = read_prices(root, iso3, s)
-    if not frames:
-        return pd.DataFrame()
-    week = trading_weekdays(pd.concat([x["date"] for x in frames.values()], ignore_index=True))
-    rows = []
-    for s, p in frames.items():
-        ap = action_path(root, iso3, s)
-        rows.append({"symbol": s, "iso3": iso3, **price_checks(p, pd.read_parquet(ap) if ap.exists() else None, week)})
-    out = pd.DataFrame(rows)
-    out.to_parquet(verify_dir(root) / f"prices_{iso3}.parquet", index=False)
+        p, ap = read_prices(root, iso3, s), action_path(root, iso3, s)
+        if len(p):
+            rows.append({"symbol": s, "iso3": iso3, **price_checks(p, pd.read_parquet(ap) if ap.exists() else None, week, cleared.get(s))})
+    return rows
+
+
+def market_checks(root: Path, u: pd.DataFrame, ex: ProcessPoolExecutor) -> dict[str, pd.DataFrame]:
+    """price_checks for every company with a price file, written per market as prices_<ISO3>.parquet."""
+    jobs = []
+    for iso3, g in u.groupby("iso3"):
+        syms = [s for s in g["symbol"] if price_path(root, iso3, s).exists()]
+        jobs += [(str(root), iso3, syms[i:i + CHUNK]) for i in range(0, len(syms), CHUNK)]
+    counts: dict[str, pd.Series] = {}
+    for iso3, c in ex.map(_dates_job, jobs):
+        counts[iso3] = counts[iso3].add(c, fill_value=0) if iso3 in counts else c
+    week = {iso3: _trading_week(c) for iso3, c in counts.items()}
+    rows: dict[str, list] = {}
+    for (_, iso3, _), r in zip(jobs, ex.map(_checks_job, [(*j, week[j[1]]) for j in jobs])):
+        rows.setdefault(iso3, []).extend(r)
+    out = {iso3: pd.DataFrame(r) for iso3, r in rows.items() if r}
+    for iso3, t in out.items():
+        t.to_parquet(verify_dir(root) / f"prices_{iso3}.parquet", index=False)
     return out
 
 
@@ -558,9 +628,8 @@ def external_usa_nasdaq(root: Path, n_symbols: int = 400, seed: int = 7, log=pri
 
 # ---------------------------------------------------------------- run
 
-def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.DataFrame:
-    root = Path(root)
-    verify_dir(root).mkdir(parents=True, exist_ok=True)
+def companies(root: Path) -> pd.DataFrame:
+    """Every company with stored prices: symbol, iso3 and (for Yahoo's) currency."""
     u = pd.read_parquet(equity_dir(root) / "company.parquet")
     # every company table with stored prices, not only the Yahoo universe: India (Scraper lake and NSE 1994-2010),
     # exchange-file delisted companies and exchanges' own end-of-day files
@@ -569,19 +638,33 @@ def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.D
              if p.exists()]
     if extra:
         u = pd.concat([u[["symbol", "iso3", "currency"]], *extra], ignore_index=True).drop_duplicates(["iso3", "symbol"])
+    return u
+
+
+def check_prices(root: Path, workers: int = 6, log=print) -> pd.DataFrame:
+    """Only the per-company price checks (the prices_<ISO3> tables), after every equity build."""
+    verify_dir(root).mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        out = pd.concat(market_checks(Path(root), companies(root), ex).values(), ignore_index=True)
+    log(f"price checks: {len(out):,} companies, {int(out['failed'].sum()):,} failed")
+    return out
+
+
+def run(root: Path, workers: int = 6, external: bool = False, log=print) -> pd.DataFrame:
+    root = Path(root)
+    verify_dir(root).mkdir(parents=True, exist_ok=True)
+    u = companies(root)
     cls = pd.read_parquet(equity_dir(root) / "classification.parquet")
     summary = []
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        jobs = {iso3: ex.submit(_market_prices, (str(root), iso3, g["symbol"].tolist()))
-                for iso3, g in u.groupby("iso3")}
+        checked = market_checks(root, u, ex)
         c = cls.merge(u[["symbol", "currency"]].dropna(subset=["currency"]).drop_duplicates("symbol"), on="symbol")
         sec = c[(c["listing_type"] == "secondary") & c["primary_symbol"].notna()]
         prim = c.set_index("symbol")[["iso3", "currency"]].rename(columns={"iso3": "p_iso3", "currency": "p_currency"})
         sec = sec.join(prim, on="primary_symbol").dropna(subset=["p_iso3"])
         chunks = [sec.iloc[i::workers] for i in range(workers)]
         pair_jobs = [ex.submit(_pairs, (str(root), ch)) for ch in chunks if len(ch)]
-        for iso3, fut in jobs.items():
-            r = fut.result()
+        for iso3, r in checked.items():
             if len(r):
                 summary.append({"iso3": iso3, "check": "prices: sanity, unit switches, unadjusted splits, adjustment",
                                 "checked": len(r), "failed": int(r["failed"].sum()), "median_diff": float("nan")})

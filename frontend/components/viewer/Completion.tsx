@@ -25,7 +25,7 @@ const PARTS = [
   { key: "running", label: "Fetching now", color: "var(--series-2)" },
   { key: "waiting", label: "Waiting", color: "var(--series-3)" },
 ] as const;
-const TRACK = "#cce3fd"; // sequential blue step 100: the meter's unfilled track (same ramp as the fill)
+const TRACK = "var(--track)"; // sequential blue step 100 (dark theme: a deep blue): the meter's unfilled track
 
 const fmt = (v: number) => v.toLocaleString("en-IN");
 const obtainable = (p: CompletionPart) => p.stored + p.running + p.waiting;

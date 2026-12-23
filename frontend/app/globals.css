@@ -27,6 +27,31 @@
   --div-neg: #e07800;
   --div-mid: #efefef;
   --div-pos: #257de0;
+  --warn-bg: #fff6e5;
+  --track: #cce3fd;
+}
+
+/* Dark theme (black), switched by the header's theme button (data-theme="dark" on <html>, kept in localStorage).
+   Brand turns a lighter green so links and buttons keep contrast on black; series colours keep their hues, with the
+   two darkest (green, violet) lifted. */
+[data-theme="dark"] {
+  --bg: #000000;
+  --surface: #0c0c0c;
+  --surface-2: #1a1a1a;
+  --ink: #ececec;
+  --muted: #9b968f;
+  --line: #2a2a2a;
+  --brand: #5cc49a;
+  --brand-ink: #03140d;
+  --accent: #3ba37a;
+  --bad: #ec7366;
+  --warn: #e7ad45;
+  --grid: #1d1d1d;
+  --series-6: #2fbf4a;
+  --series-7: #8f78f2;
+  --div-mid: #2e2e2e;
+  --warn-bg: #2a1f08;
+  --track: #1d3350;
 }
 
 @theme inline {
@@ -48,6 +73,9 @@
 html {
   background: var(--bg);
   color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 .num {

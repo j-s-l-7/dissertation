@@ -34,6 +34,26 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(adjustment_breaks(p, acts), 0)        # a dividend explains the step
         self.assertEqual(adjustment_breaks(p, acts.iloc[0:0]), 1)  # nothing explains it
 
+    def test_without_dividend_records_only_impossible_steps_count(self):
+        """Exchange files carry no dividend records: a step that lowers the previous close may be a dividend and is not
+        judged; one that raises it cannot be, and two of them fail the company."""
+        import numpy as np
+        from country_data.quality.verify import adjustment_breaks, price_checks
+
+        def prices(factor):  # adjusted / raw close, day by day
+            d = pd.bdate_range("2026-01-05", periods=len(factor))
+            c = np.full(len(factor), 50.0)
+            return pd.DataFrame({"date": d, "open": c, "high": c, "low": c, "close": c, "adj_close": c * np.array(factor), "volume": 1.0})
+        dividends = prices([0.90] * 3 + [0.92] * 3 + [0.94] * 3 + [0.96] * 3 + [0.97] * 3 + [0.98] * 3 + [0.99] * 3 + [1.0] * 3)
+        self.assertEqual(adjustment_breaks(dividends, None), 0)
+        self.assertFalse(price_checks(dividends, None, {})["failed"])
+        raised = prices([1.10] * 3 + [1.05] * 3 + [1.0] * 3)
+        self.assertEqual(adjustment_breaks(raised, None), 2)
+        self.assertTrue(price_checks(raised, None, {})["failed"])
+        self.assertFalse(price_checks(raised.iloc[3:], None, {})["failed"])    # one step: could be a capital reduction
+        consolidated = prices([10.0] * 3 + [1.0] * 3)
+        self.assertEqual(adjustment_breaks(consolidated, None), 0)             # a 10-for-1 consolidation is a known cause
+
     def test_trading_week_is_learned_per_market_and_year(self):
         from country_data.quality.verify import trading_weekdays
         sun_thu = pd.Series([x for x in pd.date_range("2021-01-01", "2021-12-31") if x.weekday() in (6, 0, 1, 2, 3)])
@@ -87,6 +107,141 @@ class CompletionTest(unittest.TestCase):
         self.assertAlmostEqual(row["per_min"], 2.0, delta=0.2)    # 2 files in about a minute
         self.assertAlmostEqual(out["eta_s"].iat[3], 60.0, delta=6)  # second pending item: 2 / (2 per minute)
 
+
+class JumpsTest(unittest.TestCase):
+    """Price jumps (country_data/quality/jumps.py): real moves are kept, proven errors corrected on reading, and a
+    correction switches itself off when the source has mended its history."""
+
+    def _prices(self, close, volume=1000.0, wide=()):
+        import numpy as np
+        c = np.asarray(close, dtype=float)
+        v = np.full(len(c), float(volume)) if np.isscalar(volume) else np.asarray(volume, dtype=float)
+        hi, lo = c * 1.01, c * 0.99
+        for k in wide:
+            hi[k], lo[k] = c[k] * 1.3, c[k] * 0.9
+        d = pd.bdate_range("2024-01-01", periods=len(c))
+        return pd.DataFrame({"symbol": "X", "date": d.date, "open": c, "high": hi, "low": lo, "close": c, "adj_close": c,
+                             "volume": v, "available_from": d.date})
+
+    def _judge(self, p, iso3="GBR", splits=(), line=None):
+        from country_data.quality import jumps
+        other = line
+
+        class Ev:
+            nasdaq = {}
+            lines = {"X": ["Y"]} if other is not None else {}
+
+            def splits(self, i, s):
+                return list(splits)
+
+            def line(self, s):
+                return jumps._source(other["date"], other["adj_close"])
+        return jumps.judge(pd.DataFrame([{"iso3": iso3, "symbol": "X", **e} for e in jumps.scan(p)]), Ev())
+
+    def _fixed(self, p, judged):
+        from country_data.equity.prices import apply_corrections
+        from country_data.quality.jumps import corrections
+        return apply_corrections(p, list(corrections(judged, {"X"}).itertuples(index=False)))
+
+    def test_real_move_is_kept_with_its_evidence(self):
+        vol = [1000.0] * 30 + [60000.0] + [5000.0] * 29                   # doubles on 60 times normal volume, a wide day
+        p = self._prices([10.0] * 30 + [20.0] * 30, vol, wide=[30])
+        j = self._judge(p)
+        self.assertEqual((j["verdict"].tolist(), j["proven"].tolist()), (["real"], [False]))
+        self.assertIn("60 times its normal volume", j["why"][0])
+        self.assertTrue(self._fixed(p, j).equals(p))
+
+    def test_unit_switch_is_corrected_even_on_a_busy_price_day(self):
+        import numpy as np
+        true = np.array([10.0] * 30 + [10.8] * 30)                        # +8% on the day the quote switches to pence
+        p = self._prices(np.where(np.arange(60) >= 30, true * 100, true))
+        j = self._judge(p)
+        self.assertEqual((j["kind"].tolist(), j["verdict"].tolist(), j["proven"].tolist()), (["unit"], ["error"], [True]))
+        f = self._fixed(p, j)
+        self.assertAlmostEqual(f["adj_close"][30] / f["adj_close"][29], 1.08)
+        self.assertEqual(f["adj_close"].iloc[-1], p["adj_close"].iloc[-1])    # today's price is never changed
+
+    def test_unit_switch_is_put_right_on_the_side_that_is_wrong(self):
+        import numpy as np
+        from country_data.equity.prices import apply_corrections
+        from country_data.quality.jumps import corrections
+        p = self._prices(np.where(np.arange(60) >= 40, 0.10, 10.0))       # the last 20 days are 100 times too low
+        j = self._judge(p)
+        f = apply_corrections(p, list(corrections(j, {"X"}, {"X"}).itertuples(index=False)))
+        self.assertTrue(np.allclose(f["close"], 10.0))
+
+    def test_split_like_error_needs_proof(self):
+        p = self._prices([20.0] * 30 + [10.0] * 30)                       # halves on a calm day with normal volume
+        j = self._judge(p)
+        self.assertEqual((j["verdict"][0], j["proven"][0]), ("error", False))
+        self.assertTrue(self._fixed(p, j).equals(p))                      # suspected only: nothing is changed
+        for proof in ({"line": self._prices([5.0] * 60)}, {"splits": [("2024-02-12", 2.0)]}, {"iso3": "IND"}):
+            j = self._judge(p, **proof)
+            self.assertTrue(j["proven"][0], proof)
+            f = self._fixed(p, j)
+            self.assertEqual(f["adj_close"].nunique(), 1)
+            self.assertEqual((f["volume"].iloc[0], f["volume"].iloc[-1]), (2000.0, 1000.0))
+
+    def test_price_nobody_traded_at_is_dropped_and_penny_ticks_are_not_errors(self):
+        vol = [1000.0] * 60
+        vol[30] = 0.0
+        close = [10.0] * 60
+        close[30] = 40.0
+        p = self._prices(close, vol)
+        j = self._judge(p)
+        self.assertEqual((j["verdict"][0], j["proven"][0]), ("error", True))
+        f = self._fixed(p, j)
+        self.assertEqual((len(f), f["adj_close"].max()), (59, 10.0))
+        penny = self._prices([1.0] * 30 + [2.0] * 30)                     # shown at 1 and 2 today, traded at 0.005 and 0.01
+        self.assertEqual(self._judge(penny, splits=[("2024-12-01", 0.005)])["verdict"].tolist(), ["tick"])
+
+    def test_trade_in_a_share_that_normally_does_not_trade_is_not_an_error(self):
+        vol = [0.0] * 60
+        vol[30] = 500.0
+        j = self._judge(self._prices([10.0] * 30 + [20.0] * 30, vol))
+        self.assertEqual((j["verdict"][0], j["proven"][0]), ("thin", False))
+        j = self._judge(self._prices([10.0] * 30 + [20.0] * 30, vol), iso3="IND")
+        self.assertEqual(j["verdict"][0], "unclear")                      # a doubling is not legal in one day there
+
+    def test_correction_is_skipped_once_the_source_is_mended_and_files_stay_untouched(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from country_data.equity import prices as e
+        from country_data.quality.jumps import corrections
+        bad, mended = self._prices([20.0] * 30 + [10.0] * 30), self._prices([10.0] * 60)
+        fixes = corrections(self._judge(bad, iso3="IND"), {"X"})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            f = e.price_path(root, "IND", "X")
+            f.parent.mkdir(parents=True)
+            bad.to_parquet(f, index=False)
+            before = e.read_stamp(root, "IND", "X")
+            fixes.to_parquet(e.corrections_path(root), index=False)
+            self.assertNotEqual(e.read_stamp(root, "IND", "X"), before)   # tables built from it are rebuilt
+            self.assertEqual(e.read_prices(root, "IND", "X")["adj_close"].nunique(), 1)
+            self.assertEqual(e.read_prices(root, "IND", "X", corrected=False)["adj_close"].nunique(), 2)
+            self.assertEqual(pd.read_parquet(f)["adj_close"].nunique(), 2)
+            mended.to_parquet(f, index=False)
+            os.utime(f, None)
+            self.assertTrue((e.read_prices(root, "IND", "X")["adj_close"] == 10.0).all())
+
+    def test_verify_does_not_fail_judged_jumps(self):
+        from country_data.quality.verify import price_checks
+        p = self._prices([10.0] * 30 + [20.0] * 30)
+        day = str(p["date"][30])
+        no_actions = pd.DataFrame({"date": [], "dividend": [], "split": []})
+        self.assertTrue(price_checks(p, no_actions, {})["failed"])
+        self.assertFalse(price_checks(p, no_actions, {}, {day})["failed"])
+
+    def test_reasons_rank_topics_and_read_headlines(self):
+        from country_data.quality import jump_reasons as r
+        got = sorted(r._topics("8-K", "2.02,9.01,1.01"))
+        self.assertEqual([c for _, _, c in got], ["2.02", "1.01"])
+        self.assertEqual([c for _, _, c in r._topics("SC TO-T", "")], ["SC TO"])
+        self.assertEqual(list(r._topics("25-NSE/A", ""))[0][1], "delisting notice")
+        self.assertEqual(r._close_utc("2025-12-31"), "2025-12-31T21:00:00")   # 16:00 in New York, winter
+        self.assertEqual(r._close_utc("2025-07-01"), "2025-07-01T20:00:00")
 
 if __name__ == "__main__":
     unittest.main()

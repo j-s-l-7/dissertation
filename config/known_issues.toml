@@ -19,8 +19,8 @@ period = "2011; 2024-2026"
 found = "2026-12-04"
 mechanism = "Agorot/shekel (ILA/ILS) 100x unit flips in Yahoo's weekday series, a behaviour yfinance documents: e.g. ESLT x98 for four weeks from 2011-03-14; 826 jumps near 100x in 141 tickers in 2024-2026, including 79 tickers on 2026-05-18 alone (the largest stocks did not move)."
 effect = "Wrong returns around each flip and wrong price levels after a permanent one; recent Israeli figures on the Screen and Markets tabs may be off for the affected tickers."
-status = "open"
-fix = "Needs a decision on which side of each flip is in the right units (a second price source or TASE Maya filings). Reverting flips are already kept out of model evaluation by the reversal screen."
+status = "fixed"
+fix = "Fixed 2026-12-23: every 100-fold step is corrected when prices are read (country_data/quality/jumps.py; 600 corrections in Israel). Which side is right was settled by market value (price x shares): today's price is right for 126 of 135 companies, and the others are corrected on the recent side. Check: eight companies also listed in New York had 46 days more than 50% off Nasdaq's own prices, now none. Before that: Needs a decision on which side of each flip is in the right units (a second price source or TASE Maya filings). Reverting flips are already kept out of model evaluation by the reversal screen."
 
 [[issue]]
 id = "isr-splices"
@@ -40,7 +40,7 @@ found = "2026-12-04"
 mechanism = "216 of 6,232 Israeli dividend records exceed 100% of the share price (e.g. UPSL 1.65e8 against a price of 1.24e6)."
 effect = "Adjusted close becomes zero or negative for UPSL and ELRL (2,814 rows) and is distorted for 5 more tickers."
 status = "open"
-fix = "Treat dividends above 100% of the ex-date close as missing when adjusting."
+fix = "Mostly a symptom of the unit switches: with prices in the right unit (2026-12-23) 20 of 6,281 dividends exceed the share price. For those: Treat dividends above 100% of the ex-date close as missing when adjusting."
 
 [[issue]]
 id = "gbr-2009-01-02"
@@ -161,6 +161,16 @@ mechanism = "PSE Edge chart data are raw closes with no corporate-action adjustm
 effect = "Returns across a split are wrong in the raw series."
 status = "screened"
 fix = "The companies carry adjusted = false, so their prices never enter aggregates, characteristics or portfolios (the rule that applies to Brazil's raw COTAHIST files). Usable once the PSE's stock-dividend and split disclosures are parsed into adjustment factors."
+
+[[issue]]
+id = "per-reference-price-2026"
+market = "PER"
+period = "from 2026-04-27"
+found = "2026-12-23"
+mechanism = "The Lima exchange's data service publishes a previous close for each day (yesterdayClose), lowered on ex-dividend days, and the build adjusted prices with it. Until 26 Apr 2026, 1,426 of its 1,453 adjustments lowered the last close, as dividends do; since 27 Apr 175 of 388 raise it, which no dividend does (Southern Copper 2026-11-17: 194.43 for a close of 157.21). A second fault was ours: where the field was empty (first trade after weeks without one) the day's price move was dropped, 419 times in 90 shares."
+effect = "Adjusted returns had false moves of up to 28% on about 4% of days since 27 Apr 2026, and lost real moves before 2018."
+status = "screened"
+fix = "Fixed in the build on 23 Dec 2026 (exchange_eod.bvl_reference): a reference is used only when it lowers the last close or changes it as a split would, and small changes since 27 Apr 2026 are ignored; empty references count as no adjustment. Remaining: dividends paid since 27 Apr 2026 (0.2-0.5% each for the large shares) are not in the adjusted price until the exchange's field is right again or its dividend notices are read."
 
 [[issue]]
 id = "eod-level-steps"
@@ -437,10 +447,10 @@ id = "src-rbi-bls-403"
 market = "IND"
 period = "from 2026-12-16"
 found = "2026-12-16"
-mechanism = "RBI publishes the Bank Lending Survey quarterly as plain HTML tables (Table 1 loan demand, Table 2 loan terms and conditions, net responses; archive from 2021), and its website policy allows accurate reproduction with acknowledgement. The archive page answered HTTP 403 to the project's client (User-Agent country-data-research-pipeline) on 16 Dec, after single probes with another client string had returned 200. The project does not change its client to get past a refusal."
-effect = "India's lending-survey cell stays missing (1 point of the coverage score). macro.fetch_rbibls and rbi_bls_value are written and tested on a stored page but have no catalogue row."
+mechanism = "RBI publishes the Bank Lending Survey quarterly as plain HTML tables (Table 1 loan demand, Table 2 loan terms and conditions, net responses; archive from 2021), and its website policy allows accurate reproduction with acknowledgement. The archive page answered HTTP 403 to the project's client (User-Agent country-data-research-pipeline) on 16 Dec, after single probes with another client string had returned 200. The project does not change its client to get past a refusal. On 23 Dec RBI's file server (rbidocs.rbi.org.in) answered the India KLEMS workbook INDIAKLEMS08072024.xlsx, linked on its KLEMS page, with a captcha page."
+effect = "India KLEMS (productivity by industry from 1980-81) is not stored. India's lending-survey cell stays missing (1 point of the coverage score). macro.fetch_rbibls and rbi_bls_value are written and tested on a stored page but have no catalogue row."
 status = "open"
-fix = "Ask RBI whether automated access by an identified research client is acceptable, or download the release pages by hand into data/raw/macro/rbi_bls/<id>.html (the parser reads that folder first); then add IND.RBI.BLS_CREDIT (terms) and IND.RBI.BLS_DEMAND rows."
+fix = "Ask RBI whether automated access by an identified research client is acceptable, or download the release pages by hand into data/raw/macro/rbi_bls/<id>.html (the parser reads that folder first); then add IND.RBI.BLS_CREDIT (terms) and IND.RBI.BLS_DEMAND rows. India KLEMS: download the 2024 workbook by hand from rbi.org.in/Scripts/KLEMS.aspx into data/raw/klems_india/, then write its parser."
 
 [[issue]]
 id = "ind-pre2010-splits"

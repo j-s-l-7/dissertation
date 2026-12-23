@@ -78,15 +78,16 @@ Run each from the repository root as `../venv/bin/python -m country_data <comman
 | `run-all` | The daily refresh: every fetch job at once, one process per layer group, then the store is consolidated. | [`country_data/core/paths.py`](../country_data/core/paths.py), [`country_data/core/store.py`](../country_data/core/store.py), [`country_data/text/wikipedia.py`](../country_data/text/wikipedia.py) |
 | `status` | Print what is stored: series per layer, with first and last dates. | [`country_data/core/store.py`](../country_data/core/store.py) |
 | `serve` | Viewer API on 127.0.0.1 (local only). The Next.js frontend in ../frontend talks to it. | [`country_data/app/api.py`](../country_data/app/api.py) |
-| `equity` | Company data: universe (who is listed), prices, status, sectors, classify, delisted, build (summary tables), characteristics. | [`country_data/equity/characteristics.py`](../country_data/equity/characteristics.py), [`country_data/equity/classify.py`](../country_data/equity/classify.py), [`country_data/equity/delisted.py`](../country_data/equity/delisted.py), [`country_data/equity/prices.py`](../country_data/equity/prices.py), [`country_data/equity/summaries.py`](../country_data/equity/summaries.py) |
+| `equity` | Company data: universe (who is listed), prices, status, sectors, classify, delisted, build (summary tables), characteristics. | [`country_data/equity/characteristics.py`](../country_data/equity/characteristics.py), [`country_data/equity/classify.py`](../country_data/equity/classify.py), [`country_data/equity/delisted.py`](../country_data/equity/delisted.py), [`country_data/equity/prices.py`](../country_data/equity/prices.py), [`country_data/equity/summaries.py`](../country_data/equity/summaries.py), [`country_data/quality/jumps.py`](../country_data/quality/jumps.py), [`country_data/quality/verify.py`](../country_data/quality/verify.py) |
 | `equity universe` |  | [`country_data/equity/prices.py`](../country_data/equity/prices.py) |
 | `equity prices` |  | [`country_data/equity/prices.py`](../country_data/equity/prices.py) |
 | `equity sectors` |  | [`country_data/equity/classify.py`](../country_data/equity/classify.py) |
 | `equity classify` |  | [`country_data/equity/classify.py`](../country_data/equity/classify.py) |
 | `equity delisted` |  | [`country_data/equity/delisted.py`](../country_data/equity/delisted.py) |
 | `equity characteristics` |  | [`country_data/equity/characteristics.py`](../country_data/equity/characteristics.py) |
-| `equity build` |  | [`country_data/equity/summaries.py`](../country_data/equity/summaries.py) |
+| `equity build` |  | [`country_data/equity/summaries.py`](../country_data/equity/summaries.py), [`country_data/quality/jumps.py`](../country_data/quality/jumps.py), [`country_data/quality/verify.py`](../country_data/quality/verify.py) |
 | `verify` | Cross-check prices, indices, FX and series between sources (local processes; --external adds one paced outside check). | [`country_data/quality/verify.py`](../country_data/quality/verify.py) |
+| `jumps` | Judge every suspicious price jump (real move or data error), find the likely reason, correct the proven errors. | [`country_data/quality/jumps.py`](../country_data/quality/jumps.py) |
 | `exchange` | Exchanges' and regulators' own files: B3, TWSE, BaoStock, FinMind, SEC (filers, facts, 8-K, 6-K, 13F, insiders), short selling, Taiwan margin and ... | [`country_data/equity/exchanges.py`](../country_data/equity/exchanges.py), [`country_data/equity/short_selling.py`](../country_data/equity/short_selling.py), [`country_data/equity/twse_margin.py`](../country_data/equity/twse_margin.py), [`country_data/filings/sec.py`](../country_data/filings/sec.py), [`country_data/filings/sec_13f.py`](../country_data/filings/sec_13f.py), [`country_data/filings/sec_earnings_docs.py`](../country_data/filings/sec_earnings_docs.py), [`country_data/filings/sec_foreign_docs.py`](../country_data/filings/sec_foreign_docs.py), [`country_data/filings/sec_insider.py`](../country_data/filings/sec_insider.py), [`country_data/filings/twse_xbrl.py`](../country_data/filings/twse_xbrl.py) |
 | `exchange sec` |  | [`country_data/filings/sec.py`](../country_data/filings/sec.py) |
 | `exchange sec-8k` |  | [`country_data/filings/sec.py`](../country_data/filings/sec.py) |
@@ -237,7 +238,7 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 
 </details>
 
-<details><summary><code>country_data/sources/macro.py</code>: 31 functions and classes</summary>
+<details><summary><code>country_data/sources/macro.py</code>: 32 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -265,6 +266,7 @@ Fetchers by source name. Each takes (source_code, kind) and returns a pandas Ser
 | `fetch_chicagofed` |  |
 | `fetch_oecdsdmx` |  |
 | `fetch_bisflows` |  |
+| `fetch_euklems` |  |
 | `fetch_cot` |  |
 | `fetch_breadth` |  |
 | `fetch_bocq` | Quarterly Valet series (the Senior Loan Officer Survey) are dated at the quarter's first day: move them to its end, like every other quarterly series in the ... |
@@ -328,7 +330,7 @@ Whole-file downloads, kept exactly as the publisher sends them, under data/raw/<
 | [`country_data/bulk/downloads.py`](../country_data/bulk/downloads.py) | Raw downloads for the extension layers, kept as the publisher's files under data/raw/<source>/. |
 | [`country_data/bulk/macro_builds.py`](../country_data/bulk/macro_builds.py) | Macro-investing database builds (Track C of docs/DATASET_PLAN.md) that need a whole bulk file or many requests: run as `python -m country_data bulk <job>`; the catalogue fetchers then read the small files these write. |
 
-<details><summary><code>country_data/bulk/downloads.py</code>: 24 functions and classes</summary>
+<details><summary><code>country_data/bulk/downloads.py</code>: 25 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -353,6 +355,7 @@ Whole-file downloads, kept exactly as the publisher sends them, under data/raw/<
 | `portwatch` | IMF PortWatch (ArcGIS REST, keyless): daily chokepoint transits, and daily port calls, imports and exports summed by country on the server (Daily_Ports_Data ... |
 | `bis_more` | More BIS bulk files: long CPI series, global liquidity, debt securities, commercial property, central bank total assets, locational and consolidated banking ... |
 | `macro_history` | Long-run macro databases: Jorda-Schularick-Taylor R6, Global Macro Database, JODI oil and gas. |
+| `euklems` | EU KLEMS growth accounts: the whole CSV is kept as received; the fetcher reads the small extract. |
 | `factors_more` | More Ken French factor files (developed and emerging 5 factors, international) and AQR data sets. |
 | `conflict_sanctions` | UCDP georeferenced conflict events (CSV) and the OFAC sanctions list. |
 | `cboe_more` |  |
@@ -443,7 +446,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
-<details><summary><code>country_data/equity/exchange_eod.py</code>: 20 functions and classes</summary>
+<details><summary><code>country_data/equity/exchange_eod.py</code>: 21 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -458,6 +461,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | `tsetmc_download` | The pinned symbol list, then every share's whole daily list under each of its instrument codes. |
 | `tsetmc_build` |  |
 | `bvl_download` |  |
+| `bvl_reference` | The previous-close reference to adjust Lima's prices with. The exchange's own is used when it lowers the last traded close (a dividend) or changes it as a ... |
 | `bvl_build` |  |
 | `ngx_download` | Page the library's file list, then fetch every daily price-list zip not yet stored. |
 | `ngx_parse` | Rows of one PRICES list: S/N, symbol, then the header's columns ("-" = no value). |
@@ -528,7 +532,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
-<details><summary><code>country_data/equity/prices.py</code>: 22 functions and classes</summary>
+<details><summary><code>country_data/equity/prices.py</code>: 26 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -536,7 +540,11 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | `equity_dir` |  |
 | `price_path` |  |
 | `drop_non_sessions` |  |
-| `read_prices` | A stored daily price file without non-session rows. Use this, not read_parquet, wherever prices are read. |
+| `corrections_path` |  |
+| `corrections` | Proven price errors by company (written by `python -m country_data jumps`; country_data/quality/jumps.py). |
+| `read_stamp` | What a table built from read_prices was built from: the price file's time, shifted by a fingerprint of the company's corrections, so a company is rebuilt when ... |
+| `apply_corrections` | Correct proven errors in one price history. Each fix names the jump it removes (its two dates and its size) and is skipped when the stored history no longer ... |
+| `read_prices` | A stored daily price file without non-session rows and with proven errors corrected (the file itself keeps what the source sent). |
 | `action_path` |  |
 | `currency_of` | (major currency, multiplier from quoted units). Saudi quotes come back without a currency. |
 | `screen_exchange` |  |
@@ -891,6 +899,8 @@ Checks on the data, and how complete it is.
 | File | What it does |
 |---|---|
 | [`country_data/quality/completion.py`](../country_data/quality/completion.py) | How complete each country's data is, what is still to come, and how long that will take. |
+| [`country_data/quality/jump_reasons.py`](../country_data/quality/jump_reasons.py) | The likely reason behind each price jump judged real (country_data/quality/jumps.py), from data already stored: |
+| [`country_data/quality/jumps.py`](../country_data/quality/jumps.py) | Every suspicious price jump behind verify's failed flag and the equity build's quality flag, one row per jump, with the evidence needed to judge it: is it a real market move or a data error? |
 | [`country_data/quality/run_gate.py`](../country_data/quality/run_gate.py) | Run gate: did the last refresh actually store data? Read after every daily refresh (scripts/ops/run_gate.py). |
 | [`country_data/quality/schemas.py`](../country_data/quality/schemas.py) | Table schemas (pandera) for stored tables, so a malformed row is caught by rule instead of by eye. |
 | [`country_data/quality/score.py`](../country_data/quality/score.py) | Quality %: one number for how trustworthy the stored data is, built only from checks the project already runs. |
@@ -905,6 +915,33 @@ Checks on the data, and how complete it is.
 | `company_status` |  |
 | `filing_status` |  |
 | `compute` |  |
+
+</details>
+
+<details><summary><code>country_data/quality/jump_reasons.py</code>: 4 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `headline` | The title of a stored earnings release: its first line that reads like one. |
+| `class Reasons` | What each company filed with the SEC and when, from the stored submissions archive (every form type). |
+| `explain` | Add `reason`, `reason_kind` and `reason_link` to the jumps judged real. |
+| `placebo` | Share of real jumps (of companies that file with the SEC) with a filing in each window, against the same companies 45 trading days before and after: what ... |
+
+</details>
+
+<details><summary><code>country_data/quality/jumps.py</code>: 9 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `find` | (i, kind) for each jump between v[i] and v[i+1]: 'unit', 'split' or 'spike'. A jump can be only one kind. |
+| `scan` | The jumps of one company (prices as read by read_prices), with size, volume and range evidence. |
+| `scan_all` | Every jump of every stored company (or of the given markets). |
+| `pattern` | 'real', 'error', 'unclear' or 'no trade' from the day's trading alone. |
+| `class Evidence` | Second sources for one run: Nasdaq's US prices, the company's other listings, Yahoo's split records. |
+| `judge` | Add to each jump `why` in words, `proven` for errors that a second piece of evidence confirms (only those are corrected), and `verdict`: real the market moved ... |
+| `wrong_unit_today` | Companies whose newest stored price is itself in the wrong unit: price x shares is about 100 times off the market value in the universe table. |
+| `corrections` | One row per proven error, as country_data.equity.prices.apply_corrections reads them. |
+| `run` | Scan, judge and write curated/verify/jumps.parquet and curated/equity/corrections.parquet. |
 
 </details>
 
@@ -940,15 +977,19 @@ Checks on the data, and how complete it is.
 
 </details>
 
-<details><summary><code>country_data/quality/verify.py</code>: 19 functions and classes</summary>
+<details><summary><code>country_data/quality/verify.py</code>: 25 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `verify_dir` |  |
+| `is_unit` | Is a k-fold step a change of unit (pence for pounds, cents for rand, agorot for shekels)? |
+| `lasting_jump` | 'unit', 'split' or None for the move from v[i] to v[i+1]: a step that holds, near 100x or a split ratio. |
 | `jump_kinds` | (unit switches, unrecorded splits): non-reverting daily close ratios near 100x / 1/100, or near a common split ratio. |
 | `adjustment_breaks` | Days where adj_close/close steps although no dividend or split is within ACTION_WINDOW days. |
 | `trading_weekdays` | Per year, the weekdays a market actually trades (share >= 2% of that year's rows). |
 | `price_checks` |  |
+| `cleared_days` | Per company, the days whose jump was judged a real move or trade, or a few price ticks (curated/verify/jumps.parquet). |
+| `market_checks` | price_checks for every company with a price file, written per market as prices_<ISO3>.parquet. |
 | `pair_stats` | Log price ratio of a cross-listing to its primary, both in USD, on common dates. |
 | `compare` |  |
 | `series_checks` |  |
@@ -962,6 +1003,8 @@ Checks on the data, and how complete it is.
 | `near_actions` | True where a date is within `days` of any action date (sorted search, not a row loop). |
 | `external_twn` | Yahoo vs TWSE daily returns on consecutive cached TWSE trading days (exchange/TWN/daily, written by `exchange twse`). |
 | `external_usa_nasdaq` | Yahoo vs Nasdaq's quote API daily returns for a sample of US symbols (raw files from `eod download nasdaq`; reads files only). |
+| `companies` | Every company with stored prices: symbol, iso3 and (for Yahoo's) currency. |
+| `check_prices` | Only the per-company price checks (the prices_<ISO3> tables), after every equity build. |
 | `run` |  |
 
 </details>
@@ -1116,6 +1159,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | File | What it does |
 |---|---|
 | [`country_data/app/api.py`](../country_data/app/api.py) | Viewer API (FastAPI, same shape as the Rebirth Assistant backend: routes under /api, CORS for the Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1. |
+| [`country_data/app/candidates.py`](../country_data/app/candidates.py) | The owner's shortlist of markets, with the quantity and quality of each one's data, for the viewer's Candidates page (GET /api/candidates). |
 | [`country_data/app/chat.py`](../country_data/app/chat.py) | Ask a question (the viewer's chat): Claude answers questions about the stored data by calling read-only tools. |
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
@@ -1123,7 +1167,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | [`country_data/app/project.py`](../country_data/app/project.py) | The project at a glance, for the viewer's Project page (GET /api/project): what is in the database, what refreshes it, how the local assistant scored, where the newsletter stands, which research reports exist and which ... |
 | [`country_data/app/project_page.py`](../country_data/app/project_page.py) | A static, self-contained copy of the viewer's Project page, for people without the app (mentors): the same facts as GET /api/project (country_data/app/project.py), frozen when it was made, published at ... |
 
-<details><summary><code>country_data/app/api.py</code>: 33 functions and classes</summary>
+<details><summary><code>country_data/app/api.py</code>: 35 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -1134,6 +1178,8 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `health` | Healthy only if the real work succeeds: the catalogue loads and every series classifies (the step /api/meta needs). |
 | `ops` | What the viewer needs to warn about stale data: the last refresh gate (quality/run_gate.py), the supervisor's heartbeat age, and the latest quality and ... |
 | `project` | The Project page: database size and scores, refreshes, the assistant's test results, the newsletter, the research reports and the open decisions, all read from ... |
+| `candidates` | The Candidates page: the markets in config/candidates.toml by category, with the quantity and quality of each one's data, read from files the system already ... |
+| `jumps` | The jumps behind a market's failed checks (country_data/quality/jumps.py), for the Candidates page. |
 | `reload` |  |
 | `meta` |  |
 | `obs` |  |
@@ -1160,6 +1206,16 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `deep_learning` | Exploratory deep-learning tier and tool-call fine-tune (config/dl_prereg.toml): each piece's metrics once its step has finished, else null. |
 | `regimes` | Per benchmark index: GARCH/GJR volatility, tail index, two-regime Markov parameters, and the filtered probability of the high-volatility regime (latest and the ... |
 | `known_issues` | Known data issues and what was done about them (config/known_issues.toml). |
+
+</details>
+
+<details><summary><code>country_data/app/candidates.py</code>: 3 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `market` | The data quantity and quality of one market. |
+| `candidates` |  |
+| `jump_list` | One market's price jumps for the page: real ones with their likely reason first (explained ones on top, newest first), then errors, then unclear ones; moves of ... |
 
 </details>
 
@@ -1335,7 +1391,7 @@ See also [`config/README.md`](../config/README.md).
 | [`config/project.toml`](../config/project.toml) | The viewer's Project page (#/project) shows this text beside live figures from the data (country_data/app/project.py). Kept by hand: what the project is, and the decisions waiting on the owner. No personal details: this repository is public. |
 | [`config/regions.toml`](../config/regions.toml) | UN M49 standard country or area codes for statistical use: region and sub-region per country. Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table). TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates. |
 | [`config/series.toml`](../config/series.toml) | Series catalogue, grouped by layer. Every row is: [code, country_iso3, source, source_code, name, unit, currency, kind] freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change. |
-| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-22. Layer frequencies come from config/series.toml. |
+| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-23. Layer frequencies come from config/series.toml. |
 | [`config/slm_handwritten.jsonl`](../config/slm_handwritten.jsonl) |  |
 | [`config/universe.toml`](../config/universe.toml) | Coverage rule (decided 2026-12-07): 1. Equity markets: the 50 largest stock markets by market capitalisation of listed domestic companies (World Bank CM.MKT.LCAP.CD, most recent non-empty value per economy, fetched 2026-12-07), with the 26 markets already in config/countries.toml as a floor. |
 | `config/local.toml` | Private settings on this laptop only (git-ignored): contacts and keys that publishers require. Never committed. |
@@ -1346,7 +1402,7 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 
 | Folder or file | What it holds |
 |---|---|
-| [`frontend/app/layout.tsx`](../frontend/app/layout.tsx) | Document shell only, as in the Rebirth Assistant frontend. Light-only (data-theme="light"). |
+| [`frontend/app/layout.tsx`](../frontend/app/layout.tsx) | Document shell only, as in the Rebirth Assistant frontend. Light by default; the header's theme button switches to |
 | [`frontend/app/page.tsx`](../frontend/app/page.tsx) |  |
 | [`frontend/components/Logo.tsx`](../frontend/components/Logo.tsx) | A globe with a rising line: country data over time. Uses currentColor plus the accent dot, like |
 | [`frontend/components/viewer/AccessTag.tsx`](../frontend/components/viewer/AccessTag.tsx) | GIFT City access status. Status is always shown as text, never by colour alone. |

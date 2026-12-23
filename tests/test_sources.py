@@ -49,6 +49,36 @@ class WorldBankFallbackTest(unittest.TestCase):
         self.assertEqual(len(s), 66)
 
 
+class EuKlemsTest(unittest.TestCase):
+    """EU KLEMS growth accounts: the bulk extract keeps two industries; the fetcher reads levels and ratios."""
+
+    def test_extract_and_fetch(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import pandas as pd
+        from country_data.bulk import downloads
+        from country_data.sources import macro
+        rows = [(n, "DE", y, v, x) for n in ("TOT", "MARKT", "C") for y in (2020, 2021)
+                for v, x in (("LP1_G", 1.5), ("LAB", 60.0), ("VA_CP", 100.0))] + [("TOT", "DE", 1995, "LP1_G", None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "raw" / "euklems"
+            d.mkdir(parents=True)
+            pd.DataFrame(rows, columns=["nace_r2_code", "geo_code", "year", "var", "value"]).to_csv(
+                d / "growth-accounts-2025.csv", index=False, na_rep="NA")
+            self.assertEqual(downloads.euklems(Path(tmp), log=lambda m: None), 1)
+            self.assertEqual(downloads.euklems(Path(tmp), log=lambda m: None), 0)   # the extract is current: skipped
+            with mock.patch.object(macro.paths, "RAW", Path(tmp) / "raw"):
+                macro._euklems.cache_clear()
+                try:
+                    s = macro.fetch_euklems("DE:TOT:LP1_G")
+                    self.assertEqual([(str(k.date()), v) for k, v in s.items()], [("2020-12-31", 1.5), ("2021-12-31", 1.5)])
+                    self.assertEqual(macro.fetch_euklems("DE:TOT:LAB/VA_CP").tolist(), [60.0, 60.0])
+                    with self.assertRaises(macro.NoData):
+                        macro.fetch_euklems("DE:C:LP1_G")                          # industries are not in the extract
+                finally:
+                    macro._euklems.cache_clear()
+
 if __name__ == "__main__":
     unittest.main()
 

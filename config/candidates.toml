@@ -1,0 +1,87 @@
+# The owner's shortlist of markets to study, shown on the viewer's Candidates page (#/candidates) with live figures on
+# the quantity and quality of each market's data (country_data/app/candidates.py). Kept by hand: narrow it by moving a
+# market from its category list to [[excluded]] with the reason.
+# Categories follow MSCI's market classification (2026 review, 23 Jun 2026); frontier and standalone lists are the
+# owner's working lists, to be checked against MSCI's published lists before any formal use.
+# Hard exclusions (23 Dec 2026): US State Sponsors of Terrorism (Cuba, Iran, North Korea; Syria removed 24 Aug 2026),
+# the FATF call-for-action list (Iran, Myanmar, North Korea; October 2026 plenary), and states in armed conflict.
+# The World Bank political-stability score (<ISO>.POL.WGI_PV) is shown as a warning, not used to exclude.
+
+as_of = "2026-12-23"
+
+developed = ["USA", "CAN", "GBR", "DEU", "FRA", "CHE", "NLD", "ITA", "ESP", "BEL", "AUT", "DNK", "FIN", "NOR", "SWE",
+             "IRL", "ISR", "JPN", "HKG", "SGP", "AUS", "NZL"]
+
+emerging = ["CHN", "IND", "TWN", "KOR", "IDN", "MYS", "THA", "PHL", "BRA", "MEX", "CHL", "COL", "PER", "SAU", "ARE",
+            "QAT", "KWT", "EGY", "ZAF", "TUR", "POL", "CZE", "HUN", "GRC"]
+
+frontier = ["VNM", "BGD", "LKA", "KAZ", "BHR", "OMN", "JOR", "MAR", "TUN", "KEN", "MUS", "ROU", "HRV", "SRB", "SVN",
+            "EST", "LTU", "ISL", "BGR", "CIV", "SEN", "BEN", "TGO", "GNB"]
+
+standalone = ["ARG", "BWA", "PAN", "JAM", "TTO", "MLT", "BIH", "RUS"]
+
+[notes]
+GRC = "MSCI moves Greece to Developed at the May 2027 index review."
+IDN = "MSCI consultation (15 Oct 2026) on a downgrade from Emerging; decision by 30 Jun 2027."
+TUR = "On MSCI's watch: a consultation may follow if there is no progress by June 2027."
+BGR = "MSCI moves Bulgaria from Standalone to Frontier at the May 2027 index review."
+KOR = "MSCI is monitoring the market-access reforms (omnibus accounts, in-kind transfers)."
+BGD = "MSCI may consult on Standalone status if share-price floors return."
+RUS = "Kept by the owner's choice: closed to foreign investors since 2022 and under sanctions."
+IND = "Home market of the project."
+
+[[excluded]]
+iso3 = "PRT"
+reason = "Removed by the owner (23 Dec 2026): no company prices in the database."
+
+[[excluded]]
+iso3 = "IRN"
+reason = "US State Sponsor of Terrorism and on the FATF call-for-action list."
+
+[[excluded]]
+iso3 = "PRK"
+reason = "US State Sponsor of Terrorism and on the FATF call-for-action list; no stock market."
+
+[[excluded]]
+iso3 = "CUB"
+reason = "US State Sponsor of Terrorism; no stock market."
+
+[[excluded]]
+iso3 = "MMR"
+reason = "On the FATF call-for-action list; armed conflict."
+
+[[excluded]]
+iso3 = "PAK"
+reason = "Frontier market; lowest political-stability scores among markets (-1.95 in 2025)."
+
+[[excluded]]
+iso3 = "NGA"
+reason = "Frontier market; armed conflict (World Bank list) and political stability -1.74."
+
+[[excluded]]
+iso3 = "MLI"
+reason = "Frontier market (BRVM); armed conflict, military government."
+
+[[excluded]]
+iso3 = "BFA"
+reason = "Frontier market (BRVM); armed conflict, military government."
+
+[[excluded]]
+iso3 = "NER"
+reason = "Frontier market (BRVM); armed conflict, military government."
+
+[[excluded]]
+iso3 = "UKR"
+reason = "Standalone market; at war."
+
+[[excluded]]
+iso3 = "LBN"
+reason = "Standalone market; conflict and political stability -1.27."
+
+[[excluded]]
+iso3 = "PSE"
+reason = "Standalone market; conflict and political stability -1.91."
+
+[[excluded]]
+iso3 = "ZWE"
+reason = "Standalone market; on the World Bank's fragile-states list."

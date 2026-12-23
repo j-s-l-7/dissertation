@@ -195,6 +195,14 @@ terms = "Derived from the stored company filings and prices (inherits their lice
 note = "computed from stored data; takes the most restrictive input licence"
 
 [[source]]
+name = "euklems"
+research = "yes"
+commercial = "unverified"
+redistribution = "unverified"
+terms = "EU KLEMS & INTANProd 2025 release (Luiss Lab of European Economics): free, cite Bontadini et al. 2023; no licence text found"
+note = "portal read 2026-12-23: only a request to cite; used at the owner's request of 2026-12-23"
+
+[[source]]
 name = "eurostat"
 research = "yes"
 commercial = "attribution"

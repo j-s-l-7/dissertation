@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from country_data.equity.prices import action_path, equity_dir, price_path, read_prices
+from country_data.equity.prices import action_path, equity_dir, price_path, read_prices, read_stamp
 
 JUMP = 0.5            # a daily adjusted move above 50% is flagged
 ZERO_VOL_SHARE = 0.5  # more than half of the last 3 years with zero volume is flagged
@@ -169,7 +169,7 @@ def _country(args) -> tuple[pd.DataFrame, pd.DataFrame | None]:
         path = price_path(root, iso3, sym)
         if not path.exists():
             continue
-        mtime = path.stat().st_mtime
+        mtime = read_stamp(root, iso3, sym)
         if built.get(sym) == mtime:
             continue
         changed.add(sym)

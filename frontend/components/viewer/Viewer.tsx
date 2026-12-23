@@ -16,6 +16,8 @@ import CountryProfile from "./CountryProfile";
 import DataSources from "./DataSources";
 import Home, { type StartAction } from "./Home";
 import Project from "./Project";
+import Candidates from "./Candidates";
+import ThemeToggle from "./ThemeToggle";
 import SeriesPage from "./SeriesPage";
 import ChatPanel, { ASSISTANT } from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
@@ -23,7 +25,7 @@ import type { Focus } from "@/lib/focus";
 // Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer
 // and on every series page.
 // Scorecard (unmaintained) and Models (paused) stay in the code and show only with ?research=1 in the address.
-const MAIN: [Tab, string][] = [["home", "Home"], ["project", "Project"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
+const MAIN: [Tab, string][] = [["home", "Home"], ["project", "Project"], ["candidates", "Candidates"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
   ["chat", ASSISTANT]];
 const RESEARCH: [Tab, string][] = [["scorecard", "Country scorecard"], ["models", "Models"]];
 const DEFAULT_PICKS: Pick[] = [
@@ -141,6 +143,7 @@ export default function Viewer() {
             </button>
           ))}
         </nav>
+        <ThemeToggle />
         {tab !== "chat" && (
           <button onClick={() => { setFocus(null); setChatOpen((o) => !o); }} aria-expanded={chatOpen}
             className="min-h-6 whitespace-nowrap rounded-md bg-brand px-3 py-1.5 text-[14px] font-semibold text-brand-ink hover:opacity-90">
@@ -153,7 +156,7 @@ export default function Viewer() {
         countryName={route.country ? countryNames(meta).get(route.country) ?? route.country : null} />
 
       {ops && (ops.gate?.status === "fail" || (ops.supervisor_heartbeat_age_s ?? 0) > 900) && (
-        <div role="status" className="border-b border-warn/40 bg-[#fff6e5] px-4 py-2 text-[13.5px]">
+        <div role="status" className="border-b border-warn/40 bg-[var(--warn-bg)] px-4 py-2 text-[13.5px]">
           <span className="font-semibold text-warn">⚠ Some data may be out of date. </span>
           {ops.gate?.status === "fail" && <>The last daily refresh did not store everything
             {ops.gate.cause === "network" ? " (the internet connection seemed to be down)" : ""}: {ops.gate.layers_failed.length} groups of series were not updated. </>}
@@ -174,6 +177,8 @@ export default function Viewer() {
                 onOpenCompany={(c) => openScreen(null, null, { q: c.symbol, sel: c })}
                 onOpenMarket={(iso3) => openScreen(iso3)} />
             )}
+            {tab === "candidates" && <Candidates onOpenCountry={(iso3) => go({ tab: "profile", country: iso3 })}
+              onOpenCompanies={(iso3) => openScreen(iso3)} />}
             {tab === "project" && <Project onAsk={() => { setFocus(null); go({ tab: "chat" }); }} />}
             {tab === "profile" && (
               <CountryProfile key={route.country ?? "none"} meta={meta} country={route.country} onAsk={ask}

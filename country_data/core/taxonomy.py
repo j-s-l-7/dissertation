@@ -168,6 +168,16 @@ FIXED = {  # suffix -> (domain, category, subcategory, facet extras)
     "LR.BOND_TR": (D_MACRO, "Long-run history (JST, 1870+)", "Government bond total return, nominal", {}),
     "LR.HOUSING_TR": (D_MACRO, "Long-run history (JST, 1870+)", "Housing total return, nominal", {}),
     "LR.CRISIS": (D_MACRO, "Long-run history (JST, 1870+)", "Systemic banking crisis start", {}),
+    "KLEMS.LP_G": (D_MACRO, "Productivity (EU KLEMS)", "Labour productivity growth, per hour worked", {}),
+    "KLEMS.TFP_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from total factor productivity", {}),
+    "KLEMS.H_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from hours worked", {}),
+    "KLEMS.LC_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from worker skills (labour composition)", {}),
+    "KLEMS.ICT_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from computers and communications equipment", {}),
+    "KLEMS.NICT_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from other machinery and buildings", {}),
+    "KLEMS.INT_CON": (D_MACRO, "Productivity (EU KLEMS)", "Growth from intangible capital (software, R&D)", {}),
+    "KLEMS.TFP_I": (D_MACRO, "Productivity (EU KLEMS)", "Total factor productivity level, total economy", {}),
+    "KLEMS.TFP_I_MKT": (D_MACRO, "Productivity (EU KLEMS)", "Total factor productivity level, market economy", {}),
+    "KLEMS.LABSH": (D_MACRO, "Productivity (EU KLEMS)", "Labour share of income", {}),
     "DEF.MILEX_GDP": (D_MACRO, "Defence and military (SIPRI)", "Military expenditure", {}),
     "DEF.MILEX_USD": (D_MACRO, "Defence and military (SIPRI)", "Military expenditure", {}),
     "DEF.MILEX_GOV": (D_MACRO, "Defence and military (SIPRI)", "Military expenditure", {}),
@@ -430,7 +440,7 @@ def classify_series(s: Series) -> dict:
         else "Open data (non-commercial, CC BY-NC-SA)" if s.source == "jst"
         else "Publisher terms (IMF PortWatch)" if s.source == "portwatch"
         else "Publisher terms (exchange / central bank; not verified)" if s.source in ("exchidx", "cbn")
-        else "Research data (free with citation)" if s.source == "shiller"
+        else "Research data (free with citation)" if s.source in ("shiller", "euklems")
         else "Publisher terms (central bank; free with attribution)" if s.source in ("nyfed", "boeiadb", "boecurve",
                                                                                    "boj", "chicagofed")
         else "Personal use only (Yahoo)" if s.source == "yahoo"

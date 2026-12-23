@@ -4,6 +4,8 @@ Next.js frontend). Local only: `python -m country_data serve` binds 127.0.0.1.
   GET  /api/health                        ok only if the catalogue loads and classifies; code version
   GET  /api/ops                           last refresh gate, supervisor heartbeat, quality and coverage scores
   GET  /api/project                       the project at a glance (country_data/app/project.py), for the Project page
+  GET  /api/candidates                    the owner's market shortlist with each market's data quantity and quality
+  GET  /api/jumps/{iso3}                  a market's large price jumps: real or error, the evidence, the likely reason
   GET  /api/meta                          series metadata, ranked countries, stages
   GET  /api/obs?codes=A,B&inr=true        observations, optionally converted to INR (max 8 series)
   GET  /api/profile/{iso3}                latest value of every series of a country + text layers
@@ -154,6 +156,21 @@ def project():
     research reports and the open decisions, all read from files the system already writes."""
     from country_data.app.project import overview
     return JSONResponse(_clean(overview()))
+
+
+@app.get("/api/candidates")
+def candidates():
+    """The Candidates page: the markets in config/candidates.toml by category, with the quantity and quality of each
+    one's data, read from files the system already writes."""
+    from country_data.app.candidates import candidates as shortlist
+    return JSONResponse(_clean(shortlist()))
+
+
+@app.get("/api/jumps/{iso3}")
+def jumps(iso3: str):
+    """The jumps behind a market's failed checks (country_data/quality/jumps.py), for the Candidates page."""
+    from country_data.app.candidates import jump_list
+    return JSONResponse(_clean(jump_list(iso3.upper())))
 
 
 @app.post("/api/reload")

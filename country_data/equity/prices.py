@@ -17,6 +17,11 @@ Layout under data/curated/equity/:
   company.parquet                  latest universe, one row per Yahoo symbol
   universe/<YYYY-MM-DD>.parquet    every universe build, kept
   prices/<ISO3>/<symbol>.parquet   symbol, date, open, high, low, close, adj_close, volume, available_from
+                                   (as the source sent them; read_prices corrects the proven errors)
+  corrections.parquet              proven errors and their corrections (`jumps`, country_data/quality/jumps.py).
+                                   Yahoo's own price repair (yfinance repair=True) was tried on 23 Dec 2026 and
+                                   dropped: it also rewrites real moves (US days more than 5% off Nasdaq's own
+                                   prices rose from 824 to 854 in 472 companies)
   actions/<ISO3>/<symbol>.parquet  symbol, date, dividend, split
 """
 from __future__ import annotations
@@ -24,10 +29,13 @@ from __future__ import annotations
 import json
 import time
 import uuid
+import zlib
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 # Listing exchanges per market (Yahoo screener codes, probed 2026-12-02). Left out on purpose: US OTC (PNK),
@@ -102,10 +110,81 @@ def drop_non_sessions(prices: pd.DataFrame, iso3: str) -> pd.DataFrame:
     return prices[~bad.to_numpy()].reset_index(drop=True) if bad.any() else prices
 
 
-def read_prices(data_dir: Path, iso3: str, symbol: str, columns: list[str] | None = None) -> pd.DataFrame:
-    """A stored daily price file without non-session rows. Use this, not read_parquet, wherever prices are read."""
+def corrections_path(data_dir: Path) -> Path:
+    return equity_dir(data_dir) / "corrections.parquet"
+
+
+@lru_cache(maxsize=4)
+def _corrections(path: str, mtime: float) -> dict[tuple[str, str], list]:
+    out: dict[tuple[str, str], list] = {}
+    for r in pd.read_parquet(path).itertuples(index=False):
+        out.setdefault((r.iso3, r.symbol), []).append(r)
+    return out
+
+
+def corrections(data_dir: Path) -> dict[tuple[str, str], list]:
+    """Proven price errors by company (written by `python -m country_data jumps`; country_data/quality/jumps.py)."""
+    p = corrections_path(data_dir)
+    return _corrections(str(p), p.stat().st_mtime) if p.exists() else {}
+
+
+def read_stamp(data_dir: Path, iso3: str, symbol: str) -> float:
+    """What a table built from read_prices was built from: the price file's time, shifted by a fingerprint of the
+    company's corrections, so a company is rebuilt when either changes."""
+    fixes = corrections(data_dir).get((iso3, symbol))
+    mark = zlib.crc32(repr([(f.date, round(f.ratio, 6), f.action, f.factor, f.until) for f in fixes]).encode()) % 10**6 + 1 if fixes else 0
+    return price_path(data_dir, iso3, symbol).stat().st_mtime + mark / 1000
+
+
+def apply_corrections(p: pd.DataFrame, fixes: list) -> pd.DataFrame:
+    """Correct proven errors in one price history. Each fix names the jump it removes (its two dates and its size) and
+    is skipped when the stored history no longer shows that jump: the source has mended it since.
+      scale   every price before `date` times `factor` (a split the source missed, or a change of unit)
+      after   every price from `date` on times `factor` (today's prices are the ones in the wrong unit)
+      window  prices from `date` until `until` times `factor` (a few days quoted in the wrong unit)
+      drop    the rows from `date` until `until` (a price nobody traded at, or one a second source shows to be wrong)
+    adj_only: exchange files keep the close as traded, so only adj_close is corrected there."""
+    ref = "adj_close" if "adj_close" in p else "close" if "close" in p else None
+    if ref is None or p.empty:
+        return p
+    day = p["date"].astype(str).str[:10].to_numpy()
+    v = pd.to_numeric(p[ref], errors="coerce").to_numpy(dtype=float)
+    factor, shares, keep, adj_only = np.ones(len(p)), np.ones(len(p)), np.ones(len(p), dtype=bool), False
+    for f in fixes:
+        i, j = np.flatnonzero(day == f.prev_date), np.flatnonzero(day == f.date)
+        if not len(i) or not len(j) or not v[i[0]] > 0 or not v[j[0]] > 0 \
+                or abs(np.log(v[j[0]] / v[i[0]] / f.ratio)) > 0.1 or (f.adj_only and ref != "adj_close"):
+            continue
+        adj_only |= bool(f.adj_only)
+        if f.action == "scale":
+            factor[day < f.date] *= f.factor
+            shares[day < f.date] *= f.shares
+        elif f.action == "after":
+            factor[day >= f.date] *= f.factor
+        else:
+            span = (day >= f.date) & (day < f.until)
+            if f.action == "drop":
+                keep &= ~span
+            else:
+                factor[span] *= f.factor
+    if (factor == 1).all() and keep.all():
+        return p
+    out = p.copy()
+    for c in ["adj_close"] if adj_only else [c for c in PRICE_COLS if c in p]:
+        out[c] = pd.to_numeric(p[c], errors="coerce").to_numpy(dtype=float) * factor
+    if "volume" in p and not adj_only and (shares != 1).any():
+        out["volume"] = pd.to_numeric(p["volume"], errors="coerce").to_numpy(dtype=float) * shares
+    return out[keep].reset_index(drop=True)
+
+
+def read_prices(data_dir: Path, iso3: str, symbol: str, columns: list[str] | None = None,
+                corrected: bool = True) -> pd.DataFrame:
+    """A stored daily price file without non-session rows and with proven errors corrected (the file itself keeps what
+    the source sent). Use this, not read_parquet, wherever prices are read; corrected=False gives the source's prices."""
     cols = None if columns is None else list(dict.fromkeys(["date", *columns]))
-    return drop_non_sessions(pd.read_parquet(price_path(data_dir, iso3, symbol), columns=cols), iso3)
+    p = drop_non_sessions(pd.read_parquet(price_path(data_dir, iso3, symbol), columns=cols), iso3)
+    fixes = corrections(data_dir).get((iso3, symbol)) if corrected else None
+    return apply_corrections(p, fixes) if fixes else p
 
 
 def action_path(data_dir: Path, iso3: str, symbol: str) -> Path:
@@ -227,6 +306,10 @@ def yahoo_download(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[st
     errors = {k: str(v)[:160] for k, v in getattr(yf.shared, "_ERRORS", {}).items()}
     if any("Rate" in v and "limit" in v.lower() for v in errors.values()):
         raise RateLimited(next(v for v in errors.values() if "Rate" in v))
+    # every symbol failing with 'NoneType' means no usable answer came back at all: throttling, or a bad connection
+    # (23 Dec 2026: 62% packet loss, even AAPL failed). Back off instead of recording the whole batch as missing.
+    if len(symbols) > 1 and len(errors) >= len(symbols) and all("NoneType" in v for v in errors.values()):
+        raise RateLimited(f"all {len(symbols)} symbols of a batch failed with NoneType (throttled or connection down)")
     out = {}
     if df is None or df.empty:
         return out, errors
@@ -245,12 +328,13 @@ def missing_path(data_dir: Path) -> Path:
 
 
 def load_missing(data_dir: Path, today: date) -> dict[str, str]:
-    """Symbols that failed today with an explicit Yahoo error (bad period, no data): skipped until tomorrow."""
+    """Symbols that failed today with an explicit Yahoo error (bad period, no data): skipped until tomorrow. A
+    'NoneType' failure is no answer at all (throttling, a dropped connection), so those are asked for again."""
     p = missing_path(data_dir)
     if not p.exists():
         return {}
     m = json.loads(p.read_text())
-    return {k: v["error"] for k, v in m.items() if v.get("date") == today.isoformat()}
+    return {k: v["error"] for k, v in m.items() if v.get("date") == today.isoformat() and "NoneType" not in v["error"]}
 
 
 def save_missing(data_dir: Path, new: dict[str, str], today: date) -> None:

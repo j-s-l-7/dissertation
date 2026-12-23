@@ -56,6 +56,23 @@ export type Project = {
   decisions: { title: string; detail: string }[];
 };
 export const getProject = () => api<Project>("/project");
+/** The owner's market shortlist (GET /api/candidates): each market's category and the quantity and quality of its data. */
+export type CandidateMarket = {
+  iso3: string; name: string; category: string; region: string; note: string | null;
+  series: number; series_on_time: number | null; series_high_freq: number; values: number; first_year: number | null;
+  companies: number; home_listed: number | null; prices_from: string | null; newest_price: string | null;
+  suspect: number | null; thin: number | null; check_failed: number | null; delisted: number | null;
+  jumps: Record<string, number>; corrected: number;
+  reports: string[]; open_issues: string[]; blocked: string[]; handled: string[]; stability: number | null; stability_year: number | null;
+};
+export type Candidates = { as_of: string | null; categories: string[]; markets: CandidateMarket[];
+  excluded: { iso3: string; name: string; reason: string }[] };
+export const getCandidates = () => api<Candidates>("/candidates");
+/** One market's large price jumps (GET /api/jumps/{iso3}): real or error, the evidence, and the likely reason. */
+export type PriceJump = { symbol: string; name: string | null; date: string; kind: string; size: string; verdict: "real" | "error" | "unclear";
+  proven: boolean; why: string; reason: string | null; reason_kind: string | null; reason_link: string | null };
+export type JumpList = { iso3: string; counts: Record<string, number>; corrected: number; explained: number; jumps: PriceJump[] };
+export const getJumps = (iso3: string) => api<JumpList>(`/jumps/${iso3}`);
 export const getObs = (codes: string[], inr: boolean) =>
   api<ObsResponse>(`/obs?codes=${encodeURIComponent(codes.join(","))}&inr=${inr}`);
 export const getProfile = (iso3: string) => api<Profile>(`/profile/${iso3}`);

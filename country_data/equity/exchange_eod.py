@@ -429,6 +429,28 @@ def bvl_download(root: Path, rate: float = 1.0, log=print) -> dict:
     return {"instruments": len(market), "local": len(local), "stored": ok}
 
 
+# From this day the exchange's `yesterdayClose` is unreliable: before it, 1,426 of its 1,453 adjustments lowered the
+# previous close, as dividends do; since then 175 of 388 raise it (e.g. SCCO 2026-11-17: 194.43 for a close of 157.21).
+BVL_REFERENCE_BROKE = "2026-04-27"
+CONSOLIDATION = 1.9  # a reference this many times the previous close (or 1/1.9 of it) is a share split or consolidation
+
+
+def bvl_reference(dates: pd.Series, close: np.ndarray, ref: np.ndarray) -> np.ndarray:
+    """The previous-close reference to adjust Lima's prices with. The exchange's own is used when it lowers the last
+    traded close (a dividend) or changes it as a split or consolidation would. The last traded close is used instead
+    when there is no reference (first trade after weeks without one: the price move is real), when the reference is
+    a little higher (no dividend does that), and for every small change since BVL_REFERENCE_BROKE. Dividends paid
+    since then are therefore not taken out of the return."""
+    close, ref = np.asarray(close, dtype=float), np.asarray(ref, dtype=float)
+    prev = np.concatenate([[np.nan], close[:-1]])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ratio = ref / prev
+        big = (ratio >= CONSOLIDATION) | (ratio <= 1 / CONSOLIDATION)
+        broke = pd.to_datetime(dates).to_numpy() >= np.datetime64(BVL_REFERENCE_BROKE)
+        trusted = (ref > 0) & (big | ((ratio <= 1) & ~broke))
+    return np.where(trusted, ref, prev)
+
+
 def bvl_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame]]:
     from country_data.equity.delisted import chain
     d = raw(root, "bvl")
@@ -443,7 +465,7 @@ def bvl_build(root: Path, log=print) -> tuple[list[dict], dict[str, pd.DataFrame
             continue
         code = p.name.removesuffix(".json.gz")
         m = market.get(code, {})
-        adj = chain(h["close"].to_numpy(float), h["yesterdayClose"].to_numpy(float))
+        adj = chain(h["close"].to_numpy(float), bvl_reference(h["date"], h["close"], h["yesterdayClose"]))
         sym = f"PER:{code}"
         prices[sym] = pd.DataFrame({
             "symbol": sym, "date": h["date"], "open": h["open"].astype(float), "high": h["high"].astype(float),

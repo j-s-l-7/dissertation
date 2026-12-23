@@ -125,3 +125,50 @@ class ProjectOverviewTest(unittest.TestCase):
             self.assertEqual(o["refresh"]["last_daily"], "2026-12-22")      # the last value of a key wins
             self.assertIsNone(o["refresh"]["paused_until"])
             self.assertEqual((o["summary"], o["decisions"]), ("S", [{"title": "T", "detail": "D"}]))
+
+
+class CandidatesTest(unittest.TestCase):
+    """The Candidates page's data (country_data/app/candidates.py): the hand-kept list with figures from the data."""
+
+    def test_empty_and_filled_data_folders(self):
+        import tempfile
+        from pathlib import Path
+        import pandas as pd
+        from country_data.app.candidates import candidates
+        with tempfile.TemporaryDirectory() as tmp:
+            data, cfg = Path(tmp) / "data", Path(tmp) / "config"
+            cfg.mkdir()
+            self.assertEqual(candidates(data, cfg)["markets"], [])           # no list yet: nothing raises
+            (cfg / "candidates.toml").write_text('as_of = "2026-12-23"\nemerging = ["IND"]\nfrontier = ["KEN"]\n'
+                                                 '[notes]\nIND = "home"\n[[excluded]]\niso3 = "PRT"\nreason = "R"\n')
+            o = candidates(data, cfg)                                         # no data yet: zero counts, no figures
+            self.assertEqual([(m["iso3"], m["category"], m["series"], m["companies"]) for m in o["markets"]],
+                             [("IND", "Emerging", 0, 0), ("KEN", "Frontier", 0, 0)])
+            self.assertIsNone(o["markets"][0]["newest_price"])
+            self.assertEqual(o["excluded"], [{"iso3": "PRT", "name": "PRT", "reason": "R"}])
+            cur = data / "curated"
+            (cur / "equity" / "prices" / "IND").mkdir(parents=True)
+            (cur / "equity" / "prices" / "IND" / "A.parquet").write_bytes(b"")
+            today = pd.Timestamp.today().normalize()
+            pd.DataFrame({"country_iso3": ["IND", "IND"], "freq": ["D", "Y"], "n_obs": [10, 5],
+                          "first_date": ["1990-01-31", "1960-12-31"],
+                          "last_date": [today - pd.Timedelta(days=3), today - pd.Timedelta(days=2000)]}
+                         ).to_parquet(cur / "series.parquet")
+            pd.DataFrame({"symbol": ["A", "B", "C", "D"], "iso3": "IND", "first_date": "1994-11-03", "last_date": "2026-11-05",
+                          "extreme_months": 0, "stale": False, "zero_volume_share": [0.0, 0.0, 0.9, 0.0]}
+                         ).to_parquet(cur / "equity" / "company_stats.parquet")
+            (cur / "verify").mkdir()
+            pd.DataFrame({"iso3": "IND", "symbol": ["A", "B", "D"], "date": "2020-01-02", "kind": "split", "ratio": 2.0, "size": "2.00x",
+                          "verdict": ["real", "error", "error"], "proven": [False, True, False], "why": "w", "reason": ["r", None, None],
+                          "reason_kind": ["market-wide", None, None], "reason_link": None}).to_parquet(cur / "verify" / "jumps.parquet")
+            (cfg / "known_issues.toml").write_text("".join(f'[[issue]]\nid = "{i}"\nmarket = "IND"\nstatus = "{s}"\n' for i, s in
+                                                   (("ind-a", "open"), ("src-b", "open"), ("ind-c", "screened"), ("ind-d", "fixed"))))
+            m = candidates(data, cfg)["markets"][0]
+            self.assertEqual((m["series"], m["series_on_time"], m["series_high_freq"], m["first_year"]), (2, 0.5, 1, 1960))
+            self.assertEqual((m["companies"], m["newest_price"], m["note"]), (1, "2026-11-05", "home"))
+            self.assertEqual((m["suspect"], m["thin"], m["corrected"]), (0.25, 0.25, 1))   # only the unproven error is in doubt
+            self.assertEqual((m["open_issues"], m["blocked"], m["handled"]), (["ind-a"], ["src-b"], ["ind-c"]))
+            from country_data.app.candidates import jump_list
+            jl = jump_list("IND", data)
+            self.assertEqual(([j["symbol"] for j in jl["jumps"]], jl["explained"], jl["corrected"]), (["A", "B", "D"], 1, 1))
+            self.assertEqual(jump_list("KEN", data)["jumps"], [])
