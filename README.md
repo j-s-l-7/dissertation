@@ -393,6 +393,7 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 ../venv/bin/python -m country_data equity prices --pause 3   # all company prices (hours; one Yahoo client only)
 ../venv/bin/python -m country_data equity build              # judges price jumps, then company stats, monthly panels, checks
 ../venv/bin/python -m country_data jumps                     # only the price jumps: real or error, why, and the corrections
+../venv/bin/python -m country_data jumps --announcements     # read the SEC announcements behind the reasons (needs sec_contact)
 ../venv/bin/python -m country_data equity characteristics    # monthly measures
 ../venv/bin/python -m country_data eod download|build <market>   # exchange prices: moex pse tsetmc bvl ngx nasdaq
 

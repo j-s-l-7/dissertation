@@ -359,8 +359,13 @@ def cmd_verify(args) -> int:
 
 def cmd_jumps(args) -> int:
     """Judge every suspicious price jump (real move or data error), find the likely reason, correct the proven errors."""
-    from country_data.quality import jumps
-    jumps.run(args.data_dir, log=lambda m: print(m, flush=True))
+    from country_data.quality import jump_reasons, jumps
+    log = lambda m: print(m, flush=True)  # noqa: E731
+    if args.announcements:  # only the texts behind the reasons found so far, and the reasons again with their titles
+        jump_reasons.fetch_announcements(args.data_dir, log=log)
+        jumps.refresh_reasons(args.data_dir, log=log)
+    else:
+        jumps.run(args.data_dir, log=log)
     return 0
 
 
@@ -503,7 +508,8 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("--workers", type=int, default=6)
     v.add_argument("--external", action="store_true", help="also compare Taiwan against TWSE files (paced)")
-    sub.add_parser("jumps")
+    jp = sub.add_parser("jumps")
+    jp.add_argument("--announcements", action="store_true", help="fetch the SEC announcements behind the reasons (about 500, paced)")
     sub.add_parser("scorecard")
     sub.add_parser("compounders")
     sub.add_parser("fsds")

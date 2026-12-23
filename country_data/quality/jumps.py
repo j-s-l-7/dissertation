@@ -351,3 +351,15 @@ def run(root: Path, workers: int = 6, log=print) -> pd.DataFrame:
     log(f"{len(j):,} jumps in {j['symbol'].nunique():,} companies: {j['verdict'].value_counts().to_dict()}; "
         f"{len(c):,} proven errors corrected in {c['symbol'].nunique():,} companies")
     return j
+
+
+def refresh_reasons(root: Path, log=print) -> pd.DataFrame:
+    """The reasons again (after `fetch_announcements` stored more texts); verdicts and corrections stay as they are."""
+    from country_data.equity.prices import _write
+    from country_data.quality.jump_reasons import explain
+    f = verify.verify_dir(Path(root)) / "jumps.parquet"
+    j, ev = pd.read_parquet(f), Evidence(Path(root))
+    j = explain(j.drop(columns=["reason", "reason_kind", "reason_link"], errors="ignore"), Path(root), ev.lines, ev.splits)
+    _write(f, j)
+    log(f"reasons: {int(j['reason'].fillna('').str.contains(': \"').sum()):,} with the announcement's title")
+    return j

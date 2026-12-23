@@ -234,6 +234,17 @@ class JumpsTest(unittest.TestCase):
         self.assertTrue(price_checks(p, no_actions, {})["failed"])
         self.assertFalse(price_checks(p, no_actions, {}, {day})["failed"])
 
+    def test_announcement_titles(self):
+        from country_data.quality.jump_reasons import item_text, title_of
+        release = ("EX-99.1\n2\nExhibit 99.1\n\nFOR IMMEDIATE RELEASE\n\nInvestor Relations Contact: Jane Doe (555) 010-0100\n\n"
+                   "ACME THERAPEUTICS ANNOUNCES POSITIVE TOPLINE\nRESULTS FROM ITS PHASE 2 TRIAL\n\nBOSTON, May 5, 2026 -- Acme today said")
+        self.assertEqual(title_of(release), "Acme Therapeutics Announces Positive Topline Results From Its Phase 2 Trial")
+        self.assertIsNone(title_of("FORM 6-K\nREPORT OF FOREIGN PRIVATE ISSUER\nIndicate by check mark whether the registrant files annual reports"))
+        filing = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION ... Item 8.01 Other Events. On May 5, 2026, Acme received a letter from "
+                  "the FDA declining to approve its drug. Acme will ask for a meeting. Item 9.01 Exhibits")
+        self.assertEqual(item_text(filing, "8.01"), "On May 5, 2026, Acme received a letter from the FDA declining to approve its drug")
+        self.assertIsNone(item_text(filing, "1.01"))
+
     def test_reasons_rank_topics_and_read_headlines(self):
         from country_data.quality import jump_reasons as r
         got = sorted(r._topics("8-K", "2.02,9.01,1.01"))

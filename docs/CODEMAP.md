@@ -87,7 +87,7 @@ Run each from the repository root as `../venv/bin/python -m country_data <comman
 | `equity characteristics` |  | [`country_data/equity/characteristics.py`](../country_data/equity/characteristics.py) |
 | `equity build` |  | [`country_data/equity/summaries.py`](../country_data/equity/summaries.py), [`country_data/quality/jumps.py`](../country_data/quality/jumps.py), [`country_data/quality/verify.py`](../country_data/quality/verify.py) |
 | `verify` | Cross-check prices, indices, FX and series between sources (local processes; --external adds one paced outside check). | [`country_data/quality/verify.py`](../country_data/quality/verify.py) |
-| `jumps` | Judge every suspicious price jump (real move or data error), find the likely reason, correct the proven errors. | [`country_data/quality/jumps.py`](../country_data/quality/jumps.py) |
+| `jumps` | Judge every suspicious price jump (real move or data error), find the likely reason, correct the proven errors. | [`country_data/quality/jump_reasons.py`](../country_data/quality/jump_reasons.py), [`country_data/quality/jumps.py`](../country_data/quality/jumps.py) |
 | `exchange` | Exchanges' and regulators' own files: B3, TWSE, BaoStock, FinMind, SEC (filers, facts, 8-K, 6-K, 13F, insiders), short selling, Taiwan margin and ... | [`country_data/equity/exchanges.py`](../country_data/equity/exchanges.py), [`country_data/equity/short_selling.py`](../country_data/equity/short_selling.py), [`country_data/equity/twse_margin.py`](../country_data/equity/twse_margin.py), [`country_data/filings/sec.py`](../country_data/filings/sec.py), [`country_data/filings/sec_13f.py`](../country_data/filings/sec_13f.py), [`country_data/filings/sec_earnings_docs.py`](../country_data/filings/sec_earnings_docs.py), [`country_data/filings/sec_foreign_docs.py`](../country_data/filings/sec_foreign_docs.py), [`country_data/filings/sec_insider.py`](../country_data/filings/sec_insider.py), [`country_data/filings/twse_xbrl.py`](../country_data/filings/twse_xbrl.py) |
 | `exchange sec` |  | [`country_data/filings/sec.py`](../country_data/filings/sec.py) |
 | `exchange sec-8k` |  | [`country_data/filings/sec.py`](../country_data/filings/sec.py) |
@@ -918,18 +918,22 @@ Checks on the data, and how complete it is.
 
 </details>
 
-<details><summary><code>country_data/quality/jump_reasons.py</code>: 4 functions and classes</summary>
+<details><summary><code>country_data/quality/jump_reasons.py</code>: 8 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
-| `headline` | The title of a stored earnings release: its first line that reads like one. |
+| `title_of` | The title of an announcement: near its top, the first line that reads like one, joined with the lines it was broken into. |
+| `item_text` | What an 8-K itself says under one of its items, when it has no press release: the first sentence there. |
+| `announcement_path` |  |
+| `headline` | The title of a filing's announcement, where its text is stored (earnings releases, and `fetch_announcements`). |
+| `fetch_announcements` | Store the announcement of every filing offered as a reason: its press release (EX-99), or the filing itself when it has none; the first 40,000 characters of ... |
 | `class Reasons` | What each company filed with the SEC and when, from the stored submissions archive (every form type). |
 | `explain` | Add `reason`, `reason_kind` and `reason_link` to the jumps judged real. |
 | `placebo` | Share of real jumps (of companies that file with the SEC) with a filing in each window, against the same companies 45 trading days before and after: what ... |
 
 </details>
 
-<details><summary><code>country_data/quality/jumps.py</code>: 9 functions and classes</summary>
+<details><summary><code>country_data/quality/jumps.py</code>: 10 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -942,6 +946,7 @@ Checks on the data, and how complete it is.
 | `wrong_unit_today` | Companies whose newest stored price is itself in the wrong unit: price x shares is about 100 times off the market value in the universe table. |
 | `corrections` | One row per proven error, as country_data.equity.prices.apply_corrections reads them. |
 | `run` | Scan, judge and write curated/verify/jumps.parquet and curated/equity/corrections.parquet. |
+| `refresh_reasons` | The reasons again (after `fetch_announcements` stored more texts); verdicts and corrections stay as they are. |
 
 </details>
 
@@ -1381,6 +1386,7 @@ See also [`config/README.md`](../config/README.md).
 | File | What it holds |
 |---|---|
 | [`config/README.md`](../config/README.md) |  |
+| [`config/candidates.toml`](../config/candidates.toml) | The owner's shortlist of markets to study, shown on the viewer's Candidates page (#/candidates) with live figures on the quantity and quality of each market's data (country_data/app/candidates.py). Kept by hand: narrow it by moving a market from its category list to [[excluded]] with the reason. |
 | [`config/countries.toml`](../config/countries.toml) | Country priority list: markets a resident Indian can reach through GIFT City (GIFT IFSC), now or announced. Ranking: score = relevance * (6 - time_to_data). Higher score fetches first; ties keep file order. |
 | [`config/dl_prereg.toml`](../config/dl_prereg.toml) | Pre-registration for the deep-learning tier and the small-language-model fine-tune. Committed before any of these models was fitted (git timestamp is the record). Later changes are dated [[amendments]] entries, never edits. |
 | [`config/economies.toml`](../config/economies.toml) | GENERATED by `python -m country_data universe economies`; do not edit by hand. |
@@ -1407,6 +1413,7 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/Logo.tsx`](../frontend/components/Logo.tsx) | A globe with a rising line: country data over time. Uses currentColor plus the accent dot, like |
 | [`frontend/components/viewer/AccessTag.tsx`](../frontend/components/viewer/AccessTag.tsx) | GIFT City access status. Status is always shown as text, never by colour alone. |
 | [`frontend/components/viewer/AskButton.tsx`](../frontend/components/viewer/AskButton.tsx) | A small "Ask" control on any piece of data: opens the chat focused on it. Stops the click from reaching rows. |
+| [`frontend/components/viewer/Candidates.tsx`](../frontend/components/viewer/Candidates.tsx) | The owner's market shortlist (config/candidates.toml) by MSCI category, with the quantity and quality of each |
 | [`frontend/components/viewer/ChatPanel.tsx`](../frontend/components/viewer/ChatPanel.tsx) | A tool call Claude made while answering: shown as a chip, so every answer shows where its numbers came from. |
 | [`frontend/components/viewer/Companies.tsx`](../frontend/components/viewer/Companies.tsx) | Ready-made lists in plain words. Each one is only filters and a sort order, shown as chips once applied. |
 | [`frontend/components/viewer/CompanyPicker.tsx`](../frontend/components/viewer/CompanyPicker.tsx) | A company as a chartable series (adjusted close = price plus dividends, so it is compared like an ETF). |
@@ -1417,6 +1424,7 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/viewer/DeepLearning.tsx`](../frontend/components/viewer/DeepLearning.tsx) | Exploratory deep-learning tier and the tool-call fine-tune, registered in config/dl_prereg.toml. |
 | [`frontend/components/viewer/Explore.tsx`](../frontend/components/viewer/Explore.tsx) | Compare: up to 8 series or companies on one chart, rebased to 100 by default; statistics behind "Analyse". |
 | [`frontend/components/viewer/Home.tsx`](../frontend/components/viewer/Home.tsx) | Home: one search box (countries, indicators and companies, grouped, in plain names), starting questions that |
+| [`frontend/components/viewer/JumpPanel.tsx`](../frontend/components/viewer/JumpPanel.tsx) | One market's large price jumps (country_data/quality/jumps.py), in a side panel: what each one is judged to be, the |
 | [`frontend/components/viewer/KnownIssues.tsx`](../frontend/components/viewer/KnownIssues.tsx) | Known data issues found by checks, with what was done; filtered to the selected country (plus store-wide ones). |
 | [`frontend/components/viewer/LineChart.tsx`](../frontend/components/viewer/LineChart.tsx) | Last point at or before t (binary search). |
 | [`frontend/components/viewer/Markets.tsx`](../frontend/components/viewer/Markets.tsx) | World map: country x sector returns built bottom-up from company prices, which markets and sectors did well. |
@@ -1428,6 +1436,7 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/viewer/SeriesFilters.tsx`](../frontend/components/viewer/SeriesFilters.tsx) | One labelled select whose options carry counts under every other active filter. |
 | [`frontend/components/viewer/SeriesPage.tsx`](../frontend/components/viewer/SeriesPage.tsx) | One series on its own page (FRED-style): title, unit line, key figures, a chart or table of the same data, |
 | [`frontend/components/viewer/Term.tsx`](../frontend/components/viewer/Term.tsx) | A word with a fixed glossary definition: dotted underline, definition on hover or keyboard focus. |
+| [`frontend/components/viewer/ThemeToggle.tsx`](../frontend/components/viewer/ThemeToggle.tsx) | Switches the viewer between the light theme and the black dark theme. The choice is saved in localStorage |
 | [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer |
 | [`frontend/lib/api.ts`](../frontend/lib/api.ts) | Same client shape as the Rebirth Assistant frontend. The API runs locally: |
 | [`frontend/lib/facets.ts`](../frontend/lib/facets.ts) | Fetch-time checks shown in Data quality and used by the Quality filter. |

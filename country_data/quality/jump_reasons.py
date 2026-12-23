@@ -1,8 +1,8 @@
 """The likely reason behind each price jump judged real (country_data/quality/jumps.py), from data already stored:
 
   1. What the company filed with the SEC between the last close before the jump and that day's close: 8-K topic codes
-     ("items"), the headline of an earnings release where its text is stored, takeover papers, share sales, a large
-     shareholder's notice, or a foreign company's 6-K. Shares listed elsewhere are looked up through their US listing.
+     ("items"), takeover papers, private share sales, or a foreign company's 6-K, with the announcement's title where its
+     text is stored (earnings releases; the others after `python -m country_data jumps --announcements`). Shares listed elsewhere are looked up through their US listing.
   2. A share consolidation that took effect; the whole market (the index moved at least 4%); at least two other
      companies of the same industry jumping the same way; the first trade after a long pause; a new listing.
 
@@ -51,12 +51,51 @@ NOT_TELLING = {"3.01", "5.03", "5.02", "5.07", "4.01", "4.02", "2.05", "2.06", "
 # companies raising money on the new price, so a consequence and not the reason.
 FOLLOW_UP = {"424B", "1.01"}
 MARKET_MOVE = 0.04
+SAME_DAY = "company filing that day"
 INDEX = {"USA": "IDX.RUT", "GBR": "IDX.UKX", "CAN": "IDX.TSX", "AUS": "IDX.AS51", "HKG": "IDX.HSI", "JPN": "IDX.NKY",
          "DEU": "IDX.DAX", "FRA": "IDX.CAC", "SWE": "IDX.OMXS30", "KOR": "IDX.KOSPI", "BRA": "IDX.IBOV", "IND": "IDX.NIFTY",
          "TWN": "IDX.TWSE", "CHN": "IDX.SHCOMP", "SGP": "IDX.STI", "IDN": "IDX.JCI", "ISR": "IDX.TA125", "ITA": "IDX.FTSEMIB",
          "CHE": "IDX.SMI", "NLD": "IDX.AEX", "MEX": "IDX.MEXBOL"}
-_SKIP = re.compile(r"exhibit|^ex-?99|contact|for (further|more) information|immediate release|^\W*$|^page|phone|\(\d{3}\)|@|www\.|"
-                   r"investor relations|news release|press release|^(monday|tuesday|wednesday|thursday|friday)", re.I)
+# lines of a press release that are never its title, and words a title usually has
+_SKIP = re.compile(r"exhibit|^ex-?\s?99|contact|for (further|more) information|immediate release|^\W*$|^page|phone|\(\d{3}\)|@|www\.|"
+                   r"investor relations|news release|press release|^(monday|tuesday|wednesday|thursday|friday)|commission file|"
+                   r"securities and exchange|check mark|form (6-k|8-k|20-f|40-f)|securities exchange act|exact name|"
+                   r"principal executive|incorporation|registrant|translation of|report of foreign|private issuer|current report|date of report|\b(nyse|nasdaq|otc\w*|amex|tsx\w*)\W{1,3}[A-Z]{1,6}\b.*\btoday\b", re.I)
+_TITLE = re.compile(r"\b(announc|report|enter|complet|receiv|provid|acqui|merg|agree|clos|pric|approv|reject|fda|trial|phase|result|"
+                    r"launch|sign|award|offer|split|consolidat|regain|complian|appoint|resign|terminat|bankrupt|partner|order|contract|"
+                    r"purchase|invest|secur|grant|patent|strateg|treasury|bitcoin|update|positive|topline|notice|delist|private placement)", re.I)
+
+
+def _short(s: str, n: int = 200) -> str:
+    s = re.sub(r"\s+", " ", s).strip(" -–—*|")
+    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0] + " ..."
+
+
+def title_of(text: str) -> str | None:
+    """The title of an announcement: near its top, the first line that reads like one, joined with the lines it was
+    broken into."""
+    lines = [re.sub(r"\s+", " ", x.replace("|", " ")).strip(" -–—*") for x in text.split("\n")[:90]]
+    good = [i for i, x in enumerate(lines) if 25 <= len(x) <= 260 and len(x.split()) >= 4 and not _SKIP.search(x)]
+    i = next((i for i in good if _TITLE.search(lines[i])), None)
+    if i is None:
+        return None
+    s = lines[i]
+    for x in lines[i + 1:i + 3]:  # a title set in two or three lines; an empty line ends it
+        if not x or _SKIP.search(x) or len(s) + len(x) > 230 or re.search(r"[.:]$", s) or re.search(r"\b20\d\d\b.*(--|–|—|-)", x):
+            break
+        s += " " + x
+    return _short(s.title() if s.isupper() else s)
+
+
+def item_text(text: str, code: str) -> str | None:
+    """What an 8-K itself says under one of its items, when it has no press release: the first sentence there."""
+    m = re.search(rf"item\s*{re.escape(code)}\b(.{{20,4000}})", re.sub(r"\s+", " ", text), re.I)
+    if not m:
+        return None
+    body = re.sub(r"^[\s.:–—-]*(other events|regulation fd disclosure|entry into a material definitive agreement|"
+                  r"completion of acquisition or disposition of assets|unregistered sales of equity securities)[\s.:–—-]*", "", m[1], flags=re.I)
+    first = next((x.strip() for x in re.split(r"(?<=[a-z0-9)”\"])\.\s+(?=[A-Z“])", body) if len(x.strip()) >= 50), None)
+    return _short(first, 240) if first else None
 
 
 def _topics(form: str, items: str):
@@ -76,20 +115,72 @@ def _close_utc(day: str) -> str:
     return pd.Timestamp(f"{day} 16:00", tz="America/New_York").tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def headline(root: Path, cik: str, accession: str) -> str | None:
-    """The title of a stored earnings release: its first line that reads like one."""
-    p = Path(root) / "raw" / "sec_earnings" / cik / f"{accession}.json.gz"
-    if not p.exists():
-        return None
-    try:
-        ex = json.loads(gzip.decompress(p.read_bytes())).get("exhibits") or []
-    except (OSError, ValueError):
-        return None
-    for line in (ex[0]["text"].split("\n")[:60] if ex else []):
-        s = re.sub(r"\s+", " ", line.replace("|", " ")).strip(" -–—*")
-        if 30 <= len(s) <= 220 and len(s.split()) >= 5 and not _SKIP.search(s):
-            return s.title() if s.isupper() else s
+def announcement_path(root: Path, cik: str, accession: str) -> Path:
+    return Path(root) / "raw" / "sec_jumps" / cik / f"{accession}.json.gz"
+
+
+def headline(root: Path, cik: str, accession: str, code: str = "") -> str | None:
+    """The title of a filing's announcement, where its text is stored (earnings releases, and `fetch_announcements`)."""
+    for p in (announcement_path(root, cik, accession), Path(root) / "raw" / "sec_earnings" / cik / f"{accession}.json.gz"):
+        if not p.exists():
+            continue
+        try:
+            docs = json.loads(gzip.decompress(p.read_bytes())).get("exhibits") or []
+        except (OSError, ValueError):
+            continue
+        for d in docs:
+            t = title_of(d["text"]) if d["type"].startswith("EX-99") else None
+            t = t or (item_text(d["text"], code) if re.match(r"\d\.\d\d$", code) else None)
+            if t:
+                return t
     return None
+
+
+def fetch_announcements(root: Path, log=print, rate: float = 5.0) -> int:
+    """Store the announcement of every filing offered as a reason: its press release (EX-99), or the filing itself when
+    it has none; the first 40,000 characters of each. At most `rate` requests a second (the SEC allows 10), with the
+    contact from config/local.toml that the SEC asks for. Run with `python -m country_data jumps --announcements`."""
+    import requests
+    from country_data.filings.sec import user_agent
+    from country_data.filings.sec_earnings_docs import ROW, Throttle, html_to_text
+    j = pd.read_parquet(Path(root) / "curated" / "verify" / "jumps.parquet", columns=["reason_kind", "reason_link", "date"])
+    links = j[j["reason_kind"].eq(SAME_DAY)].sort_values("date", ascending=False)["reason_link"].dropna().unique()
+    s, thr, h, n, failed = requests.Session(), Throttle(rate), {"User-Agent": user_agent()}, 0, 0
+    for link in links:
+        cik, acc = link.rstrip("/").split("/")[-2:]
+        cik, acc = cik.zfill(10), f"{acc[:10]}-{acc[10:12]}-{acc[12:]}"
+        p = announcement_path(root, cik, acc)
+        if p.exists() or (Path(root) / "raw" / "sec_earnings" / cik / p.name).exists():
+            continue
+        try:
+            thr.wait()
+            r = s.get(f"{link}{acc}-index.htm", headers=h, timeout=30)
+            r.raise_for_status()
+            rows = [(typ.strip().upper(), href.replace("/ix?doc=", "")) for _, href, name, typ in ROW.findall(r.text)
+                    if href.lower().endswith((".htm", ".html", ".txt"))]
+            want = [x for x in rows if x[0].startswith("EX-99")][:2] or rows[:1]
+            docs = []
+            for typ, href in want:
+                thr.wait()
+                d = s.get(f"https://www.sec.gov{href}", headers=h, timeout=30)
+                d.raise_for_status()
+                docs.append({"type": typ, "name": href.rsplit("/", 1)[-1], "text": html_to_text(d.text)[:40000]})
+        except requests.RequestException as e:
+            failed += 1
+            log(f"  {acc}: {type(e).__name__}")
+            if getattr(e.response, "status_code", None) in (403, 429):
+                log("  the SEC refused; stopping")  # never pushed against
+                break
+            continue
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_bytes(gzip.compress(json.dumps({"cik": cik, "accession": acc, "exhibits": docs}).encode()))
+        tmp.replace(p)
+        n += 1
+        if n % 100 == 0:
+            log(f"  {n} announcements stored")
+    log(f"announcements: {n} stored now, {failed} failed, {len(links)} filings in all")
+    return n
 
 
 class Reasons:
@@ -140,7 +231,7 @@ class Reasons:
                         best = (rank, words, code, r[3])
             if best:
                 _, words, code, acc = best
-                title = headline(self.root, cik, acc) if code in ("2.02", "12") else None
+                title = headline(self.root, cik, acc, code)
                 return (f'{words}: "{title}"' if title else words,
                         f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/", when)
         return None
@@ -173,7 +264,7 @@ def explain(j: pd.DataFrame, root: Path, lines: dict[str, list[str]] | None = No
         split = next((x for d, x in (splits(e.iso3, e.symbol) if splits else [])
                       if abs((pd.Timestamp(d) - pd.Timestamp(e.date)).days) <= 1), None)
         if f and f[2] == "before":
-            out.append((f[0], "company filing that day", f[1]))
+            out.append((f[0], SAME_DAY, f[1]))
         elif split and split < 1:
             out.append((f"a 1-for-{1 / split:g} share consolidation took effect", "share consolidation", None))
         elif m is not None and abs(m) >= MARKET_MOVE and (m > 0) == (e.ratio > 1):
