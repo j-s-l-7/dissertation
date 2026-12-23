@@ -59,8 +59,9 @@ INDEX = {"USA": "IDX.RUT", "GBR": "IDX.UKX", "CAN": "IDX.TSX", "AUS": "IDX.AS51"
 # lines of a press release that are never its title, and words a title usually has
 _SKIP = re.compile(r"exhibit|^ex-?\s?99|contact|for (further|more) information|immediate release|^\W*$|^page|phone|\(\d{3}\)|@|www\.|"
                    r"investor relations|news release|press release|^(monday|tuesday|wednesday|thursday|friday)|commission file|"
-                   r"securities and exchange|check mark|form (6-k|8-k|20-f|40-f)|securities exchange act|exact name|"
-                   r"principal executive|incorporation|registrant|translation of|report of foreign|private issuer|current report|date of report|\b(nyse|nasdaq|otc\w*|amex|tsx\w*)\W{1,3}[A-Z]{1,6}\b.*\btoday\b", re.I)
+                   r"^document$|securities and exchange|check mark|form (6-k|8-k|20-f|40-f)|securities exchange act|exact name|"
+                   r"principal executive|incorporation|registrant|translation of|discussion and analysis|forward.looking|notes to |balance sheets?|"
+                   r"statements? of (operations|cash|income|profit)|report of foreign|private issuer|current report|date of report|\b(nyse|nasdaq|otc\w*|amex|tsx\w*)\W{1,3}[A-Z]{1,6}\b.*\btoday\b", re.I)
 _TITLE = re.compile(r"\b(announc|report|enter|complet|receiv|provid|acqui|merg|agree|clos|pric|approv|reject|fda|trial|phase|result|"
                     r"launch|sign|award|offer|split|consolidat|regain|complian|appoint|resign|terminat|bankrupt|partner|order|contract|"
                     r"purchase|invest|secur|grant|patent|strateg|treasury|bitcoin|update|positive|topline|notice|delist|private placement)", re.I)
@@ -71,20 +72,47 @@ def _short(s: str, n: int = 200) -> str:
     return s if len(s) <= n else s[:n].rsplit(" ", 1)[0] + " ..."
 
 
+_SMALL = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "its", "of", "on", "or", "the", "to", "up", "via", "with"}
+_DATE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? (19|20)\d\d", re.I)
+_OPEN_END = re.compile(r"(\b(a|an|and|as|at|by|for|from|in|into|its|of|on|or|the|to|with)|[,&-])$", re.I)
+
+
+def _reads_like_title(s: str) -> bool:
+    """Capitals on most words, no table of figures, no page number in front, no sentence cut out of a paragraph."""
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z'’\-]+", s) if w.lower() not in _SMALL]
+    if len(words) < 4 or not re.match(r"[A-Z0-9“\"$]", s) or re.match(r"\d{1,3} ", s) or s.endswith((".", ";", ":")):
+        return False
+    if len(re.findall(r"\d[\d,]{3,}", s)) >= 2 or re.search(r"\b(we|our|us|you|pursuant to|hereby|thereof)\b|^\W*\w+ ?[”\")]", s):
+        return False
+    return sum(w[0].isupper() for w in words) / len(words) >= 0.6
+
+
 def title_of(text: str) -> str | None:
     """The title of an announcement: near its top, the first line that reads like one, joined with the lines it was
-    broken into."""
-    lines = [re.sub(r"\s+", " ", x.replace("|", " ")).strip(" -–—*") for x in text.split("\n")[:90]]
-    good = [i for i, x in enumerate(lines) if 25 <= len(x) <= 260 and len(x.split()) >= 4 and not _SKIP.search(x)]
-    i = next((i for i in good if _TITLE.search(lines[i])), None)
-    if i is None:
-        return None
-    s = lines[i]
-    for x in lines[i + 1:i + 3]:  # a title set in two or three lines; an empty line ends it
-        if not x or _SKIP.search(x) or len(s) + len(x) > 230 or re.search(r"[.:]$", s) or re.search(r"\b20\d\d\b.*(--|–|—|-)", x):
-            break
-        s += " " + x
-    return _short(s.title() if s.isupper() else s)
+    broken into. None rather than a guess: a wrong title would be a wrong reason."""
+    lines = [re.sub(r"\s+", " ", x.replace("|", " ")).strip(" –—*") for x in text.split("\n")[:60]]
+    ok = lambda x: bool(x) and not _SKIP.search(x) and not re.search(r"\b(19|20)\d\d\b.{0,40}(--|–|—|/PRNewswire|\(GLOBE)", x)  # noqa: E731
+    for i, x in enumerate(lines):
+        if not ok(x) or not _TITLE.search(x) or not 12 <= len(x) <= 260:
+            continue
+        s = x
+        for prev in reversed(lines[max(0, i - 2):i]):  # the start of a title set in several lines
+            cut = bool(re.match(r"(inc|corp|ltd|llc|co|and|announces?|reports?|of|for|to|&)\b", s, re.I)) or not s[:1].isupper()
+            if not ok(prev) or _DATE.search(prev) or len(prev) + len(s) > 230 or re.fullmatch(r"[\d\W]+", prev) \
+                    or not cut and (prev.endswith((".", ":", ";")) or prev.isupper() != x.isupper() and len(prev.split()) > 4
+                                    or prev.split()[0].lower().strip(",.") in x.lower()):
+                break
+            s = f"{prev} {s}"
+        for nxt in [y for y in lines[i + 1:i + 6] if y][:3]:  # its end: the lines right after, or while it cannot end yet
+            if not ok(nxt) or _DATE.search(nxt) or len(s) + len(nxt) > 230 or s.endswith((".", ":")) \
+                    or not (_OPEN_END.search(s) or (len(s) < 60 and lines[i + 1] and nxt.isupper() == x.isupper() and _reads_like_title(f"{s} {nxt}"))):
+                break
+            s = f"{s} {nxt}"
+        if _reads_like_title(s) and not _OPEN_END.search(s):
+            if s.isupper():
+                s = re.sub(r"[A-Za-z]+(['’][A-Za-z]+)?", lambda m: m[0].capitalize(), s)
+            return _short(s)
+    return None
 
 
 def item_text(text: str, code: str) -> str | None:

@@ -240,6 +240,9 @@ class JumpsTest(unittest.TestCase):
                    "ACME THERAPEUTICS ANNOUNCES POSITIVE TOPLINE\nRESULTS FROM ITS PHASE 2 TRIAL\n\nBOSTON, May 5, 2026 -- Acme today said")
         self.assertEqual(title_of(release), "Acme Therapeutics Announces Positive Topline Results From Its Phase 2 Trial")
         self.assertIsNone(title_of("FORM 6-K\nREPORT OF FOREIGN PRIVATE ISSUER\nIndicate by check mark whether the registrant files annual reports"))
+        broken = "EX-99.1\nAgrify Corporation to Change Its Name to RYTHM,\nInc. Announces Brand Portfolio Acquisition\nCHICAGO, August 28, 2025 -- Agrify"
+        self.assertEqual(title_of(broken), "Agrify Corporation to Change Its Name to RYTHM, Inc. Announces Brand Portfolio Acquisition")
+        self.assertIsNone(title_of("Accounts receivable - related party 958,971 190,168\nthe Termination of the License\nwe announce that our results"))
         filing = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION ... Item 8.01 Other Events. On May 5, 2026, Acme received a letter from "
                   "the FDA declining to approve its drug. Acme will ask for a meeting. Item 9.01 Exhibits")
         self.assertEqual(item_text(filing, "8.01"), "On May 5, 2026, Acme received a letter from the FDA declining to approve its drug")
