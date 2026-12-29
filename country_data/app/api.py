@@ -352,10 +352,12 @@ class ChatReset(BaseModel):
 
 @app.get("/api/chat/status")
 def chat_status():
-    """Claude when an API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py)."""
-    from country_data.app.chat import MODEL, api_key
-    if api_key():
-        return {"configured": True, "model": MODEL, "mode": "claude"}
+    """Claude or OpenAI when its API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py)."""
+    from country_data.app.chat import MODEL, provider
+    who = provider()
+    if who:
+        from country_data.app.openai_chat import MODEL as OPENAI_MODEL
+        return {"configured": True, "model": MODEL if who == "claude" else OPENAI_MODEL, "mode": who}
     from country_data.app.local_chat import local_status
     st = local_status()
     if st:

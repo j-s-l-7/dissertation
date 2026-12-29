@@ -4,8 +4,9 @@ The loop runs here, on the Messages API, so the data files and the conversation 
 it is the question and the tool results Claude reads, sent to Anthropic's API. No tool can read a path, run code
 or reach the network: each one wraps a class the viewer API already uses, with bounded output.
 
-Key: ANTHROPIC_API_KEY, or `anthropic_api_key = "..."` in config/local.toml (git-ignored). Without one the chat
-endpoint answers with a short "key not set" message instead of failing.
+Key: ANTHROPIC_API_KEY, or `anthropic_api_key = "..."` in config/local.toml (git-ignored). With only an OpenAI key
+(OPENAI_API_KEY or `openai_api_key`) the same loop runs on OpenAI's API instead (openai_chat.py). Without either the
+chat endpoint answers with a short "key not set" message instead of failing.
 """
 from __future__ import annotations
 
@@ -736,12 +737,17 @@ class Tools:
 
 # ---------------------------------------------------------------- the loop
 
-def api_key() -> str | None:
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return os.environ["ANTHROPIC_API_KEY"]
+def api_key(name: str = "anthropic_api_key") -> str | None:
+    if os.environ.get(name.upper()):
+        return os.environ[name.upper()]
     if CONFIG.exists():
-        return tomllib.loads(CONFIG.read_text()).get("anthropic_api_key") or None
+        return tomllib.loads(CONFIG.read_text()).get(name) or None
     return None
+
+
+def provider() -> str | None:
+    """Who answers: Claude when its key is set, else OpenAI when its key is set, else nobody online."""
+    return "claude" if api_key() else "openai" if api_key("openai_api_key") else None
 
 
 class Sessions:
@@ -791,7 +797,7 @@ def run_turn(messages: list, tools: Tools, step: Callable[[list], Iterator[dict]
             return
         messages.append({"role": "assistant", "content": final.content})
         if final.stop_reason == "refusal":
-            yield {"type": "error", "message": "Claude declined this request."}
+            yield {"type": "error", "message": "The model declined this request."}
             return
         uses = [b for b in final.content if getattr(b, "type", None) == "tool_use"]
         if final.stop_reason == "pause_turn":
@@ -818,10 +824,7 @@ def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
     """One streamed Messages API call: Claude Opus 5.5, adaptive thinking (always on for this model), effort set
     explicitly, server-side refusal fallback, the tools and system prompt cached."""
     defs = tools.definitions()
-    from country_data.app.knowledge import load_atlas
-    atlas = load_atlas(tools.root)
-    system = SYSTEM + ("\n\nThe store atlas below summarises everything held and the latest picture; use it to "
-                       "orient, and the tools for exact values and dates.\n\n" + atlas if atlas else "")
+    system = system_prompt(tools)
 
     def step(messages: list) -> Iterator[dict]:
         with client.beta.messages.stream(
@@ -842,30 +845,60 @@ def claude_step(client, tools: Tools) -> Callable[[list], Iterator[dict]]:
     return step
 
 
+def system_prompt(tools: Tools) -> str:
+    from country_data.app.knowledge import load_atlas
+    atlas = load_atlas(tools.root)
+    return SYSTEM + ("\n\nThe store atlas below summarises everything held and the latest picture; use it to "
+                     "orient, and the tools for exact values and dates.\n\n" + atlas if atlas else "")
+
+
+def _close(messages: list) -> None:
+    """A turn that ended mid-tool-call can't be continued: keep the history consistent for the next question.
+    (No yield here: this also runs when the browser disconnects and the generator is closed.)"""
+    while messages and messages[-1]["role"] == "assistant" and isinstance(messages[-1]["content"], list) and any(
+            getattr(b, "type", None) == "tool_use" for b in messages[-1]["content"]):
+        messages.pop()
+
+
+def _with_openai(messages: list, tools: Tools) -> Iterator[dict]:
+    from country_data.app.openai_chat import OpenAIError, openai_step
+    started = time.time()
+    try:
+        yield from run_turn(messages, tools, openai_step(api_key("openai_api_key") or "", tools, system_prompt(tools)))
+        yield {"type": "timing", "seconds": round(time.time() - started, 1)}
+    except OpenAIError as e:
+        yield {"type": "error", "message": str(e), **({"code": e.code} if e.code else {})}
+    finally:
+        _close(messages)
+
+
 def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, context: dict | None = None,
          client=None, focus: dict | None = None) -> Iterator[dict]:
     """Events for one question: session, status, tool_start, tool_result, text, done or error."""
-    key = api_key()
-    if client is None and not key:
+    who = "claude" if client else provider()
+    if who is None:
         # no key: Resurrection AI's local mode (a small model on this computer chooses the lookup; local_chat.py)
         from country_data.app.local_chat import local_chat, local_status
         if local_status():
             yield from local_chat(tools, sessions, sid, question)
             return
         yield {"type": "error", "code": "no_key",
-               "message": "Neither mode is available: start the local model (make local-ai), or add "
-                          "anthropic_api_key = \"...\" to config/local.toml (git-ignored; read on each question)."}
+               "message": "No mode is available: start the local model (make local-ai), or add "
+                          "anthropic_api_key = \"...\" or openai_api_key = \"...\" to config/local.toml (git-ignored; read on each question)."}
         return
-    import anthropic
     sid, messages = sessions.get(sid)
     yield {"type": "session", "id": sid}
-    client = client or anthropic.Anthropic(api_key=key)
     brief = ""
     if focus and focus.get("kind"):
         from country_data.app.knowledge import scoped_brief
         yield {"type": "status", "text": f"Reading the selected data ({focus.get('scope') or 'item'})"}
         brief = scoped_brief(tools, focus)
     messages.append({"role": "user", "content": brief + _context_line(context) + question.strip()[:4000]})
+    if who == "openai":
+        yield from _with_openai(messages, tools)
+        return
+    import anthropic
+    client = client or anthropic.Anthropic(api_key=api_key())
     started = time.time()
     try:
         yield from run_turn(messages, tools, claude_step(client, tools))
@@ -881,8 +914,4 @@ def chat(sessions: Sessions, tools: Tools, sid: str | None, question: str, conte
     except ValueError as e:  # tool input JSON the SDK could not parse at all
         yield {"type": "error", "message": f"Malformed tool call ({str(e)[:120]}); ask again."}
     finally:
-        # a turn that ended mid-tool-call can't be continued: keep the history consistent for the next question
-        # (no yield here: this also runs when the browser disconnects and the generator is closed)
-        while messages and messages[-1]["role"] == "assistant" and isinstance(messages[-1]["content"], list) and any(
-                getattr(b, "type", None) == "tool_use" for b in messages[-1]["content"]):
-            messages.pop()
+        _close(messages)
