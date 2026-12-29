@@ -141,6 +141,7 @@ export type ChatEvent =
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string }
   | { type: "tool_result"; id: string; name: string; summary: string; ok: boolean }
+  | { type: "sources"; items: { kind: string; symbol: string; name: string }[] }
   | { type: "done"; stop_reason: string }
   | { type: "timing"; seconds: number }
   | { type: "error"; message: string; code?: string };

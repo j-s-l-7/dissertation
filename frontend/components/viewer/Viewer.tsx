@@ -19,13 +19,14 @@ import Project from "./Project";
 import Candidates from "./Candidates";
 import ThemeToggle from "./ThemeToggle";
 import SeriesPage from "./SeriesPage";
+import Research from "./research/Research";
 import ChatPanel, { ASSISTANT } from "./ChatPanel";
 import type { Focus } from "@/lib/focus";
 
 // Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer
 // and on every series page.
 // Scorecard (unmaintained) and Models (paused) stay in the code and show only with ?research=1 in the address.
-const MAIN: [Tab, string][] = [["home", "Home"], ["project", "Project"], ["candidates", "Candidates"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
+const MAIN: [Tab, string][] = [["home", "Home"], ["india", "India"], ["project", "Project"], ["candidates", "Candidates"], ["profile", "Countries"], ["screen", "Find companies"], ["compare", "Compare"], ["markets", "World map"],
   ["chat", ASSISTANT]];
 const RESEARCH: [Tab, string][] = [["scorecard", "Country scorecard"], ["models", "Models"]];
 const DEFAULT_PICKS: Pick[] = [
@@ -111,7 +112,8 @@ export default function Viewer() {
     return `${meta.series.length.toLocaleString("en-IN")} series · ${obs.toLocaleString("en-IN")} values · ${meta.countries.length} countries · stored on this computer`;
   }, [meta]);
 
-  if (error)
+  // India research has its own API, so it opens even when the country data API is off
+  if (error && route.tab !== "india")
     return (
       <div className="m-auto max-w-lg p-8 text-center">
         <h1 className="font-serif text-2xl">Can&apos;t reach the data API</h1>
@@ -121,11 +123,11 @@ export default function Viewer() {
         </p>
       </div>
     );
-  if (!meta) return <div className="m-auto p-8 text-muted">Loading the data catalogue…</div>;
+  if (!meta && route.tab !== "india") return <div className="m-auto p-8 text-muted">Loading the data catalogue…</div>;
 
   const tab = route.tab;
   const tabs = research ? [...MAIN, ...RESEARCH] : MAIN;
-  const chatContext = { tab: route.series ? "series" : tab, country: route.country,
+  const chatContext = { tab: route.series ? "series" : tab, country: route.country, symbol: route.symbol,
     codes: tab === "compare" ? picks.map((p) => p.code) : route.series ? [route.series] : undefined };
 
   return (
@@ -153,9 +155,9 @@ export default function Viewer() {
       </header>
       <ChatPanel open={chatOpen && tab !== "chat"} onClose={() => setChatOpen(false)} focus={focus} setFocus={setFocus} context={chatContext}
         page={route.series ? "series" : tab}
-        countryName={route.country ? countryNames(meta).get(route.country) ?? route.country : null} />
+        countryName={route.country && meta ? countryNames(meta).get(route.country) ?? route.country : null} />
 
-      {ops && (ops.gate?.status === "fail" || (ops.supervisor_heartbeat_age_s ?? 0) > 900) && (
+      {ops && tab !== "india" && (ops.gate?.status === "fail" || (ops.supervisor_heartbeat_age_s ?? 0) > 900) && (
         <div role="status" className="border-b border-warn/40 bg-[var(--warn-bg)] px-4 py-2 text-[13.5px]">
           <span className="font-semibold text-warn">⚠ Some data may be out of date. </span>
           {ops.gate?.status === "fail" && <>The last daily refresh did not store everything
@@ -165,7 +167,9 @@ export default function Viewer() {
         </div>
       )}
       <main className="mx-auto w-full max-w-[1500px] min-w-0 flex-1 px-4 pb-10 pt-4">
-        {route.series ? (
+        {tab === "india" ? (
+          <Research view={route.view} symbol={route.symbol} onGo={(view, symbol = null) => go({ tab: "india", view, symbol })} />
+        ) : !meta ? null : route.series ? (
           <SeriesPage key={route.series} meta={meta} code={route.series} onCompare={addToCompare} onAsk={ask}
             onOpenCountry={(iso3) => go({ tab: "profile", country: iso3 })} onOpenData={() => go({ tab: "data" })} />
         ) : (
