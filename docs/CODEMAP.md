@@ -1176,6 +1176,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | [`country_data/app/company_browser.py`](../country_data/app/company_browser.py) | Company browser data for the viewer API: filtered, faceted company lists and per-company prices. |
 | [`country_data/app/knowledge.py`](../country_data/app/knowledge.py) | What the chat knows before it calls a tool: a store-wide atlas, and a focus brief for any one piece of data. |
 | [`country_data/app/local_chat.py`](../country_data/app/local_chat.py) | Resurrection AI without an API key: a local model chooses the lookup, this code runs it and writes the answer. |
+| [`country_data/app/openai_chat.py`](../country_data/app/openai_chat.py) | Resurrection AI through OpenAI: one streamed Responses API call in the shape `chat.run_turn` drives. |
 | [`country_data/app/project.py`](../country_data/app/project.py) | The project at a glance, for the viewer's Project page (GET /api/project): what is in the database, what refreshes it, how the local assistant scored, where the newsletter stands, which research reports exist and which ... |
 | [`country_data/app/project_page.py`](../country_data/app/project_page.py) | A static, self-contained copy of the viewer's Project page, for people without the app (mentors): the same facts as GET /api/project (country_data/app/project.py), frozen when it was made, published at ... |
 
@@ -1208,7 +1209,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `company_financials` |  |
 | `class ChatRequest` |  |
 | `class ChatReset` |  |
-| `chat_status` | Claude when an API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py). |
+| `chat_status` | Claude or OpenAI when its API key is set; otherwise the local model if its server answers (scripts/models/dl/slm_serve.py). |
 | `chat_stream` |  |
 | `chat_reset` |  |
 | `scorecard` |  |
@@ -1231,16 +1232,18 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 
 </details>
 
-<details><summary><code>country_data/app/chat.py</code>: 7 functions and classes</summary>
+<details><summary><code>country_data/app/chat.py</code>: 9 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `validate` | A small JSON-schema check for the tool schemas below: type, enum, required, bounds, nested items. |
 | `class Tools` | The read-only tools, over the viewer API's own data objects (passed in, so nothing is loaded twice). |
 | `api_key` |  |
+| `provider` | Who answers: Claude when its key is set, else OpenAI when its key is set, else nobody online. |
 | `class Sessions` | Conversations in memory (full content blocks, so thinking and tool turns go back unchanged). |
 | `run_turn` | Drive one question to an answer. `step(messages)` streams one model response: it yields UI events and finally {"type": "_final", "message": <Message>}. |
 | `claude_step` | One streamed Messages API call: Claude Opus 5.5, adaptive thinking (always on for this model), effort set explicitly, server-side refusal fallback, the tools ... |
+| `system_prompt` |  |
 | `chat` | Events for one question: session, status, tool_start, tool_result, text, done or error. |
 
 </details>
@@ -1295,6 +1298,18 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `compose` | Markdown answer from one tool result: figures copied from the result, nothing estimated. |
 | `generic` | Any other tool: its first table of rows, and its plain fields, as stored. |
 | `local_chat` | Events for one question in key-free mode. |
+
+</details>
+
+<details><summary><code>country_data/app/openai_chat.py</code>: 5 functions and classes</summary>
+
+| Name | What it does |
+|---|---|
+| `class OpenAIError` |  |
+| `to_input` | The stored conversation as input items. An assistant turn carries the items the model returned. |
+| `to_tools` |  |
+| `to_blocks` | Output items as the blocks `run_turn` reads; each keeps its original item for the next request. |
+| `openai_step` |  |
 
 </details>
 
@@ -1446,11 +1461,16 @@ A Next.js app (React, Tailwind) in `frontend/`. It reads only the API (`/api/...
 | [`frontend/components/viewer/Term.tsx`](../frontend/components/viewer/Term.tsx) | A word with a fixed glossary definition: dotted underline, definition on hover or keyboard focus. |
 | [`frontend/components/viewer/ThemeToggle.tsx`](../frontend/components/viewer/ThemeToggle.tsx) | Switches the viewer between the light theme and the black dark theme. The choice is saved in localStorage |
 | [`frontend/components/viewer/Viewer.tsx`](../frontend/components/viewer/Viewer.tsx) | Home, the project at a glance, and the places named by what people want to do; Data and sources sits in the footer |
+| [`frontend/components/viewer/research/CompanyView.tsx`](../frontend/components/viewer/research/CompanyView.tsx) |  |
+| [`frontend/components/viewer/research/Research.tsx`](../frontend/components/viewer/research/Research.tsx) | India research: the weekly pack, a page for every company, the market, screens, risk and the record. |
+| [`frontend/components/viewer/research/Week.tsx`](../frontend/components/viewer/research/Week.tsx) |  |
+| [`frontend/components/viewer/research/parts.tsx`](../frontend/components/viewer/research/parts.tsx) | Load one thing from the research API; `key` changes when it must be loaded again. |
 | [`frontend/lib/api.ts`](../frontend/lib/api.ts) | Same client shape as the Rebirth Assistant frontend. The API runs locally: |
 | [`frontend/lib/facets.ts`](../frontend/lib/facets.ts) | Fetch-time checks shown in Data quality and used by the Quality filter. |
 | [`frontend/lib/focus.ts`](../frontend/lib/focus.ts) | What a question is about, and how wide to look (the "scope ladder"). Mirrors SCOPES_BY_KIND in |
 | [`frontend/lib/glossary.ts`](../frontend/lib/glossary.ts) | Plain-language words for the viewer: a fixed glossary (the same definition everywhere, also offered by the |
 | [`frontend/lib/nav.ts`](../frontend/lib/nav.ts) | Where the viewer is, kept in the address bar after "#" so Back, Forward, reload and shared links work: |
+| [`frontend/lib/research.ts`](../frontend/lib/research.ts) | The India research engine has its own local API (in the model repository: `ideation serve`). It sends finished text: |
 | [`frontend/lib/stats.ts`](../frontend/lib/stats.ts) | Kinds where ratios make sense (rebasing, CAGR, % returns). Everything else (rates, yields, spreads, |
 | [`frontend/lib/types.ts`](../frontend/lib/types.ts) | taxonomy (country_data/core/taxonomy.py) |
 
@@ -1467,6 +1487,7 @@ Run all: `../venv/bin/python -m unittest discover -s tests -t .` (about 15 secon
 | [`tests/test_filings.py`](../tests/test_filings.py) | Company reports (country_data/filings): SEC submissions and XBRL facts. |
 | [`tests/test_models.py`](../tests/test_models.py) | The model panel (country_data/models): rank normalisation and publication lags. |
 | [`tests/test_newsletter.py`](../tests/test_newsletter.py) | Nishkarsh (country_data/newsletter): the publishing gate, the edition's figures and the rendered letter. |
+| [`tests/test_openai_chat.py`](../tests/test_openai_chat.py) | Resurrection AI on OpenAI (country_data/app/openai_chat.py): the tool loop with a stand-in for the network. |
 | [`tests/test_properties.py`](../tests/test_properties.py) | Property-based tests (hypothesis): rules that must hold for any input, on the code behind past data incidents. |
 | [`tests/test_quality.py`](../tests/test_quality.py) | Checks and completeness (country_data/quality): verification rules and the completion queue. |
 | [`tests/test_research.py`](../tests/test_research.py) | Research outputs (country_data/research): the country scorecard and country-pair codes. |
