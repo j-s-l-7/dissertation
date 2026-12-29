@@ -17,6 +17,7 @@ The contact comes from config/local.toml (git-ignored), never from the code.
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 import zipfile
 from pathlib import Path
@@ -72,13 +73,16 @@ def out_dir(root: Path) -> Path:
 
 
 def download(root: Path, name: str, log=print, max_age_days: float = 7) -> Path:
-    """Fetch a bulk file unless a copy younger than `max_age_days` is already on disk."""
+    """Fetch a bulk file unless a copy younger than `max_age_days` is already on disk, or the network is a phone's hotspot
+    (then the older copy is used)."""
     import time
-    from country_data.equity.exchanges import download_resume
+    from country_data.equity.exchanges import download_resume, on_hotspot
     path = raw_dir(root) / name
-    if path.exists() and time.time() - path.stat().st_mtime < max_age_days * 86400:
-        log(f"SEC {name}: using the copy on disk ({path.stat().st_size / 1e9:.2f} GB)")
-        return path
+    if path.exists():
+        age = (time.time() - path.stat().st_mtime) / 86400
+        if age < max_age_days or on_hotspot():
+            log(f"SEC {name}: using the copy on disk ({path.stat().st_size / 1e9:.2f} GB, {age:.0f} days old)")
+            return path
     path = download_resume(BULK[name], path, {"User-Agent": user_agent()}, log=log)
     log(f"SEC {name}: {path.stat().st_size / 1e9:.2f} GB")
     return path
@@ -471,4 +475,53 @@ def write_foreign(root: Path, workers: int = 3, chunks: int = 48, log=print) -> 
         f"6-K {int(f['form'].str.startswith('6-K').sum()):,}, flagged earnings {int(f['earnings'].sum()):,}, "
         f"transcripts {int(f['transcript'].sum()):,}) from {len(filers):,} filers in "
         f"{filers['country'].nunique()} countries; {f['filed'].min()} to {f['filed'].max()}")
+    home_links(root, log)
     return iss
+
+
+def home_links(root: Path, log=print) -> pd.DataFrame:
+    """sec_home_links.parquet: the share at home of each foreign company with annual reports at the SEC (cik, name, iso3 of
+    its business address, symbol, match), so that Toyota's 20-F figures also serve 7203.T. Names are matched as European
+    filers' are (filings/esef.py), but never by a close name: a company's US line usually carries the same Yahoo name as
+    its share at home, and among small Chinese companies nine close names in ten are another company's."""
+    from country_data.filings import esef
+    out, eq = out_dir(root), equity_dir(root)
+    iss = pd.read_parquet(out / "sec_foreign_issuers.parquet", columns=["cik", "name", "tickers", "country_iso3", "n_annual"])
+    iss = iss[iss["n_annual"].fillna(0) > 0]
+    f = pd.read_parquet(out / "sec_foreign_filings.parquet", columns=["cik", "form", "filed"])
+    span = f[f["form"].str.match(r"(20|40)-F")].groupby("cik")["filed"].agg(first="min", last="max").astype(str)
+    money = pd.read_parquet(out / "sec_annual.parquet", columns=["cik", "metric", "end", "unit"])
+    if (out / "sec_fsds_annual.parquet").exists():  # reports since spring 2026 are only there
+        face = pd.read_parquet(out / "sec_fsds_annual.parquet", columns=["cik", "metric", "end", "uom"])
+        money = pd.concat([money, face.rename(columns={"uom": "unit"})])
+    money = money[money["metric"] == "total_assets"].groupby("cik")["unit"].unique()  # some add a dollar translation
+    co = pd.read_parquet(eq / "company.parquet", columns=["symbol", "iso3", "name", "market_cap", "currency"])
+    co = co.drop_duplicates("symbol").set_index("symbol")
+    usd = pd.read_parquet(eq / "classification.parquet", columns=["symbol", "market_cap_usd"]).drop_duplicates("symbol")
+    rate = (usd.set_index("symbol")["market_cap_usd"].reindex(co.index) / co["market_cap"]).groupby(co["currency"]).median()
+    value = co["market_cap"] * co["currency"].map(rate)  # in dollars (the classification lacks the newest markets)
+    us = co.loc[co["iso3"] == "USA", "name"].dropna()
+    filers = iss.rename(columns={"cik": "lei", "country_iso3": "iso3"}).merge(span, left_on="lei", right_index=True)
+    filers["filed_in"], filers["currencies"] = filers["iso3"], [list(money.get(c, [])) for c in filers["lei"]]
+    filers["names"] = [[*dict.fromkeys([*(us[t] for t in (tickers or "").replace(".", "-").split(",") if t in us.index),
+                                        re.sub(r"\s*[/\\]\s*([A-Z]{2,}\s*[/\\]?)?$", "", name)])]  # "TOYOTA MOTOR CORP/"
+                       for tickers, name in zip(filers["tickers"], filers["name"])]
+    lk = esef.link(filers, esef.listings(root)).rename(columns={"lei": "cik"})
+    lk.loc[lk["match"].str.startswith("close"), ["symbol", "match"]] = [None, "no match"]
+    traded = pd.read_parquet(eq / "company_stats.parquet", columns=["symbol", "traded_value_3m_usd"]).drop_duplicates("symbol")
+
+    def to_us_line(per_symbol: pd.Series) -> pd.Series:  # the linked share's number over the US line's
+        at_us = filers.set_index("lei")["tickers"].fillna("").str.replace(".", "-").str.split(",").map(
+            lambda ts: per_symbol.reindex([t for t in ts if t in us.index]).max())
+        return lk["symbol"].map(per_symbol) / lk["cik"].map(at_us)
+
+    # a share in another country must carry the US line's company value (Orion S.A. is not Orion Oyj of Helsinki); one in
+    # Germany, where thousands of foreign shares are quoted, also a hundredth of its trading (Qiagen's does, NXP's does not)
+    size, trading = to_us_line(value), to_us_line(traded.set_index("symbol")["traded_value_3m_usd"])
+    copy = lk["symbol"].str.endswith(".DE").fillna(False).astype(bool) & (trading < 0.01)
+    lk.loc[lk["match"].str.contains("another country") & ((size > 3) | (size < 1 / 3) | copy),
+           ["symbol", "match"]] = [None, "namesake or thin copy in another country"]
+    t = iss.rename(columns={"country_iso3": "iso3"})[["cik", "name", "iso3"]].merge(lk, on="cik")
+    t.to_parquet(out / "sec_home_links.parquet", index=False)
+    log(f"SEC foreign filers: {int(t['symbol'].notna().sum()):,} of {len(t):,} with annual reports linked to a share at home")
+    return t

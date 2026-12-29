@@ -95,7 +95,7 @@ def filings() -> dict:
             "filings": files(DATA / "raw" / "esef", ".json"),
             "facts": rows(eur / "esef_annual.parquet"),
             "companies": int(len(esef)) if esef is not None else None,
-            "companies_linked_to_a_stock": int((~esef["match"].isin(["no match", "no candidates"])).sum()) if esef is not None else None,
+            "companies_linked_to_a_stock": int(esef["symbol"].notna().sum()) if esef is not None else None,
         },
         "Taiwan (MOPS XBRL financial reports)": {
             "quarters": len(tw), "reports": sum(v.get("reports", 0) for v in tw.values()),

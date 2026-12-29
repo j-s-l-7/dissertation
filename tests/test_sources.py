@@ -49,6 +49,27 @@ class WorldBankFallbackTest(unittest.TestCase):
         self.assertEqual(len(s), 66)
 
 
+class BisFallbackTest(unittest.TestCase):
+    def test_the_whole_file_answers_when_the_service_is_down(self):
+        import requests
+        from country_data.sources import official
+        files = {"WS_XRU": [("D.GB.GBP.A", "2026-12-18", 0.75), ("D.GB.GBP.A", "2026-12-21", 0.76),
+                            ("D.GB.GBP.E", "2026-12-21", 0.99), ("M.GB.GBP.A", "2026-11", 0.74),
+                            ("D.IN.INR.A", "2026-12-21", 90.0)],
+                 "WS_CBPOL": [("D.GB", "2026-12-21", 3.7), ("M.GB", "2026-11", 3.75), ("M.IN", "2026-11", 5.25)]}
+        whole = lambda flow: pd.DataFrame(files[flow], columns=["KEY", "TIME_PERIOD", "OBS_VALUE"])
+        clear = lambda: (official._bis_xru.cache_clear(), official._bis_all.cache_clear())
+        clear()
+        try:
+            with mock.patch.object(official, "_get", side_effect=requests.HTTPError("503 Server Error")), \
+                 mock.patch.object(official, "_bis_bulk", side_effect=whole), mock.patch("builtins.print"):
+                rate, policy = official.fetch_bisxru("D:GB"), official.fetch_bis("GB")
+        finally:
+            clear()
+        self.assertEqual({str(d.date()): v for d, v in rate.items()}, {"2026-12-18": 0.75, "2026-12-21": 0.76})
+        self.assertEqual({str(d.date()): v for d, v in policy.items()}, {"2026-11-30": 3.75})  # month averages only
+
+
 class EuKlemsTest(unittest.TestCase):
     """EU KLEMS growth accounts: the bulk extract keeps two industries; the fetcher reads levels and ratios."""
 

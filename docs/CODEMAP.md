@@ -347,10 +347,10 @@ Whole-file downloads, kept exactly as the publisher sends them, under data/raw/<
 | `run` |  |
 | `sec_fsds` | SEC Financial Statement Data Sets: every face-statement number as filed, quarterly from 2009 Q1. |
 | `sec_13f` | SEC Form 13F data sets (institutional holdings), quarterly from 2013 Q2 (three-month windows from 2024). |
-| `esef` | filings.xbrl.org: the filing index (all pages), then the xBRL-JSON of every filing from the countries in esef.ISO2_TO_3 (every country in the index but ... |
+| `esef` | filings.xbrl.org: the filing index, then the xBRL-JSON of every filing not yet stored from the countries in esef.ISO2_TO_3 (every country in the index but ... |
 | `gleif` | GLEIF golden copy (all LEIs) and the ISIN-to-LEI mapping file. |
 | `twse_margin` | TWSE daily margin trading and short balances per stock (MI_MARGN), one file a day from 2001. |
-| `hkex` | Hong Kong: HKEXnews results announcements (final results, then interim results) of the companies in the HKG price universe, newest first. |
+| `hkex` | Hong Kong: HKEXnews results announcements (final results, then interim results) of the companies in the HKG price universe: the 500 largest companies first ... |
 | `twse_xbrl` | Taiwan: MOPS bulk financial reports, one zip a quarter holding every listed and OTC company's report as inline XBRL (.html), newest published quarter first, ... |
 | `portwatch` | IMF PortWatch (ArcGIS REST, keyless): daily chokepoint transits, and daily port calls, imports and exports summed by country on the server (Daily_Ports_Data ... |
 | `bis_more` | More BIS bulk files: long CPI series, global liquidity, debt securities, commercial property, central bank total assets, locational and consolidated banking ... |
@@ -474,11 +474,12 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
-<details><summary><code>country_data/equity/exchanges.py</code>: 21 functions and classes</summary>
+<details><summary><code>country_data/equity/exchanges.py</code>: 22 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `download_resume` | Download to `path`, resuming from the partial file after a dropped connection (HTTP Range). |
+| `on_hotspot` | True on a phone's hotspot: macOS marks an iPhone's as an expensive network, and an Android phone says so when it hands out the address. |
 | `exchange_dir` |  |
 | `b3_parse` | Cash-market rows of a COTAHIST file. Prices: 2 implied decimals, quoted per FATCOT shares (1 or 1000). |
 | `b3_year` |  |
@@ -532,7 +533,7 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 
 </details>
 
-<details><summary><code>country_data/equity/prices.py</code>: 26 functions and classes</summary>
+<details><summary><code>country_data/equity/prices.py</code>: 28 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -551,6 +552,8 @@ Company (equity) data: who is listed, daily prices, and the tables built from th
 | `universe_rows` |  |
 | `build_universe` |  |
 | `split_frames` | One ticker's Yahoo frame -> (prices, actions) in major currency units. |
+| `drop_unfinished` | Without the bar of a day whose session was still open when Yahoo was asked (29 Dec 2026: 9,533 companies got a last day with part of its volume). |
+| `shorter_than_stored` | Why this answer must not replace the stored history, or None (29 Dec 2026: 74 companies came back with a few days instead of years). |
 | `yahoo_download` | Full history for a batch. yf.download drops failed tickers without raising, so callers compare the requested symbols with the ones returned. |
 | `missing_path` |  |
 | `load_missing` | Symbols that failed today with an explicit Yahoo error (bad period, no data): skipped until tomorrow. |
@@ -627,15 +630,18 @@ Company reports and documents: what companies file with regulators and exchanges
 | [`country_data/filings/sec_insider.py`](../country_data/filings/sec_insider.py) | US insider transactions from the SEC Forms 3/4/5 data sets (plan phase 3). |
 | [`country_data/filings/twse_xbrl.py`](../country_data/filings/twse_xbrl.py) | Taiwan financial reports in XBRL -> one table of reported numbers per quarter. |
 
-<details><summary><code>country_data/filings/esef.py</code>: 6 functions and classes</summary>
+<details><summary><code>country_data/filings/esef.py</code>: 9 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
 | `raw_dir` |  |
-| `norm` |  |
+| `fold` | A name in plain lower-case letters and digits, one space between words. |
+| `name_keys` | What a company name is matched on: the name and its stated short forms without the legal form, then the same also without words like group and holding (tried ... |
 | `parse_file` |  |
-| `gleif_names` | Legal names from GLEIF's free API, up to 100 LEIs a call. |
-| `link` | names: lei, iso3, legal_name. universe: symbol, iso3, name (primary listings). |
+| `gleif` | What GLEIF's free API holds on a company: every name, the legal name first, then its other names and their Latin spelling (Greek and Hebrew companies are found ... |
+| `listings` | The shares a filer can be linked to, most traded first: every listing outside the USA but the depositary receipts and foreign boards of Brazil, Mexico and ... |
+| `link` | filers: lei, iso3 (home), filed_in (iso3), names (list, legal name first), currencies of the reports (list), first and last period end. |
+| `read_reports` | The headline facts of every stored report. Reports older than the stored table are taken from it. |
 | `run` |  |
 
 </details>
@@ -648,7 +654,7 @@ Company reports and documents: what companies file with regulators and exchanges
 
 </details>
 
-<details><summary><code>country_data/filings/sec.py</code>: 15 functions and classes</summary>
+<details><summary><code>country_data/filings/sec.py</code>: 16 functions and classes</summary>
 
 | Name | What it does |
 |---|---|
@@ -656,7 +662,7 @@ Company reports and documents: what companies file with regulators and exchanges
 | `user_agent` |  |
 | `raw_dir` |  |
 | `out_dir` |  |
-| `download` | Fetch a bulk file unless a copy younger than `max_age_days` is already on disk. |
+| `download` | Fetch a bulk file unless a copy younger than `max_age_days` is already on disk, or the network is a phone's hotspot (then the older copy is used). |
 | `parse_submissions` | One row per filer plus its delisting/deregistration filings. Older filings sit in *-submissions-NNN.json. |
 | `parse_facts` | Curated XBRL facts for every filer: cik, taxonomy, concept, unit, start, end, val, fy, fp, form, filed. |
 | `write_facts` | Parse companyfacts.zip in `workers` processes (one chunk of filers each), then merge into one parquet file. |
@@ -667,6 +673,7 @@ Company reports and documents: what companies file with regulators and exchanges
 | `write_8k` |  |
 | `rebuild_events` | Earnings events again from the stored sec_8k.parquet (no re-parse of submissions.zip). |
 | `write_foreign` | sec_foreign_filings.parquet (every 20-F, 40-F and 6-K) and sec_foreign_issuers.parquet (filer, country by business address, counts). |
+| `home_links` | sec_home_links.parquet: the share at home of each foreign company with annual reports at the SEC (cik, name, iso3 of its business address, symbol, match), so ... |
 
 </details>
 
@@ -1218,7 +1225,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 
 | Name | What it does |
 |---|---|
-| `market` | The data quantity and quality of one market. |
+| `market` | The data quantity and quality of one market. `linked`: companies per market with each kind of report. |
 | `candidates` |  |
 | `jump_list` | One market's price jumps for the page: real ones with their likely reason first (explained ones on top, newest first), then errors, then unclear ones; moves of ... |
 
@@ -1245,7 +1252,7 @@ What the viewer talks to: the local web API and the "Ask a question" chat.
 | `class Companies` |  |
 | `parse_ranges` | "ret_1y:0.1:,vol_1y::0.4" -> {"ret_1y": (0.1, None), "vol_1y": (None, 0.4)}; unknown fields are ignored. |
 | `class Markets` | Country x sector views from equity/country_sector.parquet (equal-weight and median monthly returns of primary common stock without data-quality flags; today's ... |
-| `class Financials` | Annual SEC figures (exchange/USA/sec_annual.parquet) for US-listed companies, by current ticker. |
+| `class Financials` | Annual SEC figures (exchange/USA/sec_annual.parquet, later years also from sec_fsds_annual.parquet) for US-listed companies, by current ticker. |
 
 </details>
 
@@ -1390,6 +1397,7 @@ See also [`config/README.md`](../config/README.md).
 | [`config/countries.toml`](../config/countries.toml) | Country priority list: markets a resident Indian can reach through GIFT City (GIFT IFSC), now or announced. Ranking: score = relevance * (6 - time_to_data). Higher score fetches first; ties keep file order. |
 | [`config/dl_prereg.toml`](../config/dl_prereg.toml) | Pre-registration for the deep-learning tier and the small-language-model fine-tune. Committed before any of these models was fitted (git timestamp is the record). Later changes are dated [[amendments]] entries, never edits. |
 | [`config/economies.toml`](../config/economies.toml) | GENERATED by `python -m country_data universe economies`; do not edit by hand. |
+| [`config/filer_links.toml`](../config/filer_links.toml) | Shares of European filers that no name rule finds, each read by eye on 29 December 2026: the names, the currency, and the reported equity against the market value. Key: the filer's LEI; value: the Yahoo symbol. `python -m country_data esef` uses them before any rule (country_data/filings/esef.py). |
 | [`config/known_issues.toml`](../config/known_issues.toml) | Known data issues found by checks, with what was done. Shown in the viewer's Data quality tab (/api/issues). |
 | [`config/licences.toml`](../config/licences.toml) | Licences register: what each data source allows. Hand-edited; one entry per series source (country_data.sources) and per company-price source. |
 | [`config/ml_prereg.toml`](../config/ml_prereg.toml) | Pre-registration for the stock-level model ladder. Committed before any model was fitted (git timestamp is the record). Changing anything here after results exist must be a new, dated entry under [[amendments]], never an edit. |
@@ -1397,7 +1405,7 @@ See also [`config/README.md`](../config/README.md).
 | [`config/project.toml`](../config/project.toml) | The viewer's Project page (#/project) shows this text beside live figures from the data (country_data/app/project.py). Kept by hand: what the project is, and the decisions waiting on the owner. No personal details: this repository is public. |
 | [`config/regions.toml`](../config/regions.toml) | UN M49 standard country or area codes for statistical use: region and sub-region per country. Source: https://unstats.un.org/unsd/methodology/m49/overview/ (fetched 2026-12-02, English table). TWN is not listed in M49; it is placed in Eastern Asia by geography. EMU and WLD are aggregates. |
 | [`config/series.toml`](../config/series.toml) | Series catalogue, grouped by layer. Every row is: [code, country_iso3, source, source_code, name, unit, currency, kind] freq is set per layer (default "D"); monthly and annual values are dated at period end. Codes are ours and stable; source codes may change. |
-| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-23. Layer frequencies come from config/series.toml. |
+| [`config/series_universe.toml`](../config/series_universe.toml) | GENERATED by `python -m country_data universe build` from config/universe.toml and config/economies.toml; do not edit by hand. Rows: the top-50 new markets, the macro tier, and BIS series for every economy. Built 2026-12-29. Layer frequencies come from config/series.toml. |
 | [`config/slm_handwritten.jsonl`](../config/slm_handwritten.jsonl) |  |
 | [`config/universe.toml`](../config/universe.toml) | Coverage rule (decided 2026-12-07): 1. Equity markets: the 50 largest stock markets by market capitalisation of listed domestic companies (World Bank CM.MKT.LCAP.CD, most recent non-empty value per economy, fetched 2026-12-07), with the 26 markets already in config/countries.toml as a floor. |
 | `config/local.toml` | Private settings on this laptop only (git-ignored): contacts and keys that publishers require. Never committed. |

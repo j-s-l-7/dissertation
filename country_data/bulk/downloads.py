@@ -28,7 +28,7 @@ from pathlib import Path
 
 import requests
 
-from country_data.equity.exchanges import UA, download_resume
+from country_data.equity.exchanges import UA, download_resume, on_hotspot
 
 PAUSE = 0.4
 BIS_FIN = ["WS_TC", "WS_CREDIT_GAP", "WS_DSR", "WS_SPP", "WS_EER"]
@@ -322,13 +322,15 @@ def sec_13f(root: Path, log=print) -> int:
     return n
 
 
-def esef(root: Path, countries=None, log=print) -> int:
-    """filings.xbrl.org: the filing index (all pages), then the xBRL-JSON of every filing from the countries in
-    esef.ISO2_TO_3 (every country in the index but Ukraine), in that order."""
-    from country_data.filings.esef import ISO2_TO_3
-    countries = tuple(countries or ISO2_TO_3)
-    d = raw(root, "esef")
-    meta, url, pages = [], "https://filings.xbrl.org/api/filings?page%5Bsize%5D=200", 0
+def _esef_index(d: Path, log) -> "pd.DataFrame":
+    """The index of filings.xbrl.org: the stored one plus the filings added since. Pages come newest first, and reading
+    stops a week before the newest stored filing (the whole index is about 28,000 filings on 140 slow pages)."""
+    import pandas as pd
+    path = d / "index.parquet"
+    prev = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=["id", "date_added"])
+    known = str(pd.Timestamp(prev["date_added"].max()) - pd.Timedelta(days=7)) if len(prev) else ""
+    meta, count, pages = [], 0, 0
+    url = "https://filings.xbrl.org/api/filings?sort=-date_added&page%5Bsize%5D=200"
     while url:
         j = None
         for attempt in range(4):  # the API sometimes answers a page with a non-JSON error: wait and retry
@@ -344,26 +346,34 @@ def esef(root: Path, countries=None, log=print) -> int:
             except Exception as e:  # noqa: BLE001
                 log(f"  index page {pages}: {type(e).__name__} (attempt {attempt + 1})")
                 time.sleep(30 * (attempt + 1))
-        if j is None:
-            break
-        for item in j.get("data", []):
+        if not j or not j.get("data"):  # stopped early: half an index would hide the filings in between
+            log(f"ESEF index fetch incomplete; using the saved index ({len(prev):,} filings)")
+            return prev
+        for item in j["data"]:
             a = item.get("attributes", {})
             meta.append({"id": item.get("id"), **{k: a.get(k) for k in ("country", "period_end", "date_added", "fxo_id",
                                                                        "json_url", "package_url", "report_url",
                                                                        "error_count", "warning_count")}})
-        url = (j.get("links") or {}).get("next")
-        pages += 1
+        count, pages = (j.get("meta") or {}).get("count", 0), pages + 1
+        url = (j.get("links") or {}).get("next") if str(meta[-1]["date_added"]) >= known else None
         time.sleep(0.5)
-    import pandas as pd
-    idx = pd.DataFrame(meta)
-    old = d / "index.parquet"
-    prev = pd.read_parquet(old) if old.exists() else pd.DataFrame()
-    if url is not None or len(idx) < 0.9 * len(prev):  # the index fetch stopped early: keep the saved one
-        log(f"ESEF index fetch incomplete ({len(idx):,} vs {len(prev):,} saved); using the saved index")
-        idx = prev
-    else:
-        idx.to_parquet(old, index=False)
-    log(f"ESEF index: {len(idx):,} filings, by country {idx['country'].value_counts().head(20).to_dict() if len(idx) else {}}")
+    new = pd.DataFrame(meta)
+    idx = pd.concat([new, prev[~prev["id"].isin(new["id"])]], ignore_index=True)
+    tmp = path.with_suffix(".tmp")
+    idx.to_parquet(tmp, index=False)
+    tmp.replace(path)
+    log(f"ESEF index: {len(idx):,} filings ({len(idx) - len(prev):,} new; the site counts {count:,}), "
+        f"by country {idx['country'].value_counts().head(20).to_dict()}")
+    return idx
+
+
+def esef(root: Path, countries=None, log=print) -> int:
+    """filings.xbrl.org: the filing index, then the xBRL-JSON of every filing not yet stored from the countries in
+    esef.ISO2_TO_3 (every country in the index but Ukraine), in that order."""
+    from country_data.filings.esef import ISO2_TO_3
+    countries = tuple(countries or ISO2_TO_3)
+    d = raw(root, "esef")
+    idx = _esef_index(d, log)
     todo = idx[idx["country"].isin(countries) & idx["json_url"].notna()] if len(idx) else idx
     if len(todo):
         todo = todo.assign(_o=todo["country"].map({c: i for i, c in enumerate(countries)})).sort_values("_o", kind="stable")
@@ -482,15 +492,17 @@ def _hkex_month(d: Path, kind: str, m, log) -> list[dict]:
 
 def hkex(root: Path, first: int = 2007, floor_gb: float = 25.0, log=print) -> int:
     """Hong Kong: HKEXnews results announcements (final results, then interim results) of the companies in the
-    HKG price universe, newest first. Announcements carry the primary statements at about a seventh of an annual
-    report's size. These are PDF documents, not numbers: extracting figures is a separate step. Stops on a 403,
-    a second 429 or a reply that is not a PDF, and when free disk falls to `floor_gb`."""
+    HKG price universe: the 500 largest companies first (96% of the market's value), newest first. Announcements carry
+    the primary statements at about a seventh of an annual report's size. These are PDF documents, not numbers:
+    extracting figures is a separate step. Stops on a 403, a second 429 or a reply that is not a PDF, on a phone's
+    hotspot, and when free disk falls to `floor_gb`."""
     import shutil
     import pandas as pd
     from country_data.equity.prices import equity_dir
     d = raw(root, "hkex")
-    u = pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol", "iso3"])
-    codes = {f"{int(s.split('.')[0]):05d}" for s in u.loc[u["iso3"] == "HKG", "symbol"] if s.split(".")[0].isdigit()}
+    u = pd.read_parquet(equity_dir(root) / "company.parquet", columns=["symbol", "iso3", "market_cap"])
+    u = u[u["iso3"] == "HKG"].sort_values("market_cap", ascending=False, na_position="last")
+    codes = {f"{int(s.split('.')[0]):05d}": n for n, s in enumerate(u["symbol"]) if s.split(".")[0].isdigit()}  # size rank
     months = pd.period_range(f"{first}-01", pd.Timestamp(date.today()).strftime("%Y-%m"), freq="M")[::-1]
     rows = []
     for kind in HKEX_KINDS:
@@ -504,8 +516,9 @@ def hkex(root: Path, first: int = 2007, floor_gb: float = 25.0, log=print) -> in
     idx["code"] = idx["STOCK_CODE"].astype(str).str.split("<br/>").str[0].str.strip()
     idx = idx[idx["code"].isin(codes) & (idx["FILE_TYPE"] == "PDF") & idx["FILE_LINK"].notna()]
     idx["when"] = pd.to_datetime(idx["DATE_TIME"], format="%d/%m/%Y %H:%M", errors="coerce")
-    idx = idx.drop_duplicates("FILE_LINK").sort_values(["kind", "when"], ascending=[True, False])  # final first
-    idx.drop(columns=["when"]).to_parquet(d / "index.parquet", index=False)
+    idx = idx.drop_duplicates("FILE_LINK").assign(small=idx["code"].map(codes) // 500)  # by groups of 500 companies
+    idx = idx.sort_values(["small", "when"], ascending=[True, False])
+    idx.drop(columns=["when", "small"]).to_parquet(d / "index.parquet", index=False)
     log(f"HKEX index: {len(idx):,} results announcements for {idx['code'].nunique():,} of {len(codes):,} universe "
         f"companies ({idx['kind'].value_counts().to_dict()})")
     ok = got = 0
@@ -516,6 +529,9 @@ def hkex(root: Path, first: int = 2007, floor_gb: float = 25.0, log=print) -> in
             continue
         if shutil.disk_usage(d).free < floor_gb * 1e9:
             log(f"HKEX: free disk below {floor_gb:.0f} GB; stopping ({ok:,}/{len(idx):,} stored)")
+            return ok
+        if on_hotspot():
+            log(f"HKEX: on a phone's hotspot; stopping ({ok:,} stored so far; rerun on Wi-Fi to go on)")
             return ok
         for attempt in range(2):
             try:
@@ -616,11 +632,14 @@ def portwatch(root: Path, log=print) -> int:
     def get_json(url: str, params: dict, timeout: int = 180) -> dict:  # the connection drops often: retry
         for attempt in range(1, 7):
             try:
-                return requests.get(url, params=params, headers=UA, timeout=timeout).json()
+                j = requests.get(url, params=params, headers=UA, timeout=timeout).json()
+                if "error" in j:  # a refusal arrives as HTTP 200: 429, the service's shared quota per minute
+                    raise ValueError(str(j["error"])[:200])
+                return j
             except (requests.RequestException, ValueError):
                 if attempt == 6:
                     raise
-                time.sleep(20 * attempt)
+                time.sleep(60 + 13 * attempt)  # the 60 s it asks for, then another part of the (shared) minute
         return {}
 
     rows, offset = [], 0
@@ -654,6 +673,7 @@ def portwatch(root: Path, log=print) -> int:
                 j = get_json(base.format("Daily_Trade_Data_REG"), params)
             except Exception as e:  # noqa: BLE001
                 log(f"  {iso3} @ {offset}: {type(e).__name__}")
+                out = []
                 break
             feats = j.get("features") or []
             out += [f.get("attributes", {}) for f in feats]
@@ -661,6 +681,9 @@ def portwatch(root: Path, log=print) -> int:
                 break
             offset += len(feats)
             time.sleep(0.3)
+        if not out:  # nothing, or cut short: keep the stored file (28 Dec 2026: refusals blanked all of them)
+            log(f"  {iso3}: no answer, stored file kept")
+            continue
         (d / f"trade_country_{iso3}.json").write_text(_json.dumps(out))
         total += len(out)
         log(f"  {iso3}: {len(out):,} days")

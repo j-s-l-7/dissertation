@@ -127,6 +127,30 @@ class ProjectOverviewTest(unittest.TestCase):
             self.assertEqual((o["summary"], o["decisions"]), ("S", [{"title": "T", "detail": "D"}]))
 
 
+class FinancialsTest(unittest.TestCase):
+    """A US-listed company's annual figures (country_data/app/company_browser.py)."""
+
+    def test_years_missing_from_company_facts_come_from_the_statements(self):
+        import tempfile
+        from pathlib import Path
+        import pandas as pd
+        from country_data.app.company_browser import Financials
+        with tempfile.TemporaryDirectory() as d:
+            usa = Path(d) / "curated" / "equity" / "exchange" / "USA"
+            usa.mkdir(parents=True)
+            facts = pd.DataFrame({"cik": ["1", "2"], "metric": "revenue", "end": ["2024-12-31", "2025-12-27"], "val": [10.0, 5.0],
+                                  "unit": "USD", "concept": "Revenue", "form": ["20-F", "10-K"], "filed": ["2025-04-03", "2026-02-01"]})
+            facts.to_parquet(usa / "sec_annual.parquet")
+            pd.DataFrame({"cik": ["1", "2"], "name": ["PETROBRAS", "APPLE"], "tickers": ["PBR", "AAPL"]}).to_parquet(usa / "sec_companies.parquet")
+            pd.DataFrame({"cik": ["1", "1", "2"], "metric": "revenue", "end": ["2024-12-31", "2025-12-31", "2025-12-31"],
+                          "value": [10.0, 12.0, 5.0], "uom": "USD", "tag": "Revenue", "form": ["20-F", "20-F", "10-K"],
+                          "filed": ["2025-04-03", "2026-04-09", "2026-02-01"]}).to_parquet(usa / "sec_fsds_annual.parquet")
+            f = Financials(Path(d))
+            self.assertEqual({e: v["value"] for e, v in f.annual("PBR")["metrics"]["revenue"].items()},
+                             {"2024-12-31": 10.0, "2025-12-31": 12.0})
+            self.assertEqual(f.annual("AAPL")["fiscal_year_ends"], ["2025-12-27"])   # the same year is not shown twice
+
+
 class CandidatesTest(unittest.TestCase):
     """The Candidates page's data (country_data/app/candidates.py): the hand-kept list with figures from the data."""
 

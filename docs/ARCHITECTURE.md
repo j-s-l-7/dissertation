@@ -94,7 +94,8 @@ the file loads, which is safe because the helper's file never imports back:
 1. `bulk/downloads.py` downloads the publisher's files to `data/raw/<source>/`.
 2. A parser in `filings/` reads them into a table of reported numbers under
    `data/curated/equity/exchange/<ISO3>/`, keeping the dates the numbers became public.
-3. Where possible the company is linked to its price file (ESEF by name and LEI; SEC by CIK and ticker).
+3. Where possible the company is linked to its price file (ESEF by name and LEI; SEC by CIK and ticker, and
+   foreign filers to their share at home by name).
 
 ## 4. Rules the code follows
 

@@ -51,6 +51,20 @@ def download_resume(url: str, path: Path, headers: dict, attempts: int = 8, log=
     return path
 
 
+def on_hotspot() -> bool:
+    """True on a phone's hotspot: macOS marks an iPhone's as an expensive network, and an Android phone says so when it hands
+    out the address. The largest downloads stop there and go on at their next run, so they never use up a phone's data."""
+    import re
+    import subprocess
+    ask = lambda *cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
+    try:
+        interface = re.search(r"interface: (\S+)", ask("route", "-n", "get", "default"))
+        return bool(interface) and ("IsExpensive : TRUE" in ask("ipconfig", "getsummary", interface[1])
+                                    or "ANDROID_METERED" in ask("ipconfig", "getpacket", interface[1]))
+    except (OSError, subprocess.SubprocessError):  # not a Mac
+        return False
+
+
 def exchange_dir(root: Path, iso3: str) -> Path:
     return equity_dir(root) / "exchange" / iso3
 

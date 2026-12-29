@@ -7,7 +7,7 @@
 #   - writes data/logs/supervisor.heartbeat every loop (GET /api/ops reports its age; the viewer warns when stale)
 #   - on Sundays after 07:00: company prices (Yahoo, one client), India from the latest Scraper lake snapshot,
 #     company stats, characteristics, US compounders, TWSE margin days, country pairs (IMF trade monthly),
-#     new 13F quarters, atlas
+#     new 13F quarters, new European annual reports, atlas
 # Start (survives closing the terminal):  nohup caffeinate -i scripts/ops/supervise.sh >/dev/null 2>&1 & disown
 # Stop:                                   pkill -f scripts/ops/supervise.sh
 # Log: data/logs/supervisor.log
@@ -88,6 +88,8 @@ while true; do
     "$PY" -m country_data bulk twse_margin >> "$W" 2>&1 && "$PY" -m country_data exchange twse-margin >> "$W" 2>&1
     "$PY" -m country_data dyads download >> "$W" 2>&1 && "$PY" -m country_data dyads build >> "$W" 2>&1
     "$PY" -m country_data bulk sec_13f >> "$W" 2>&1 && "$PY" -m country_data exchange sec-13f >> "$W" 2>&1
+    # European annual reports added at filings.xbrl.org since the last look (some countries arrive in one batch, months late)
+    "$PY" -m country_data bulk esef >> "$W" 2>&1 && "$PY" -m country_data esef >> "$W" 2>&1
     "$PY" -m country_data atlas >> "$W" 2>&1
     curl -s -m 10 -X POST http://127.0.0.1:8000/api/reload >/dev/null 2>&1
     log "weekly company refresh done"

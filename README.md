@@ -62,8 +62,8 @@ Counted on 15 December 2026 by `scripts/reports/inventory.py` (it writes `data/c
 | **Country data series** (economy, markets, politics, geography) | **18,577** series in 38 layers, for **220** economies; **6.20 million** data points | 1791 | `data/curated/obs/<layer>/<code>.parquet` |
 | **Company daily prices** | **54,079** companies in **48** stock markets; **184 million** daily price rows; delisted companies included where a source has them | 1962 (USA) | `data/curated/equity/prices/<country>/<symbol>.parquet` |
 | Company monthly measures (momentum, volatility, liquidity, beta, ...) | **9.0 million** company-months | 1962 | `data/curated/equity/characteristics/` |
-| **US company reports (SEC EDGAR)** | **17.8 million** reported numbers (XBRL facts); 995,055 filers; 448,388 earnings-release texts; 512,515 interim reports of foreign companies (6-K); 7.3 million insider trades; 312,839 fund-holding records (13F) | 1995 (6-K), 2003 (earnings texts), 2009 (XBRL) | `data/curated/equity/exchange/USA/`, texts in `data/raw/sec_*` |
-| **European company annual reports (ESEF)** | 17,628 reports from 30 countries; 92,892 headline numbers; 3,961 companies, 1,831 of them matched to a stock | 2018 (mostly 2020 on) | `data/curated/equity/exchange/EUR/`, files in `data/raw/esef/` |
+| **US company reports (SEC EDGAR)** | **17.8 million** reported numbers (XBRL facts); 995,055 filers; 448,388 earnings-release texts; 512,515 interim reports of foreign companies (6-K); 7.3 million insider trades; 312,839 fund-holding records (13F); annual reports of 702 foreign companies linked to their share at home | 1995 (6-K), 2003 (earnings texts), 2009 (XBRL) | `data/curated/equity/exchange/USA/`, texts in `data/raw/sec_*` |
+| **European company annual reports (ESEF)** | 17,673 reports from 30 countries; 93,114 headline numbers; 3,961 companies, 2,426 of them matched to a stock | 2018 (mostly 2020 on) | `data/curated/equity/exchange/EUR/`, files in `data/raw/esef/` |
 | **Taiwan company reports (XBRL)** | 115,671 reports over 55 quarters; **54.4 million** reported numbers; balance sheets add up in 115,528 of 115,533 reports | 2013 | `data/curated/equity/exchange/TWN/xbrl/` |
 | **India company documents and figures** | 86,713 documents (29,441 annual reports, 24,830 earnings-call transcripts, 32,442 call presentations); 8.2 million reported numbers | 1998 | documents: `~/Scraper - Screener.in/data/documents`; index and numbers: `data/curated/text/`, `data/curated/equity/exchange/IND/` |
 | Futures positions of traders (CFTC) | 530,043 market-weeks | 1986 | `data/curated/positioning/` |
@@ -295,7 +295,7 @@ Python lives one level up, in `../venv` (Python 3.14). Every command below start
 | When | What | Log |
 |---|---|---|
 | **Every day from 06:00** | BIS and IMF bulk files → catalogue rows (`universe build`) → all country series (`run-all`, 18 at a time) → scorecard → atlas → API reload | `data/logs/scheduled-daily.log` |
-| **Sundays from 07:00** (after the daily block) | company prices (Yahoo, one client) → India from the Scraper → every price jump judged and proven errors corrected → company build, price checks and monthly measures → macro-investing builds (breadth, CFTC, vintages, BIS flows) → US compounders → Taiwan margin → country pairs → new 13F quarters → atlas | `data/logs/scheduled-weekly.log` |
+| **Sundays from 07:00** (after the daily block) | company prices (Yahoo, one client) → India from the Scraper → every price jump judged and proven errors corrected → company build, price checks and monthly measures → macro-investing builds (breadth, CFTC, vintages, BIS flows) → US compounders → Taiwan margin → country pairs → new 13F quarters → new European annual reports → atlas | `data/logs/scheduled-weekly.log` |
 
 - Each block writes its day into `data/logs/supervisor.state`. A block that is due starts as soon as the supervisor
   starts.
@@ -320,6 +320,18 @@ tail -f data/logs/supervisor.log                                      # watch it
 ---
 
 ## 6. Now, next, and waiting on you
+
+**Done on 28 and 29 December 2026**
+- Caught up: India's prices to 24 December, futures positions (CFTC) and exchange rates to 21 December, shipping
+  (PortWatch) to 20 December. The BIS query service has failed since 24 December, so its whole file is read instead.
+- European reports: 45 new ones read, and companies matched by home country, by their other names and, when they are
+  listed abroad, by name and currency (Airbus in Paris): 2,426 of 3,961 linked to a stock (was 1,830). The
+  Sunday job now fetches new ones (from the supervisor's next start).
+- Foreign companies with annual reports at the SEC: 702 linked to their share at home (`sec_home_links.parquet`). Company
+  values agree within a factor of two in 388 of the 391 cases where both are known. The Candidates page counts both.
+- The SEC's bulk facts have no figures from reports under international accounting rules since 6 April 2026 (known issue
+  `sec-ifrs-figures-2026`), so company pages take the later years from the quarterly statement files.
+- Downloads of gigabytes stop on a phone's hotspot and go on at their next run.
 
 **Done on 16 December 2026 (macro-investing database, 90.5% -> 94.3%)**
 - Euro-area 10-year real yield and breakeven from the Bundesbank's inflation-linked Bund yields (2014 on).
@@ -347,27 +359,31 @@ tail -f data/logs/supervisor.log                                      # watch it
 | Job | State | Log |
 |---|---|---|
 | Supervisor, API, viewer | always running | `data/logs/supervisor.log` |
-| Daily refresh | every day from 06:00 (the 15 Dec run finished at 20:13) | `data/logs/scheduled-daily.log` |
-| Sunday refresh | next on 20 Dec from 07:00 | `data/logs/scheduled-weekly.log` |
-| Long downloads | none running: 6-K, ESEF, Taiwan and ChinaBond are complete | `data/logs/` |
+| Daily refresh | every day from 06:00 | `data/logs/scheduled-daily.log` |
+| Sunday refresh | next on 3 Jan 2027 from 07:00 | `data/logs/scheduled-weekly.log` |
+| Hong Kong results announcements (PDF) | asked for on 28 Dec, the 500 largest companies first; waits for Wi-Fi that is not a phone's | `data/logs/bulk-hkex.log` |
 
 **Next (no decision needed)**
-- Better European matching (ISIN and LEI lists), toward the 80% target.
+- European matching stands at 61% of the filers (target 80%). Most of the rest are unlisted banks, foundations, subsidiaries
+  and companies that have left the exchange; the listed ones read by eye stand in `config/filer_links.toml`.
 - Second price sources for Singapore and Korea; markets beyond the 48.
 
 **Waiting on you**
 - Keys: **EDINET** (Japan reports), **OpenDART** (Korea reports), **KRX** (Korea prices), **Companies House**
   (UK reports before ESEF).
-- **Hong Kong:** start the download of results announcements (about 25 GB of PDFs)?
 - **China:** BaoStock blocked us on 10 Dec. Tell me if the block is lifted; CNINFO is the alternative (documents,
   not tables).
-- **Japan valuations (JPX):** JPX publishes monthly market P/E and P/B files, but its terms forbid collecting them for
-  commercial use without permission. Is this database for research (then they can be read) or for a fund?
+- **Is this database for non-commercial research?** Then two more sources can be read, whose terms forbid commercial use
+  without permission: the Shanghai exchange's company figures (from XBRL reports, 2021 on) and JPX's monthly market P/E
+  and P/B files.
+- **SEC refresh:** the bulk files are from 2 December. A refresh (about 3 GB) sends the contact saved in
+  `config/local.toml`. May it run?
 - **China retail sales:** the statistics bureau's data portal answers scripts with 403. Use its monthly press
   releases instead, or a data vendor?
-- **India prices stopped on 5 Nov:** the Scraper project has written no lake snapshot since then.
-- **Re-classify the 17 markets** added on 8 Dec (6,744 companies). It changes the panel the model plan was built
-  on, so it is your call.
+- **India's prices** end with the last lake snapshot (24 December); each new one is made by hand in the Scraper project.
+- **Re-classify the 17 markets** added on 8 Dec (6,744 companies), and correct 117 companies whose share at home is filed
+  as a copy of a line abroad (Toyota, SK hynix, Brookfield, Vodafone; known issue `class-home-by-legal-form`). Both change
+  the panel the model plan was built on, so it is your call.
 
 ---
 
@@ -381,7 +397,7 @@ All from `~/Desktop/Dissertation/dissertation`. Every job can be stopped and run
 ../venv/bin/python scripts/reports/track_c_score.py          # macro-investing scorecard
 ../venv/bin/python -m country_data status            # what is stored, by layer
 ../venv/bin/python -m country_data verify            # cross-checks between sources
-../venv/bin/python -m unittest discover -s tests -t .  # offline tests (99; or: make test)
+../venv/bin/python -m unittest discover -s tests -t .  # offline tests (127; or: make test)
 
 # country series
 ../venv/bin/python -m country_data run-all --parallel 18 --no-wikipedia   # everything (what the daily block runs)
@@ -515,15 +531,15 @@ Built 11-15 Dec 2026 (`country_data/sources/macro.py`, `country_data/bulk/macro_
 
 | Source | Markets | What | Command | State on 15 Dec |
 |---|---|---|---|---|
-| SEC companyfacts and FSDS | US and foreign SEC filers | XBRL numbers from 10-K, 10-Q, 20-F and 40-F (17.8 million) | `exchange sec --workers 6`, `fsds` | stored |
+| SEC companyfacts and FSDS | US and foreign SEC filers | XBRL numbers from 10-K, 10-Q, 20-F and 40-F (17.8 million) | `exchange sec --workers 6`, `fsds`; `exchange sec-foreign` links foreign filers to their share at home | stored to 2 Dec; 702 foreign companies linked |
 | SEC 8-K | USA | earnings-release dates and texts (448,388) | `exchange sec-8k`, `exchange earnings-docs` | stored |
 | SEC 6-K | foreign companies filing in the US (Canada, UK, China, Brazil, Israel, Japan, ...) | interim reports and press releases, text (512,515) | `exchange foreign-docs` | **complete** (183 failed twice) |
 | SEC 13F | US-listed securities | fund holdings, as known at the time | `bulk sec_13f`, `exchange sec-13f` | stored; new quarters weekly |
-| ESEF | EU, EEA and UK (30 countries; not Ukraine) | annual IFRS reports; headline numbers matched to stocks by LEI and name | `bulk esef`, then `esef` | stored and parsed: 3,961 companies, 1,830 matched |
+| ESEF | EU, EEA and UK (30 countries; not Ukraine) | annual IFRS reports; headline numbers matched to stocks by LEI and name | `bulk esef`, then `esef` | stored and parsed to 17 Dec: 3,961 companies, 2,426 matched |
 | MOPS (TWSE) | Taiwan | every company's quarterly XBRL report, 2013Q1-2026Q3 | `bulk twse_xbrl`, then `exchange twse-xbrl` | **read into tables on 15 Dec** (54.4 million numbers); linked to price files on 16 Dec (2,366 of 3,204 company codes) |
 | The Scraper | India | figures from FY2015 with availability dates; call transcripts, presentations, annual reports | `india` | stored |
 | BaoStock | China | quarterly financial tables from 2007 | `exchange baostock-fin` | **stopped**: BaoStock blacklisted us on 10 Dec |
-| HKEXnews | Hong Kong | results announcements (PDF) | `bulk hkex` | **not started**: waiting on you |
+| HKEXnews | Hong Kong | results announcements (PDF) | `bulk hkex` | started on 28 Dec: the largest companies first, on Wi-Fi only |
 
 How the Taiwan tables are built (`country_data/filings/twse_xbrl.py`): one file per quarter in
 `data/curated/equity/exchange/TWN/xbrl/`, one row per reported number of the whole company (breakdowns left out),
@@ -538,7 +554,9 @@ and unlisted public companies, which also file with MOPS), and 97,871 of 100,576
   (Companies House).
 - **Skipped because the site blocks scripts or its terms forbid them:** Malaysia, Indonesia, South Africa
   (Cloudflare), Thailand (Incapsula), Australia (terms page), Brazil (CVM returns 403), Canada (SEDAR+ terms),
-  Pakistan (PSX). Companies from these markets that file with the SEC are covered by the SEC rows.
+  Pakistan (PSX), and since 28 Dec Saudi Arabia, Kuwait, Turkey, Peru and Dubai (they refuse scripts), Germany's company
+  register and Israel's MAYA (their rules forbid bulk collection). Companies from these markets that file with the SEC
+  are covered by the SEC rows.
 - **Not on filings.xbrl.org:** Germany, Ireland, Switzerland.
 
 ### 8.5 Other datasets

@@ -37,6 +37,7 @@ from typing import Callable
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 # Listing exchanges per market (Yahoo screener codes, probed 2026-12-02). Left out on purpose: US OTC (PNK),
 # NYSE Arca (PCX, mostly ETPs), German regional floors (FRA, DUS, ...), the LSE international order book (IOB),
@@ -293,6 +294,33 @@ def split_frames(symbol: str, df: pd.DataFrame, scale: float) -> tuple[pd.DataFr
     return prices, actions
 
 
+# Local hour from which a market's daily bar is complete (Yahoo answers up to 15 minutes late). 18:00 is after every
+# main session; only markets that close early and were fetched before 18:00 have their own hour.
+BAR_FINAL_HOUR = {"KWT": 13.5, "QAT": 13.75, "VNM": 15.5, "THA": 16.92}
+SHORTER_BY = 5  # days an answer may lack against the stored history: Yahoo drops single days, never years
+
+
+def drop_unfinished(prices: pd.DataFrame, actions: pd.DataFrame, iso3: str, tz: str | None,
+                    asked_at: datetime) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Without the bar of a day whose session was still open when Yahoo was asked (29 Dec 2026: 9,533 companies got
+    a last day with part of its volume). `asked_at` carries a timezone; an unknown exchange timezone changes nothing."""
+    if not isinstance(tz, str) or not tz:
+        return prices, actions
+    local = pd.Timestamp(asked_at).tz_convert(tz)
+    if local.hour + local.minute / 60 >= BAR_FINAL_HOUR.get(iso3, 18):
+        return prices, actions
+    return prices[prices["date"] < local.date()], actions[actions["date"] < local.date()]
+
+
+def shorter_than_stored(path: Path, prices: pd.DataFrame) -> str | None:
+    """Why this answer must not replace the stored history, or None (29 Dec 2026: 74 companies came back with a few
+    days instead of years). To accept a history that really became shorter, delete the stored file first."""
+    if not path.exists():
+        return None
+    stored = pq.ParquetFile(path).metadata.num_rows
+    return f"kept the stored {stored} days: Yahoo sent only {len(prices)}" if len(prices) < stored - SHORTER_BY else None
+
+
 def yahoo_download(symbols: list[str]) -> tuple[dict[str, pd.DataFrame], dict[str, str]]:
     """Full history for a batch. yf.download drops failed tickers without raising, so callers compare the
     requested symbols with the ones returned."""
@@ -388,9 +416,11 @@ def partition(counts: dict[str, int], n: int) -> list[list[str]]:
 def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], batch: int = 50,
                  pause: float = 2.0, force: bool = False, download: Callable = yahoo_download,
                  log: Callable = print, today: date | None = None, max_backoffs: int = 4,
-                 backoff_base: float = 60.0) -> dict:
+                 backoff_base: float = 60.0,
+                 clock: Callable = lambda: datetime.now(timezone.utc)) -> dict:
     """Fetch every symbol of the given countries, batched by exchange so calendars line up. Symbols already
-    fetched today are skipped, so a killed run resumes where it stopped."""
+    fetched today are skipped, so a killed run resumes where it stopped. A day still trading is not stored, and an
+    answer much shorter than the stored history is refused and listed as missing."""
     today = today or date.today()
     run = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S}-equity-prices-{uuid.uuid4().hex[:6]}",
            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -402,6 +432,7 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
         u = universe[universe["iso3"] == iso3]
         for ex, g in u.groupby("exchange", sort=False):
             scale = dict(zip(g["symbol"], g["price_scale"]))
+            zone = dict(zip(g["symbol"], g["timezone"])) if "timezone" in g else {}
             todo = [s for s in g["symbol"] if force or not is_fresh(price_path(data_dir, iso3, s), today)]
             run["requested"] += len(g)
             run["skipped_fresh"] += len(g) - len(todo)
@@ -410,6 +441,7 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
             for i in range(0, len(todo), batch):
                 chunk = todo[i:i + batch]
                 got, errors, backoff, stored_now = {}, {}, 0, set()
+                asked_at = clock()  # before the download: a session that closes meanwhile still counts as open
                 for attempt in range(2):  # second pass retries only the symbols the first one dropped
                     ask = [s for s in chunk if s not in got]
                     if not ask:
@@ -443,7 +475,12 @@ def fetch_prices(data_dir: Path, universe: pd.DataFrame, countries: list[str], b
                     if sym not in scale:
                         continue
                     prices, actions = split_frames(sym, frame, scale[sym])
+                    prices, actions = drop_unfinished(prices, actions, iso3, zone.get(sym), asked_at)
                     if prices.empty:
+                        continue
+                    refused = shorter_than_stored(price_path(data_dir, iso3, sym), prices)
+                    if refused:
+                        errors[sym] = refused
                         continue
                     _write(price_path(data_dir, iso3, sym), prices)
                     _write(action_path(data_dir, iso3, sym), actions)

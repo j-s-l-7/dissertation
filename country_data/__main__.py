@@ -396,7 +396,7 @@ def cmd_fsds(args) -> int:
 def cmd_esef(args) -> int:
     """Parse European annual reports (ESEF), link them to listed companies, write the figures table."""
     from country_data.filings import esef
-    esef.run(args.data_dir, log=lambda m: print(m, flush=True))
+    esef.run(args.data_dir, full=args.full, log=lambda m: print(m, flush=True))
     return 0
 
 
@@ -513,7 +513,8 @@ def main(argv=None) -> int:
     sub.add_parser("scorecard")
     sub.add_parser("compounders")
     sub.add_parser("fsds")
-    sub.add_parser("esef")
+    x = sub.add_parser("esef")
+    x.add_argument("--full", action="store_true", help="read every stored report again, not only the new ones")
     sub.add_parser("atlas")
     sub.add_parser("regimes")
     ih = sub.add_parser("india-history", help="NSE daily files 1994-2010 (before the Scraper lake's 2010 start)")

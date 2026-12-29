@@ -304,7 +304,8 @@ FIN_ORDER = ["revenue", "gross_profit", "operating_income", "net_income", "eps_d
 
 
 class Financials:
-    """Annual SEC figures (exchange/USA/sec_annual.parquet) for US-listed companies, by current ticker."""
+    """Annual SEC figures (exchange/USA/sec_annual.parquet, later years also from sec_fsds_annual.parquet) for US-listed
+    companies, by current ticker."""
 
     def __init__(self, root: Path):
         usa = equity_dir(Path(root)) / "exchange" / "USA"
@@ -313,6 +314,14 @@ class Financials:
             return
         from country_data.filings.sec import ticker_ciks
         self.a = pd.read_parquet(usa / "sec_annual.parquet")
+        face = usa / "sec_fsds_annual.parquet"
+        if face.exists():  # company facts have no figures from reports under international rules filed since April 2026
+            f = pd.read_parquet(face, columns=["cik", "metric", "end", "value", "uom", "tag", "form", "filed"]).rename(
+                columns={"value": "val", "uom": "unit", "tag": "concept"})
+            newest = pd.to_datetime(f["cik"].map(self.a.groupby("cik")["end"].max()))
+            # later years only: these files round a year's end to the end of the month
+            f = f[newest.isna() | (pd.to_datetime(f["end"], errors="coerce") > newest + pd.Timedelta(days=60))]
+            self.a = pd.concat([self.a, f[self.a.columns]], ignore_index=True)
         self.ciks = ticker_ciks(Path(root))
         self.names = pd.read_parquet(usa / "sec_companies.parquet", columns=["cik", "name"]).set_index("cik")["name"]
 
@@ -337,4 +346,4 @@ class Financials:
         return {"symbol": symbol, "cik": cik, "sec_name": self.names.get(cik), "fiscal_year_ends": ends,
                 "metrics": {m: rows[m] for m in order},
                 "note": "Annual 10-K/20-F/40-F figures as first filed (`filed` = date made public; later "
-                        "restatements ignored). Source: SEC EDGAR XBRL company facts."}
+                        "restatements ignored). Source: SEC EDGAR XBRL company facts and financial statement data sets."}

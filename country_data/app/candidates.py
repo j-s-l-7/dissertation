@@ -30,10 +30,14 @@ ZERO_VOL_SHARE = 0.5  # as in the equity build (summaries.ZERO_VOL_SHARE)
 CATEGORIES = [("developed", "Developed"), ("emerging", "Emerging"), ("frontier", "Frontier"), ("standalone", "Standalone")]
 # a series is on time when its newest value is no older than this many days for its frequency (as in the README)
 STALE_DAYS = {"D": 10, "M": 95, "Q": 280, "Y": 800}
-# company reports from sources other than the European ESEF filings
+# company reports from sources other than the two linked to shares at home (LINKED_REPORTS)
 OTHER_REPORTS = {"USA": "SEC filings: 17.8M reported figures, earnings releases, insider trades, fund holdings",
                  "TWN": "Quarterly XBRL reports: 54.4M reported figures",
                  "IND": "Annual reports, call transcripts and presentations, reported figures (the Scraper)"}
+
+# annual reports matched to a share by name: what the page calls them, and the table under equity/exchange
+LINKED_REPORTS = {"European annual reports": "EUR/esef_entities.parquet",
+                  "annual reports at the US SEC": "USA/sec_home_links.parquet"}
 
 
 def _read(p: Path, columns: list[str] | None = None) -> pd.DataFrame:
@@ -89,8 +93,8 @@ def _issues(iso3: str, issues: list[dict]) -> dict[str, list[str]]:
 
 
 def market(iso3: str, cur: Path, series: pd.DataFrame, stats: pd.DataFrame, cover: pd.DataFrame, classes: pd.DataFrame,
-           esef: pd.DataFrame, issues: list[dict], today: pd.Timestamp, jumps: pd.DataFrame) -> dict:
-    """The data quantity and quality of one market."""
+           linked: dict[str, pd.Series], issues: list[dict], today: pd.Timestamp, jumps: pd.DataFrame) -> dict:
+    """The data quantity and quality of one market. `linked`: companies per market with each kind of report."""
     s = series[series["country_iso3"] == iso3]
     if len(s):
         age = (today - pd.to_datetime(s["last_date"])).dt.days
@@ -101,7 +105,6 @@ def market(iso3: str, cur: Path, series: pd.DataFrame, stats: pd.DataFrame, cove
     cl = classes[classes["iso3"] == iso3]
     ver = _read(cur / "verify" / f"prices_{iso3}.parquet", ["failed"])
     cv = cover[cover["iso3"] == iso3]
-    e = esef[esef["iso3"] == iso3]
     pv, pv_year = _stability(cur, iso3)
     jm = jumps[jumps["iso3"] == iso3]
     doubt = set(jm.loc[jm["verdict"].eq("unclear") | (jm["verdict"].eq("error") & ~jm["proven"].astype(bool)), "symbol"])
@@ -109,8 +112,8 @@ def market(iso3: str, cur: Path, series: pd.DataFrame, stats: pd.DataFrame, cove
     reports = []
     if iso3 in OTHER_REPORTS:
         reports.append(OTHER_REPORTS[iso3])
-    if len(e):
-        reports.append(f"{len(e):,} European annual-report filers ({int(e['symbol'].notna().sum()):,} linked to a stock)")
+    reports += [f"{int(n[iso3]):,} {'company' if n[iso3] == 1 else 'companies'} with {kind}"
+                for kind, n in linked.items() if n.get(iso3)]
     return {
         "series": int(len(s)),
         "series_on_time": _num(on_time),
@@ -148,7 +151,11 @@ def candidates(data: Path = paths.DATA, cfg: Path = paths.CONFIG) -> dict:
     jumps = _read(cur / "verify" / "jumps.parquet", ["iso3", "symbol", "verdict", "proven"])
     cover = _read(eq / "coverage.parquet", ["iso3", "delisted_with_prices"])
     classes = _read(eq / "classification.parquet", ["iso3", "listing_type"])
-    esef = _read(eq / "exchange" / "EUR" / "esef_entities.parquet", ["iso3", "symbol"])
+    # the market of the linked share, not the company's home: Airbus counts for France
+    home = pd.concat([_read(eq / f"{t}.parquet", ["symbol", "iso3"]) for t in ("company", "india_companies", "eod_companies")])
+    home = home.drop_duplicates("symbol").set_index("symbol")["iso3"]
+    linked = {kind: _read(eq / "exchange" / f, ["symbol"])["symbol"].dropna().drop_duplicates().map(home).value_counts()
+              for kind, f in LINKED_REPORTS.items()}
     try:
         issues = tomllib.loads((cfg / "known_issues.toml").read_text()).get("issue", [])
     except (OSError, tomllib.TOMLDecodeError):
@@ -159,7 +166,7 @@ def candidates(data: Path = paths.DATA, cfg: Path = paths.CONFIG) -> dict:
     for key, label in CATEGORIES:
         for iso3 in plan.get(key, []):
             rows.append({"iso3": iso3, "name": names.get(iso3, iso3), "category": label, "region": regions.get(iso3, "Asia" if iso3 == "TWN" else ""),
-                         "note": notes.get(iso3), **market(iso3, cur, series, stats, cover, classes, esef, issues, today, jumps)})
+                         "note": notes.get(iso3), **market(iso3, cur, series, stats, cover, classes, linked, issues, today, jumps)})
     excluded = [{"iso3": x["iso3"], "name": names.get(x["iso3"], x["iso3"]), "reason": x.get("reason", "")}
                 for x in plan.get("excluded", [])]
     return {"as_of": plan.get("as_of"), "categories": [label for _, label in CATEGORIES], "markets": rows,

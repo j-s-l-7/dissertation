@@ -89,6 +89,36 @@ class EquityTest(unittest.TestCase):
             self.assertEqual((run2["skipped_fresh"], run2["skipped_dead"]), (2, 1))
 
 
+    def test_a_day_still_trading_is_not_stored(self):
+        from datetime import datetime, timezone
+        from country_data.equity import prices as equity
+        universe = pd.DataFrame({"symbol": ["A.L"], "iso3": "GBR", "exchange": "LSE", "price_scale": 1.0,
+                                 "timezone": "Europe/London"})
+        frame = _yahoo_frame(["2026-01-05", "2026-01-06"], [100.0, 101.0], div=[0.0, 1.0])
+        for hour, days, dividends in ((12, 1, 0), (19, 2, 1)):
+            with tempfile.TemporaryDirectory() as d:
+                equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, download=lambda s: ({"A.L": frame}, {}),
+                                    log=lambda m: None, clock=lambda: datetime(2026, 1, 6, hour, tzinfo=timezone.utc))
+                self.assertEqual(len(pd.read_parquet(equity.price_path(Path(d), "GBR", "A.L"))), days)
+                self.assertEqual(len(pd.read_parquet(equity.action_path(Path(d), "GBR", "A.L"))), dividends)
+
+    def test_a_much_shorter_answer_never_replaces_the_stored_history(self):
+        from country_data.equity import prices as equity
+        universe = pd.DataFrame({"symbol": ["A.L"], "iso3": "GBR", "exchange": "LSE", "price_scale": 1.0})
+        days = [str(x.date()) for x in pd.bdate_range("2025-01-01", periods=30)]
+        with tempfile.TemporaryDirectory() as d:
+            def fetch(keep):
+                return equity.fetch_prices(Path(d), universe, ["GBR"], pause=0, force=True, log=lambda m: None,
+                                           download=lambda s: ({"A.L": _yahoo_frame(keep, [100.0] * len(keep))}, {}))
+            stored = lambda: len(pd.read_parquet(equity.price_path(Path(d), "GBR", "A.L")))
+            fetch(days)
+            run = fetch(days[-1:])
+            self.assertEqual((stored(), run["stored"]), (30, 0))
+            self.assertIn("kept the stored 30 days", run["missing"]["A.L"])
+            self.assertEqual(fetch(days[2:])["stored"], 1)  # Yahoo dropping a day or two is normal
+            self.assertEqual(stored(), 28)
+
+
 class ClassifyTest(unittest.TestCase):
     def _u(self, rows):
         return pd.DataFrame(rows, columns=["symbol", "iso3", "name", "financial_currency", "market_cap"])

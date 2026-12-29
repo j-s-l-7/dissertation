@@ -283,6 +283,56 @@ status = "open"
 fix = "Skipped: a terms page is access control, so it is not clicked through by script, and the site's embedded API token is not used."
 
 [[issue]]
+id = "class-home-by-legal-form"
+market = "JPN; KOR; CAN; HKG; AUS; TWN; GBR; SWE; NLD; CHE; FRA; USA"
+period = "all"
+found = "2026-12-29"
+mechanism = "The home-market rule (country_data/equity/classify.py) takes Inc. and Corporation for American before it looks at the reporting currency, takes a company that reports in US dollars for American, and takes a line in Germany for the home of companies that report in euros. 117 home shares are therefore filed as copies of a line abroad: 99 belong to companies that file form 20-F or 40-F with the SEC, which only foreign companies may (Toyota, MUFG, Sony; Brookfield, Barrick, Wheaton; NetEase, JD.com; KB, POSCO), 9 to others that report in the currency of their own market (SK hynix), and 9 to European companies whose thin German line is taken for the main share (Vodafone, IAG, Nordea, DSM-Firmenich)."
+effect = "Portfolios, breadth, valuations and the model's data keep only primary shares, so they leave out 17% of Korea's listed value, 14% of Canada's, 12% of Japan's and 7% of Australia's, and count most of these companies as American."
+status = "open"
+fix = "Proposed: a company that files form 20-F or 40-F is not American, and its main share is the one in exchange/USA/sec_home_links.parquet; any other company that reports in the currency of a market it is listed in is at home there; a German line is the main share only when no line elsewhere trades ten times as much. Needs the owner's word, because the tables and results built on the classification change."
+
+[[issue]]
+id = "sec-ifrs-figures-2026"
+market = "CAN; SGP; BRA; AUS; GBR; MEX; CHN; KOR; ISR; JPN; HKG; IND; TWN; MYS; IRL"
+period = "from 2026-04-06"
+found = "2026-12-29"
+mechanism = "The SEC's bulk company-facts file (copy of 2026-12-02) holds no figures from reports under international accounting rules (IFRS) filed since 6 April 2026, only share counts: 117 of 120 such 20-F and 40-F reports filed in the two weeks before have figures, and 3 of 234 since."
+effect = "exchange/USA/sec_annual.parquet stops one year early for these companies (Petrobras, Toyota, POSCO, America Movil)."
+status = "screened"
+fix = "The SEC's quarterly statement files have the same reports: revenue, net income, equity and total assets are filled from them on the company pages and in sec_annual_checked.parquet, for 207 of the 231 companies so far. The other metrics (cash, earnings per share, liabilities) wait for the SEC."
+
+[[issue]]
+id = "src-blocked-filings-dec28"
+market = "BRA; SAU; KWT; TUR; PER; ARE"
+period = "all"
+found = "2026-12-28"
+mechanism = "One request each, 2026-12-28: Brazil's CVM open-data portal (dados.cvm.gov.br: yearly files of every listed company's statements, ODbL licence) answers scripts with HTTP 403, like CVM's main site; the Saudi Exchange and Boursa Kuwait answer 403 (Access Denied), Turkey's KAP an error page (status 666), Peru's SMV 418 and Dubai's DFM 429 on the first request."
+effect = "No company filings for these markets beyond firms that also file with the SEC."
+status = "open"
+fix = "Skipped: blocks are never worked around. CVM publishes its files for download, so the yearly zips (dfp_cia_aberta_YYYY.zip and itr_cia_aberta_YYYY.zip) can be saved by hand in a browser."
+
+[[issue]]
+id = "src-no-answer-filings-dec29"
+market = "CHN; MEX; CHL; EGY"
+period = "all"
+found = "2026-12-29"
+mechanism = "One request each on 28 December (phone connection) and on 29 December (fast Wi-Fi), only for the sites' own rules for automated access: the exchanges of Mexico (bmv.com.mx) and Egypt (egx.com.eg) cut the connection, the Shenzhen exchange (szse.cn) breaks off the secure one, Chile's regulator (cmfchile.cl) does not answer, and China's XBRL portal (xbrl.cninfo.com.cn) no longer has an address."
+effect = "No company filings from these sources; Mexico and Chile are covered only for firms that file with the SEC."
+status = "open"
+fix = "Skipped: a site that cuts off a script is treated as a refusal. Reports can be saved by hand in a browser."
+
+[[issue]]
+id = "src-filings-terms-dec28"
+market = "CHN; DEU; ISR"
+period = "all"
+found = "2026-12-28"
+mechanism = "Rules read on 2026-12-28. Shanghai exchange: its overview of listed companies' results (annual and half-year figures from 2021, taken from the companies' XBRL reports) may be downloaded for non-commercial use only. Germany's Unternehmensregister closes its publication and search pages to scripts (robots.txt) and documents no bulk access. TASE's MAYA (Israel) allows browsing, but bulk extraction needs its explicit authorisation."
+effect = "No reported figures yet for Chinese A-shares beyond the partial BaoStock tables, and none for German and Israeli companies that do not file with the SEC."
+status = "open"
+fix = "CHN: collect the Shanghai figures once the owner confirms the database is for non-commercial research. DEU and ISR: ask the register's operator and TASE for access."
+
+[[issue]]
 id = "src-baostock-blacklist"
 market = "CHN"
 period = "2007-2025Q4 (financial tables)"

@@ -59,10 +59,23 @@ def _to_dates(periods: pd.Series, freq: str) -> pd.DatetimeIndex:
     return pd.PeriodIndex(periods.astype(str), freq=freq).to_timestamp(how="end").normalize()
 
 
+def _bis_query(url: str, flow: str, freq: str, collection: str = "") -> pd.DataFrame:
+    """A BIS query; when the service does not answer, the same rows from the BIS's whole file, which the daily refresh
+    keeps on disk. The service was down from 24 Dec 2026; on 28 Dec the two agreed to the last digit in all 91 rates."""
+    try:
+        return pd.read_csv(io.StringIO(_get(url).text))
+    except requests.RequestException as e:
+        print(f"BIS service: {type(e).__name__} {str(e)[:60]}; using the whole file {flow} instead", flush=True)
+        df = _bis_bulk(flow)
+        codes = df["KEY"].str.split(".", expand=True)
+        keep = codes[0].eq(freq) & (codes[codes.shape[1] - 1].eq(collection) if collection else True)
+        return df[keep].assign(REF_AREA=codes[1])
+
+
 @lru_cache(maxsize=None)
 def _bis_all() -> pd.DataFrame:
-    r = _get("https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.?format=csv&detail=dataonly")
-    return pd.read_csv(io.StringIO(r.text))
+    return _bis_query("https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.?format=csv&detail=dataonly",
+                      "WS_CBPOL", "M")
 
 
 # BIS area codes for the currencies the INR conversion needs (XM = euro area; synthetic euro before 1999).
@@ -81,7 +94,7 @@ def _bis_xru(freq: str) -> pd.DataFrame:
     areas = BIS_XRU_AREAS + [m["iso2"] for m in markets() if m["iso2"] not in BIS_XRU_AREAS]
     url = (f"https://stats.bis.org/api/v2/data/dataflow/BIS/WS_XRU/1.0/{freq}.{'+'.join(areas)}..A"
            "?format=csv&detail=dataonly")
-    return pd.read_csv(io.StringIO(_get(url).text))
+    return _bis_query(url, "WS_XRU", freq, "A")
 
 
 @lru_cache(maxsize=None)
