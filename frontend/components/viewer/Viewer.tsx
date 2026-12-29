@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { getMeta, getOps, type Ops } from "@/lib/api";
 import type { Company, Meta, SeriesMeta } from "@/lib/types";
 import { HOME, parseHash, routeHash, type CompanyStart, type Route, type Tab } from "@/lib/nav";
@@ -34,6 +34,8 @@ const DEFAULT_PICKS: Pick[] = [
   { code: "IND.IDX.NIFTY", slot: 1 },
 ];
 
+const noChange = () => () => undefined;
+
 export default function Viewer() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +48,8 @@ export default function Viewer() {
   const [focus, setFocus] = useState<Focus | null>(null);
   const [start, setStart] = useState<CompanyStart>({ n: 0 });
   const [ops, setOps] = useState<Ops | null>(null);
+  // the server never sees the part of the address after "#", so the first drawing is the loading line on both sides
+  const inBrowser = useSyncExternalStore(noChange, () => true, () => false);
 
   useEffect(() => {
     getMeta().then(setMeta).catch((e: Error) => setError(e.message));
@@ -123,7 +127,7 @@ export default function Viewer() {
         </p>
       </div>
     );
-  if (!meta && route.tab !== "india") return <div className="m-auto p-8 text-muted">Loading the data catalogue…</div>;
+  if (!inBrowser || (!meta && route.tab !== "india")) return <div className="m-auto p-8 text-muted">Loading the data catalogue…</div>;
 
   const tab = route.tab;
   const tabs = research ? [...MAIN, ...RESEARCH] : MAIN;
