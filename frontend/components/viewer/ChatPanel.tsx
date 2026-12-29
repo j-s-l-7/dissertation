@@ -250,7 +250,7 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
           <p className="truncate text-[11.5px] text-muted">
             {engine ? `Indian companies, filings, markets and country data, to ${engine.prices_to}; every figure comes from the stored data`
               : status?.mode === "local" ? `Local mode (${status.model}): runs on this computer; every figure comes from the stored data`
-              : status ? `Claude (${status.model}) looks up the stored data and shows each lookup` : "Looks up the stored data and shows each lookup"}
+              : status ? `${status.mode === "openai" ? "OpenAI" : "Claude"} (${status.model}) looks up the stored data and shows each lookup` : "Looks up the stored data and shows each lookup"}
           </p>
         </div>
         <span className="flex-1" />
@@ -375,7 +375,7 @@ export default function ChatPanel({ open, onClose, context, focus, setFocus, pag
         <div className="mt-1.5 flex items-center gap-2">
           <p className="text-[11px] leading-snug text-muted">Answers describe the data and can be wrong; check the lookups. Not investment advice.{" "}
             {engine ? (engine.language_model ? "Your question and the facts looked up can be sent to OpenAI to write the answer."
-              : "Answers are written by rules on this computer.") : status?.mode === "local" ? "Local mode: nothing leaves this computer." : "Your question and the data looked up are sent to Anthropic\u2019s API."}</p>
+              : "Answers are written by rules on this computer.") : status?.mode === "local" ? "Local mode: nothing leaves this computer." : `Your question and the data looked up are sent to ${status?.mode === "openai" ? "OpenAI" : "Anthropic"}\u2019s API.`}</p>
           <span className="flex-1" />
           {busy ? (
             <button type="button" onClick={() => abort.current?.abort()} className="rounded-md border border-line px-3 py-1 text-[12.5px] hover:bg-surface-2">Stop</button>
