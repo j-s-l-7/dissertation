@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Seg from "../Seg";
 import { Markdown } from "../ChatPanel";
-import { addAlert, dropAlert, getAlerts, getIndex, getMarket, getRecord, getResearchStatus, getRisk, runScreen, type Alert, type Dossier, type Hit } from "@/lib/research";
+import { addAlert, dropAlert, getAlerts, getIndex, taxOn, getMarket, getRecord, getResearchStatus, getRisk, runScreen, type Alert, type Dossier, type Hit, type TaxLot } from "@/lib/research";
 import { Button, CompanySearch, DataTable, field, Section, State, useLoad } from "./parts";
 import CompanyView from "./CompanyView";
 import Week from "./Week";
@@ -113,6 +113,55 @@ function Alerts() {
   );
 }
 
+const NO_LOT: TaxLot = { symbol: "", buy_date: "", sell_date: "", quantity: "", buy_price: "", sell_price: "", charges: "0" };
+const TAX_FIELDS: [keyof TaxLot, string, string][] = [["symbol", "Share (optional)", "text"], ["buy_date", "Bought on", "date"], ["sell_date", "Sold on", "date"], ["quantity", "Shares", "number"],
+  ["buy_price", "Bought at, Rs a share", "number"], ["sell_price", "Sold at, Rs a share", "number"], ["charges", "Charges, Rs", "number"]];
+
+function Tax() {
+  const [lots, setLots] = useState<TaxLot[]>([NO_LOT]);
+  const [income, setIncome] = useState("");
+  const [got, setGot] = useState<{ steps: string[]; assumptions: string[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = () => {
+    setError(null);
+    taxOn(lots.map((l) => ({ ...l, charges: l.charges || "0" })), income || null).then(setGot).catch((e: Error) => { setGot(null); setError(e.message); });
+  };
+  const set = (i: number, k: keyof TaxLot, v: string) => { setGot(null); setLots((c) => c.map((l, j) => (j === i ? { ...l, [k]: v } : l))); };
+  return (
+    <section className="mt-8 border-t border-line pt-4">
+      <h2 className="font-serif text-xl">Tax on shares sold</h2>
+      <p className="mb-2 text-[13px] text-muted">Listed Indian shares sold on the exchange, tax year 2026-27. Nothing you type is stored. An estimate, not tax advice.</p>
+      <form onSubmit={(e) => { e.preventDefault(); run(); }} className="grid gap-3">
+        {lots.map((l, i) => (
+          <fieldset key={i} className="flex flex-wrap items-end gap-2">
+            <legend className="sr-only">Purchase {i + 1}</legend>
+            {TAX_FIELDS.map(([k, label, type]) => (
+              <label key={k} className="grid gap-0.5 text-[12px] text-muted">{label}
+                <input type={type} step={k === "quantity" ? 1 : "any"} min={type === "number" ? (k === "quantity" ? 1 : 0) : undefined} required={k !== "symbol" && k !== "charges"} value={l[k]} onChange={(e) => set(i, k, e.target.value)} className={`${field} w-36 text-ink`} />
+              </label>
+            ))}
+            {lots.length > 1 && <button type="button" onClick={() => { setGot(null); setLots((c) => c.filter((_, j) => j !== i)); }} className="min-h-6 pb-1.5 text-[13px] text-muted underline hover:text-bad">Remove</button>}
+          </fieldset>
+        ))}
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-0.5 text-[12px] text-muted">Total income, Rs (optional, for surcharge)
+            <input type="number" min={0} step="any" value={income} onChange={(e) => { setGot(null); setIncome(e.target.value); }} className={`${field} w-56 text-ink`} />
+          </label>
+          <Button type="button" onClick={() => { setGot(null); setLots((c) => [...c, NO_LOT]); }}>Add a purchase</Button>
+          <Button>Work out the tax</Button>
+        </div>
+      </form>
+      {error && <p role="alert" className="mt-2 text-[13px] text-bad">{error}</p>}
+      {got && (
+        <div className="mt-3 max-w-[85ch] text-[13.5px]" aria-live="polite">
+          <ol className="grid list-decimal gap-1 pl-7">{got.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+          <details className="mt-2"><summary className="cursor-pointer text-muted">What this assumes</summary><ul className="mt-1 grid list-disc gap-1 pl-5 text-muted">{got.assumptions.map((s) => <li key={s}>{s}</li>)}</ul></details>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Portfolio({ onSymbol }: { onSymbol: (s: string) => void }) {
   const [capital, setCapital] = useState<"10000" | "100000" | "1000000">("1000000");
   const { data, error } = useLoad(`risk ${capital}`, () => getRisk(Number(capital)));
@@ -125,6 +174,7 @@ function Portfolio({ onSymbol }: { onSymbol: (s: string) => void }) {
       {data ? <>{data.sections.map((s) => <Section key={s.name} s={s} onSymbol={onSymbol} />)}</> : <State error={error} what="the model book" />}
       <OwnIndex onSymbol={onSymbol} />
       <Alerts />
+      <Tax />
     </div>
   );
 }

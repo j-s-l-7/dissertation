@@ -13,7 +13,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("The research engine is not running.", 0);
   }
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(typeof body?.detail === "string" ? body.detail : `Request failed (${res.status})`, res.status);
+  if (!res.ok) throw new ApiError(typeof body?.detail === "string" ? body.detail : res.status === 422 ? "One of the values is missing or not valid." : `Request failed (${res.status})`, res.status);
   return body as T;
 }
 const post = <T,>(path: string, body: unknown) =>
@@ -47,6 +47,10 @@ export const findCompanies = (q: string) => call<Hit[]>(`/api/companies?q=${e(q)
 export const getDossier = (symbol: string) => call<Dossier>(`/api/company/${e(symbol)}`);
 export const getPrices = (symbol: string) => call<Prices>(`/api/company/${e(symbol)}/prices`);
 export const searchFilings = (symbol: string, q: string) => call<{ hits: DocHit[] }>(`/api/docs-search?symbol=${e(symbol)}&q=${e(q)}`);
+export type Digest = { symbol: string; label: string; text: string; parts: { pages: string; text: string }[] };
+export const getDigest = (symbol: string, doc: string) => call<Digest>(`/api/docs-summary?symbol=${e(symbol)}&doc=${doc}`);
+export type TaxLot = { symbol: string; buy_date: string; sell_date: string; quantity: string; buy_price: string; sell_price: string; charges: string };
+export const taxOn = (lots: TaxLot[], total_income: string | null) => post<{ steps: string[]; assumptions: string[] }>("/api/tax/calculate", { lots, total_income });
 export const getMarket = () => call<Dossier>("/api/market");
 export const getRisk = (capital: number) => call<Dossier>(`/api/risk?capital=${capital}`);
 export const getIndex = (symbols: string, weight: string) => call<Dossier>(`/api/index?symbols=${e(symbols)}&weight=${weight}`);

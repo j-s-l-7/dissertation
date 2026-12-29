@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import LineChart, { type Line } from "../LineChart";
-import { getDossier, getPrices, searchFilings, type DocHit, type Prices } from "@/lib/research";
+import { getDigest, getDossier, getPrices, searchFilings, type Digest, type DocHit, type Prices } from "@/lib/research";
 import type { Pt } from "@/lib/stats";
 import { Button, CompanySearch, field, Section, State, useLoad } from "./parts";
 
@@ -20,6 +20,36 @@ function PriceChart({ p }: { p: Prices }) {
       <LineChart lines={lines} log={false} unit="Rs, adjusted for splits and bonuses" />
       <figcaption className="text-[11.5px] text-muted">Daily close in rupees, adjusted for splits, bonuses and demergers, two years. NSE.</figcaption>
     </figure>
+  );
+}
+
+const DOCS = [["concall_transcript", "Latest earnings call"], ["annual_report", "Latest annual report"], ["concall_ppt", "Latest presentation"]] as const;
+
+function Digests({ symbol }: { symbol: string }) {
+  const [got, setGot] = useState<Digest | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = (doc: string) => {
+    setBusy(doc);
+    setError(null);
+    getDigest(symbol, doc).then(setGot).catch((e: Error) => { setGot(null); setError(e.message); }).finally(() => setBusy(null));
+  };
+  return (
+    <section className="my-5 border-t border-line pt-4">
+      <h2 className="font-serif text-xl">Summarise a filing</h2>
+      <p className="text-[13px] text-muted">The key sentences of the whole document, then of each part, word for word.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {DOCS.map(([k, label]) => <Button key={k} type="button" disabled={busy !== null} onClick={() => run(k)}>{busy === k ? "Reading…" : label}</Button>)}
+      </div>
+      {error && <p role="alert" className="mt-2 text-[13px] text-bad">{error}</p>}
+      {got && (
+        <div className="mt-3 grid max-w-[85ch] gap-2 text-[13.5px]" aria-live="polite">
+          <h3 className="font-semibold">{got.label}</h3>
+          <p>{got.text}</p>
+          {got.parts.map((p) => <details key={p.pages} className="border-l-2 border-line pl-3"><summary className="cursor-pointer text-muted">{p.pages}</summary><p className="mt-1">{p.text}</p></details>)}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -91,6 +121,7 @@ function Loaded({ symbol, search, onSymbol }: { symbol: string; search: React.Re
         </div>
         {p && <PriceChart p={p} />}
         {[first, second].filter(Boolean).map((s) => <Section key={s.name} s={s} onSymbol={onSymbol} />)}
+        <Digests key={d.symbol} symbol={d.symbol} />
         <Filings symbol={d.symbol} />
         {rest.map((s) => <Section key={s.name} s={s} onSymbol={onSymbol} />)}
       </div>
